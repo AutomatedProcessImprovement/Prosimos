@@ -35,14 +35,14 @@ def unknown_keys(where, mapping, allowed):
             f"allowed: {', '.join(sorted(allowed))}")
 
 
-def check_keys(where, mapping, allowed):
+def check_keys(where, mapping, allowed, *, section="messages"):
     problem = unknown_keys(where, mapping, allowed)
     if problem:
-        fail(problem)
+        fail(problem, section=section)
 
 
-def fail(reason):
-    raise InvalidSimScenarioException(f"Invalid 'messages' section: {reason}")
+def fail(reason, *, section="messages"):
+    raise InvalidSimScenarioException(f"Invalid '{section}' section: {reason}")
 
 
 def read_multiplicity(entry, where, declared, key):

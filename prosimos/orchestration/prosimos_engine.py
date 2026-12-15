@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import ConsumePoint, PublishPoint
 from prosimos.messaging.parser.common import unknown_keys
+from prosimos.messaging.parser.objects import parse_objects
 from prosimos.messaging.parser.reading import writing_message_events
 from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Brought, Pick, Received
@@ -21,15 +22,15 @@ from prosimos.simulation_setup import SimDiffSetup
 from prosimos.warning_logger import warning_logger
 
 
-# a process's JSON sections: Prosimos's own, with object_attributes for its case_attributes, and messages
 PROCESS_SETTINGS_KEYS = {"resource_profiles", "resource_calendars", "task_resource_distribution",
                          "arrival_time_distribution", "arrival_time_calendar", "gateway_branching_probabilities",
                          "branch_rules", "event_distribution", "batch_processing", "prioritisation_rules",
                          "object_attributes", "event_attributes", "global_attributes", "gateway_execution_limit",
-                         "multitask", "model_type", "granule_size", "messages"}
+                         "multitask", "model_type", "granule_size", "messages", "objects"}
 
 
-def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=()) -> SimDiffSetup:
+def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, process=None,
+                 object_type=None) -> SimDiffSetup:
     """Prosimos's setup of one process from its JSON settings in the orchestrator's names, handed to Prosimos in its
     own names in a temporary copy. picks: attributes given from outside the settings (see Pick)."""
     with open(json_path) as file:
@@ -37,6 +38,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=()) -> Si
     problem = unknown_keys("top level", settings, PROCESS_SETTINGS_KEYS)
     if problem:
         raise ValueError(f"{json_path}: {problem}")
+    if "objects" in settings:
+        parse_objects(settings.pop("objects"), bpmn_path, process or Path(json_path).stem, object_type)
     if "object_attributes" in settings:
         settings["case_attributes"] = settings.pop("object_attributes")
     with tempfile.TemporaryDirectory() as folder:
@@ -74,7 +77,8 @@ class ProsimosEngine(SimulationEngine):
         self._python_state, self._numpy_state = engine_random_states(seed, spec.name)
         with self._own_globals():
             # picked attributes join the declared ones: a column of the log, and messages may carry them
-            sim_setup = load_process(spec.bpmn_path, spec.json_path, spec.arrivals, start_datetime, picks)
+            sim_setup = load_process(spec.bpmn_path, spec.json_path, spec.arrivals, start_datetime, picks,
+                                     process=spec.name, object_type=spec.object_type)
             for pick in picks:
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes

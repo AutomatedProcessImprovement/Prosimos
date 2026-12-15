@@ -114,9 +114,15 @@ catalogues.
 new object under `object_attributes`, in Prosimos's format for its case attributes, and the `messages` section
 ([messaging.md](messaging.md)). The orchestrator hands the settings to Prosimos translated (`object_attributes` as
 Prosimos's `case_attributes`, `arrivals` as its `total_cases`); a top-level key that isn't one of Prosimos's sections,
-`object_attributes` or `messages` is rejected:
+`object_attributes`, `messages` or `objects` is rejected:
 `sales.json: top level: unknown key 'object_atributes'; allowed: arrival_time_calendar, ...`. Single-process
 Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attributes`.
+
+The optional `objects` section maps type names to settings, for example
+`"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. The only entry key is
+`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event. An empty
+`objects` section is valid. Declaring both `objects` and the process configuration's `object_type` is a load error.
+The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
 in the tests, can run alongside the configured ones. List their names in the configuration's
