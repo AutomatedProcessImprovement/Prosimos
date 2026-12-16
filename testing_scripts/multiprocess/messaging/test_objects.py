@@ -6,7 +6,8 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
-    AttributeQuantity, BetweenQuantity, ListQuantity, ObjectTypeSettings, WeightedQuantity, parse_objects,
+    AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity, ObjectTypeSettings, WeightedQuantity,
+    parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
@@ -30,7 +31,7 @@ def test_created_by_requires_task_or_event_id(creator):
 
 
 def test_unknown_object_type_key():
-    error = "Sales.*order.*unknown key 'quantities'.*allowed: created_by, quantity"
+    error = "Sales.*order.*unknown key 'quantities'.*allowed: attributes, created_by, quantity"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"quantities": 1}}, SALES, "Sales")
 
@@ -88,3 +89,56 @@ def test_invalid_object_quantity(quantity, reason):
     error = rf"Invalid 'objects' section:.*Sales.*order.*quantity.*{reason}"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"quantity": quantity}}, SALES, "Sales")
+
+
+def test_reads_drawn_object_attributes():
+    attributes = {
+        "color": {"type": "discrete", "values": [{"key": "blue", "value": 0.6}, {"key": "red", "value": 0.4}]},
+        "price": {"type": "continuous", "values": {"distribution_name": "fix", "distribution_params": [{"value": 5}]}},
+    }
+    (settings,) = parse_objects({"order": {"attributes": attributes}}, SALES, "Sales")
+    drawn = dict(settings.attributes)
+    assert drawn["color"].name == "color"
+    assert drawn["color"].value == {"options": ["blue", "red"], "probabilities": [0.6, 0.4]}
+    assert drawn["price"].name == "price"
+    assert drawn["price"].value.to_simple_function_call() == "fix(5.0)"
+
+
+def test_reads_copied_object_attribute():
+    entry = {"quantity": {"list": "lines", "as": "line"}, "attributes": {"price": {"copy": "unit_price"}}}
+    (settings,) = parse_objects({"order": entry}, SALES, "Sales")
+    assert settings.attributes == (("price", CopiedAttribute("unit_price")),)
+
+
+@pytest.mark.parametrize("source, reason", [
+    ("unit_price", "requires"), ({}, "requires"), ({"type": "discrete"}, "requires"),
+    ({"copy": " "}, "copy.*non-empty"), ({"copy": 1}, "copy.*string"),
+    ({"copy": "price", "type": "continuous", "values": {}}, "requires"),
+    ({"pick": "product"}, "unknown key 'pick'"), ({"copy": "price", "with": {}}, "unknown key 'with'"),
+    ({"sum": "price", "of": "item"}, "unknown keys"),
+    ({"name": "other", "type": "discrete", "values": []}, "unknown key 'name'"),
+])
+def test_invalid_object_attribute_source(source, reason):
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*price.*{reason}"):
+        parse_objects({"order": {"attributes": {"price": source}}}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("source, reason", [
+    ({"type": "discrete", "values": [{"key": "red", "value": 0.1}]}, "probabilities' sum should be equal to 1"),
+    ({"type": "continuous", "values": {"distribution_name": "unknown"}}, "unknown.*is not a valid DistributionType"),
+])
+def test_drawn_object_attribute_reports_prosimos_error(source, reason):
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*price.*{reason}"):
+        parse_objects({"order": {"attributes": {"price": source}}}, SALES, "Sales")
+
+
+def test_object_attribute_clashes_with_list_alias():
+    entry = {"quantity": {"list": "lines", "as": "line"}, "attributes": {"line": {"copy": "item"}}}
+    with pytest.raises(InvalidSimScenarioException, match="Sales.*order.*attributes.*line.*quantity.as"):
+        parse_objects({"order": entry}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("attributes, reason", [(None, "map"), ([], "map"), ({" ": {"copy": "price"}}, "non-empty")])
+def test_invalid_object_attributes_mapping(attributes, reason):
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*{reason}"):
+        parse_objects({"order": {"attributes": attributes}}, SALES, "Sales")

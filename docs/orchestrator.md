@@ -120,7 +120,8 @@ Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attr
 
 The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
-`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and an optional `quantity`.
+`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity` and
+`attributes` settings.
 An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
 is a load error.
 
@@ -129,6 +130,13 @@ Quantity defaults to 1. Its five forms are a non-negative whole number, an inclu
 `{"object_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
 Range bounds and weighted counts are non-negative whole numbers. Weights must be non-negative with at least
 one positive weight. Attribute and list names must be non-empty, and `as` reserves `object_id` and `index`.
+
+The `attributes` setting maps each attribute name to its source. For a drawn attribute, use the same `type` and
+`values` as a process `object_attributes` entry. The map key supplies its `name`. For example,
+`"color": {"type": "discrete", "values": [{"key": "blue", "value": 1}]}` declares a drawn color, and
+`"price": {"copy": "unit_price"}` copies the price from the case attribute `unit_price`. On a type with a list quantity,
+the `as` name is reserved for the list entry and cannot also be declared in `attributes`.
+
 The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines

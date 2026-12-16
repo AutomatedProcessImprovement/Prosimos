@@ -2,7 +2,9 @@
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
+from prosimos.case_attributes import CaseAttribute
 from prosimos.control_flow_manager import TASK_TAGS
+from prosimos.exceptions import InvalidCaseAttributeException
 from prosimos.messaging.parser.common import RESERVED_LIST_NAMES, check_keys, fail, is_number, is_whole_number
 from prosimos.messaging.parser.reading import BPMN_NS
 
@@ -30,10 +32,16 @@ class ListQuantity:
 
 
 @dataclass(frozen=True)
+class CopiedAttribute:
+    case_attribute: str
+
+
+@dataclass(frozen=True)
 class ObjectTypeSettings:
     name: str
     created_by: str | None = None
     quantity: int | BetweenQuantity | WeightedQuantity | AttributeQuantity | ListQuantity = 1
+    attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute], ...] = ()
 
 
 def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[ObjectTypeSettings, ...]:
@@ -56,14 +64,43 @@ def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[Object
             fail(f"{location}: type name must be a non-empty string", section="objects")
         if not isinstance(entry, dict):
             fail(f"{location} must be an object", section="objects")
-        check_keys(location, entry, {"created_by", "quantity"}, section="objects")
+        check_keys(location, entry, {"created_by", "quantity", "attributes"}, section="objects")
         creator = entry.get("created_by")
         if "created_by" in entry and (not isinstance(creator, str) or creator not in creators):
             fail(f"{location}.created_by: {creator!r} must be the ID of a task, start, intermediate or end event",
                  section="objects")
         quantity = _quantity(entry.get("quantity", 1), f"{location}.quantity")
-        types.append(ObjectTypeSettings(name, creator, quantity))
+        attributes = _attributes(entry.get("attributes", {}), quantity, f"{location}.attributes")
+        types.append(ObjectTypeSettings(name, creator, quantity, attributes))
     return tuple(types)
+
+
+def _attributes(attributes, quantity, where):
+    if not isinstance(attributes, dict):
+        fail(f"{where} must map attribute names to sources", section="objects")
+    sources = []
+    for name, source in attributes.items():
+        location = f"{where}[{name!r}]"
+        if not isinstance(name, str) or not name.strip():
+            fail(f"{location}: attribute name must be a non-empty string", section="objects")
+        if isinstance(quantity, ListQuantity) and name == quantity.as_name:
+            fail(f"{location} conflicts with quantity.as: the list entry supplies this attribute", section="objects")
+        sources.append((name, _attribute_source(name, source, location)))
+    return tuple(sources)
+
+
+def _attribute_source(name, source, where):
+    if isinstance(source, dict):
+        check_keys(where, source, {"type", "values", "copy"}, section="objects")
+        if set(source) == {"copy"}:
+            return CopiedAttribute(_name(source, "copy", where))
+        if set(source) == {"type", "values"}:
+            try:
+                return CaseAttribute(name, source["type"], source["values"])
+            except (InvalidCaseAttributeException, ValueError, TypeError, LookupError, OverflowError) as error:
+                fail(f"{where}: {error}", section="objects")
+    fail(f"{where} requires 'type' and 'values' for a drawn attribute or 'copy' for a case attribute",
+         section="objects")
 
 
 def _quantity(value, where):
