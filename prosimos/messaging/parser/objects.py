@@ -7,7 +7,7 @@ from prosimos.control_flow_manager import TASK_TAGS
 from prosimos.exceptions import InvalidCaseAttributeException
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import RESERVED_LIST_NAMES, check_keys, fail, is_number, is_whole_number
-from prosimos.messaging.parser.reading import BPMN_NS
+from prosimos.messaging.parser.reading import BPMN_NS, MESSAGE_DEFINITION
 
 
 @dataclass(frozen=True)
@@ -55,14 +55,22 @@ class ComputedAttribute:
 
 
 @dataclass(frozen=True)
+class ObjectQualifier:
+    default: str
+    by_activity: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class ObjectTypeSettings:
     name: str
     created_by: str | None = None
     quantity: int | BetweenQuantity | WeightedQuantity | AttributeQuantity | ListQuantity = 1
     attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute | PickedAttribute | ComputedAttribute], ...] = ()
+    link_events: tuple[str, ...] | None = None
+    qualifier: ObjectQualifier | None = None
 
 
-def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[ObjectTypeSettings, ...]:
+def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=None) -> tuple[ObjectTypeSettings, ...]:
     """Reads the settings for each type declared in a process's objects section."""
     where = f"process {process!r}, objects"
     if object_type is not None:
@@ -71,10 +79,17 @@ def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[Object
         fail(f"{where} must be an object mapping type names to settings", section="objects")
     if not objects:
         return ()
-    tags = {BPMN_NS + tag for tag in (*TASK_TAGS, "startEvent", "intermediateCatchEvent",
-                                      "intermediateThrowEvent", "endEvent")}
-    creators = {element.attrib["id"] for element in ET.parse(bpmn_path).iter()
+    task_tags = {BPMN_NS + tag for tag in TASK_TAGS}
+    tags = task_tags | {BPMN_NS + tag for tag in ("startEvent", "intermediateCatchEvent",
+                                                  "intermediateThrowEvent", "endEvent")}
+    elements = {element.attrib["id"]: element for element in ET.parse(bpmn_path).iter()
                 if element.tag in tags and "id" in element.attrib}
+    tasks = {key for key, element in elements.items() if element.tag in task_tags}
+    message_ids = {key for key, element in elements.items() if element.find(MESSAGE_DEFINITION) is not None}
+    sections = messages if isinstance(messages, dict) else {}
+    configured = {entry["event_id"] for section in ("publish", "consume") for entry in sections.get(section, [])
+                  if isinstance(entry, dict) and isinstance(entry.get("event_id"), str)}
+    activities = tasks | (message_ids & configured)
     types = []
     for name, entry in objects.items():
         location = f"{where}[{name!r}]"
@@ -82,15 +97,60 @@ def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[Object
             fail(f"{location}: type name must be a non-empty string", section="objects")
         if not isinstance(entry, dict):
             fail(f"{location} must be an object", section="objects")
-        check_keys(location, entry, {"created_by", "quantity", "attributes"}, section="objects")
+        check_keys(location, entry, {"created_by", "quantity", "attributes", "link_events", "qualifier"},
+                   section="objects")
         creator = entry.get("created_by")
-        if "created_by" in entry and (not isinstance(creator, str) or creator not in creators):
+        if "created_by" in entry and (not isinstance(creator, str) or creator not in elements):
             fail(f"{location}.created_by: {creator!r} must be the ID of a task, start, intermediate or end event",
                  section="objects")
         quantity = _quantity(entry.get("quantity", 1), f"{location}.quantity")
         attributes = _attributes(entry.get("attributes", {}), quantity, f"{location}.attributes")
-        types.append(ObjectTypeSettings(name, creator, quantity, attributes))
+        links = _link_events(entry, location, activities)
+        qualifier = _qualifier(entry, location, name, activities)
+        types.append(ObjectTypeSettings(name, creator, quantity, attributes, links, qualifier))
     return tuple(types)
+
+
+def _check_activity(activity, where, activities):
+    if not isinstance(activity, str) or activity not in activities:
+        fail(f"{where}: {activity!r} must be the ID of a task or a message event with a publish or consume entry",
+             section="objects")
+
+
+def _link_events(entry, where, activities):
+    if "link_events" not in entry:
+        return None
+    links = entry["link_events"]
+    where = f"{where}.link_events"
+    if not isinstance(links, list):
+        fail(f"{where} must be a list of element IDs", section="objects")
+    seen = set()
+    for activity in links:
+        _check_activity(activity, where, activities)
+        if activity in seen:
+            fail(f"{where}: duplicate element ID {activity!r}", section="objects")
+        seen.add(activity)
+    return tuple(links)
+
+
+def _qualifier(entry, where, type_name, activities):
+    if "qualifier" not in entry:
+        return None
+    value = entry["qualifier"]
+    if isinstance(value, str):
+        return ObjectQualifier(_name(entry, "qualifier", where))
+    where = f"{where}.qualifier"
+    if not isinstance(value, dict):
+        fail(f"{where} must be a non-empty string or an object with 'by_activity'", section="objects")
+    check_keys(where, value, {"default", "by_activity"}, section="objects")
+    default = _name(value, "default", where) if "default" in value else type_name
+    overrides = value.get("by_activity")
+    if not isinstance(overrides, dict):
+        fail(f"{where}.by_activity must map element IDs to qualifier names", section="objects")
+    for activity in overrides:
+        _check_activity(activity, f"{where}.by_activity", activities)
+        _name(overrides, activity, f"{where}.by_activity")
+    return ObjectQualifier(default, tuple(overrides.items()))
 
 
 def _attributes(attributes, quantity, where):

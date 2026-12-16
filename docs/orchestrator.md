@@ -120,8 +120,8 @@ Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attr
 
 The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
-`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity` and
-`attributes` settings.
+`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity`,
+`attributes`, `link_events`, and `qualifier` settings.
 An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
 is a load error.
 
@@ -151,6 +151,13 @@ Every object in the catalogue must have each attribute named on the right of `wi
 A computed attribute specifies one function (`sum`, `count`, `min`, or `max`), the attribute it reads, and the
 object type in `of`. For example, `"price": {"sum": "price", "of": "item", "initial": 5.00}` describes the sum
 of the prices of the case's items starting from 5.00. The numeric `initial` is optional, as in `aggregate`.
+
+The optional `link_events` list restricts event links to the listed element IDs. Each ID must be unique and
+identify a task or a message event with a `publish` or `consume` entry in the process. The entry may omit its qualifier.
+An empty list specifies no event links. The optional `qualifier` names the event-to-object link role. Use a
+non-empty string for one role, or use `{"default": "order", "by_activity": {"Pay_Order": "paid order"}}` for
+overrides keyed by the same eligible IDs. The object form requires `by_activity`. Without a `default`, unlisted
+activities use the type's name.
 
 The loader validates these settings. They have no effect on simulation output yet.
 

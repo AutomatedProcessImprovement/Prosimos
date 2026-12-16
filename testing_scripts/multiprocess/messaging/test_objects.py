@@ -6,8 +6,8 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
-    AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectTypeSettings,
-    PickedAttribute, WeightedQuantity, parse_objects,
+    AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectQualifier,
+    ObjectTypeSettings, PickedAttribute, WeightedQuantity, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
@@ -31,7 +31,7 @@ def test_created_by_requires_task_or_event_id(creator):
 
 
 def test_unknown_object_type_key():
-    error = "Sales.*order.*unknown key 'quantities'.*allowed: attributes, created_by, quantity"
+    error = "Sales.*order.*unknown key 'quantities'.*allowed: attributes, created_by, link_events, qualifier, quantity"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"quantities": 1}}, SALES, "Sales")
 
@@ -205,3 +205,71 @@ def test_invalid_computed_object_attribute(source, reason):
     error = rf"Invalid 'objects' section:.*Sales.*order.*attributes.*total.*{reason}"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"attributes": {"total": source}}}, SALES, "Sales")
+
+
+def test_reads_object_link_events():
+    messages = json.loads(SALES.with_suffix(".json").read_text())["messages"]
+    links = ["Throw_ItemOrdered", "Confirm_Order"]
+    all_events, no_events, selected = parse_objects(
+        {"order": {}, "customer": {"link_events": []}, "item": {"link_events": links}}, SALES, "Sales",
+        messages=messages)
+    assert all_events.link_events is None
+    assert no_events.link_events == ()
+    assert selected.link_events == tuple(links)
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("paid", ObjectQualifier("paid")),
+    ({"by_activity": {}}, ObjectQualifier("order")),
+    ({"by_activity": {"Pay_Order": "paid"}}, ObjectQualifier("order", (("Pay_Order", "paid"),))),
+    ({"default": "sale", "by_activity": {"Throw_ItemOrdered": "placed"}},
+     ObjectQualifier("sale", (("Throw_ItemOrdered", "placed"),))),
+])
+def test_reads_object_qualifier(value, expected):
+    messages = json.loads(SALES.with_suffix(".json").read_text())["messages"]
+    (order,) = parse_objects({"order": {"qualifier": value}}, SALES, "Sales", messages=messages)
+    assert order.qualifier == expected
+
+
+@pytest.mark.parametrize("entry, reason", [
+    ({"link_events": None}, "link_events.*list"), ({"link_events": "Pay_Order"}, "link_events.*list"),
+    ({"link_events": ["Pay_Order", "Pay_Order"]}, "link_events.*duplicate.*Pay_Order"),
+    ({"qualifier": None}, "qualifier.*non-empty string"), ({"qualifier": " "}, "qualifier.*non-empty string"),
+    ({"qualifier": {"default": "paid"}}, "qualifier.by_activity"), ({"qualifier": {"by_activity": []}}, "by_activity"),
+    ({"qualifier": {"default": 1, "by_activity": {}}}, "qualifier.default.*string"),
+    ({"qualifier": {"extra": 1, "by_activity": {}}}, "qualifier.*unknown key 'extra'"),
+    ({"qualifier": {"by_activity": {"Pay_Order": ""}}}, "by_activity.Pay_Order.*string"),
+    ({"qualifier": {"by_activity": {"Pay_Order": 1}}}, "by_activity.Pay_Order.*string"),
+])
+def test_invalid_object_link_settings(entry, reason):
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*{reason}"):
+        parse_objects({"order": entry}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("activity", ["unknown", "confirm order", "place order", "Await_Payment", "Reminder_Due"])
+@pytest.mark.parametrize("key", ["link_events", "qualifier"])
+def test_object_links_require_eligible_element_ids(activity, key):
+    value = [activity] if key == "link_events" else {"by_activity": {activity: "role"}}
+    messages = json.loads(SALES.with_suffix(".json").read_text())["messages"]
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*{key}.*{activity}.*ID"):
+        parse_objects({"order": {key: value}}, SALES, "Sales", messages=messages)
+
+
+@pytest.mark.parametrize("key", ["link_events", "qualifier"])
+@pytest.mark.parametrize("model, event, section, arrivals", [
+    (SALES, "Throw_ItemOrdered", "publish", 1),
+    (SALES.with_name("warehouse.bpmn"), "Start_Item", "consume", None),
+])
+def test_object_links_require_message_entry(key, model, event, section, arrivals, tmp_path):
+    settings = json.loads(model.with_suffix(".json").read_text())
+    settings["messages"] = {section: [{"event_id": event, "type": "ordered"}]}
+    value = [event] if key == "link_events" else {"by_activity": {event: "placed"}}
+    settings["objects"] = {"order": {key: value}}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(settings))
+    spec = ProcessSpec(model.stem, str(model), str(path), arrivals=arrivals)
+    ProsimosEngine(spec, datetime(2026, 1, 1, tzinfo=timezone.utc))
+    del settings["messages"]
+    path.write_text(json.dumps(settings))
+    with pytest.raises(InvalidSimScenarioException, match=f"{model.stem}.*order.*{key}.*{event}.*publish or consume"):
+        ProsimosEngine(spec, datetime(2026, 1, 1, tzinfo=timezone.utc))

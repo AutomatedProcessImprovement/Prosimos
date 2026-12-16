@@ -41,7 +41,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         raise ValueError(f"{json_path}: {problem}")
     if "objects" in settings:
         process = process or Path(json_path).stem
-        objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type)
+        objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type,
+                                messages=settings.get("messages"))
         check_object_catalogues(objects, process, organization)
     if "object_attributes" in settings:
         settings["case_attributes"] = settings.pop("object_attributes")
