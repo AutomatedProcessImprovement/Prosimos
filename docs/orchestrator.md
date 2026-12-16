@@ -137,6 +137,17 @@ The `attributes` setting maps each attribute name to its source. For a drawn att
 `"price": {"copy": "unit_price"}` copies the price from the case attribute `unit_price`. On a type with a list quantity,
 the `as` name is reserved for the list entry and cannot also be declared in `attributes`.
 
+A catalogue pick such as `"product": {"pick": "parts", "with": {"mass": "weight"}}` selects from the process's
+organization catalogue `parts`. The optional `how` defaults to `"uniform"`. To weight individual catalogue IDs,
+use `"how": {"weights": {"p1": 1, "p2": 3}}`. Weights must be non-negative with at least one positive weight.
+Pool picks must be uniform. Growing catalogues cannot be picked from by object attributes.
+
+On a pick or a copy, the optional `with` maps each additional attribute name to a plain catalogue attribute name.
+On a copy, `catalogue` and `with` must appear together. For example,
+`"item": {"copy": "chosen_product", "catalogue": "product", "with": {"mass": "weight"}}` reads the ID from the
+case attribute `chosen_product` and looks it up in the `product` catalogue. Catalogue access applies to both forms.
+Every object in the catalogue must have each attribute named on the right of `with`.
+
 The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines

@@ -34,6 +34,15 @@ class ListQuantity:
 @dataclass(frozen=True)
 class CopiedAttribute:
     case_attribute: str
+    catalogue: str | None = None
+    with_attributes: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class PickedAttribute:
+    catalogue: str
+    how: str | tuple[tuple[str, float], ...]
+    with_attributes: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -41,7 +50,7 @@ class ObjectTypeSettings:
     name: str
     created_by: str | None = None
     quantity: int | BetweenQuantity | WeightedQuantity | AttributeQuantity | ListQuantity = 1
-    attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute], ...] = ()
+    attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute | PickedAttribute], ...] = ()
 
 
 def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[ObjectTypeSettings, ...]:
@@ -91,16 +100,56 @@ def _attributes(attributes, quantity, where):
 
 def _attribute_source(name, source, where):
     if isinstance(source, dict):
-        check_keys(where, source, {"type", "values", "copy"}, section="objects")
-        if set(source) == {"copy"}:
-            return CopiedAttribute(_name(source, "copy", where))
+        if "pick" in source:
+            check_keys(where, source, {"pick", "how", "with"}, section="objects")
+            return PickedAttribute(_name(source, "pick", where), _how(source.get("how", "uniform"), f"{where}.how"),
+                                   _with_attributes(source.get("with", {}), f"{where}.with"))
+        if "copy" in source:
+            check_keys(where, source, {"copy", "catalogue", "with"}, section="objects")
+            case_attribute = _name(source, "copy", where)
+            if ("catalogue" in source) != ("with" in source):
+                fail(f"{where}: 'catalogue' and 'with' must appear together on a copy", section="objects")
+            if "catalogue" in source:
+                return CopiedAttribute(case_attribute, _name(source, "catalogue", where),
+                                       _with_attributes(source["with"], f"{where}.with"))
+            return CopiedAttribute(case_attribute)
+        check_keys(where, source, {"type", "values"}, section="objects")
         if set(source) == {"type", "values"}:
             try:
                 return CaseAttribute(name, source["type"], source["values"])
             except (InvalidCaseAttributeException, ValueError, TypeError, LookupError, OverflowError) as error:
                 fail(f"{where}: {error}", section="objects")
-    fail(f"{where} requires 'type' and 'values' for a drawn attribute or 'copy' for a case attribute",
+    fail(f"{where} requires 'type' and 'values' for a drawn attribute or a 'copy' or 'pick' source",
          section="objects")
+
+
+def _with_attributes(value, where):
+    if not isinstance(value, dict):
+        fail(f"{where} must map names to catalogue attribute names", section="objects")
+    for name in value:
+        if not isinstance(name, str) or not name.strip():
+            fail(f"{where}: attribute name must be a non-empty string", section="objects")
+        _name(value, name, where)
+    return tuple(value.items())
+
+
+def _how(value, where):
+    if value == "uniform":
+        return value
+    if isinstance(value, dict):
+        check_keys(where, value, {"weights"}, section="objects")
+    if not isinstance(value, dict) or not isinstance(value.get("weights"), dict):
+        fail(f"{where} must be 'uniform' or an object with 'weights' mapping catalogue ids to weights",
+             section="objects")
+    weights = value["weights"]
+    for object_id, weight in weights.items():
+        if not isinstance(object_id, str) or not object_id.strip():
+            fail(f"{where}.weights: catalogue id must be a non-empty string", section="objects")
+        if not is_number(weight) or not 0 <= weight < float("inf"):
+            fail(f"{where}.weights[{object_id!r}] must be a finite non-negative weight", section="objects")
+    if not any(weights.values()):
+        fail(f"{where}.weights requires at least one positive weight", section="objects")
+    return tuple(weights.items())
 
 
 def _quantity(value, where):

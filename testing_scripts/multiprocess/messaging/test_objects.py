@@ -6,8 +6,8 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
-    AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity, ObjectTypeSettings, WeightedQuantity,
-    parse_objects,
+    AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity, ObjectTypeSettings, PickedAttribute,
+    WeightedQuantity, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
@@ -113,8 +113,7 @@ def test_reads_copied_object_attribute():
 @pytest.mark.parametrize("source, reason", [
     ("unit_price", "requires"), ({}, "requires"), ({"type": "discrete"}, "requires"),
     ({"copy": " "}, "copy.*non-empty"), ({"copy": 1}, "copy.*string"),
-    ({"copy": "price", "type": "continuous", "values": {}}, "requires"),
-    ({"pick": "product"}, "unknown key 'pick'"), ({"copy": "price", "with": {}}, "unknown key 'with'"),
+    ({"copy": "price", "type": "continuous", "values": {}}, "unknown keys"),
     ({"sum": "price", "of": "item"}, "unknown keys"),
     ({"name": "other", "type": "discrete", "values": []}, "unknown key 'name'"),
 ])
@@ -142,3 +141,39 @@ def test_object_attribute_clashes_with_list_alias():
 def test_invalid_object_attributes_mapping(attributes, reason):
     with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*{reason}"):
         parse_objects({"order": {"attributes": attributes}}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("source, expected", [
+    ({"pick": "product"}, PickedAttribute("product", "uniform", ())),
+    ({"pick": "product", "how": "uniform", "with": {"mass": "weight"}},
+     PickedAttribute("product", "uniform", (("mass", "weight"),))),
+    ({"pick": "product", "how": {"weights": {"p1": 0.5, "p2": 0}}},
+     PickedAttribute("product", (("p1", 0.5), ("p2", 0)), ())),
+    ({"copy": "chosen", "catalogue": "parts", "with": {"mass": "weight"}},
+     CopiedAttribute("chosen", "parts", (("mass", "weight"),))),
+])
+def test_reads_catalogue_attribute_source(source, expected):
+    (order,) = parse_objects({"order": {"attributes": {"product": source}}}, SALES, "Sales")
+    assert order.attributes == (("product", expected),)
+
+
+@pytest.mark.parametrize("source, reason", [
+    ({"pick": " "}, "pick.*string"), ({"pick": 1}, "pick.*string"),
+    ({"pick": "p", "copy": "q"}, "unknown key 'copy'"), ({"copy": "p", "how": "uniform"}, "unknown key 'how'"),
+    ({"pick": "p", "how": "other"}, "how.*uniform"), ({"pick": "p", "how": {"bad": 1}}, "how.*unknown key"),
+    ({"pick": "p", "how": {"weights": []}}, "how.*weights"),
+    ({"pick": "p", "how": {"weights": {" ": 1}}}, "weights.*id"),
+    ({"pick": "p", "how": {"weights": {"a": True}}}, "weights.*weight"),
+    ({"pick": "p", "how": {"weights": {"a": -1, "b": 2}}}, "weights.*non-negative"),
+    ({"pick": "p", "how": {"weights": {}}}, "weights.*positive"),
+    ({"pick": "p", "how": {"weights": {"a": 0}}}, "weights.*positive"),
+    ({"copy": "p", "with": {}}, "catalogue.*with"), ({"copy": "p", "catalogue": "parts"}, "catalogue.*with"),
+    ({"copy": "p", "catalogue": " ", "with": {}}, "catalogue.*string"),
+    ({"pick": "p", "with": []}, "with.*map"),
+    ({"copy": "p", "catalogue": "parts", "with": {" ": "mass"}}, "with.*name"),
+    ({"copy": "p", "catalogue": "parts", "with": {"mass": " "}}, "with.mass.*string"),
+    ({"pick": "p", "with": {"mass": {"sum": "weight"}}}, "with.mass.*string"),
+])
+def test_invalid_catalogue_attribute_source(source, reason):
+    with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*product.*{reason}"):
+        parse_objects({"order": {"attributes": {"product": source}}}, SALES, "Sales")

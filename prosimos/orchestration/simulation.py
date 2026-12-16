@@ -33,10 +33,11 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     picks = {spec.name: picks_of(spec, config.seed, drawn[organization.name], timetables[organization.name])
              for organization in config.organizations for spec in organization.processes}
     engines: Dict[str, SimulationEngine] = {}
+    organizations = {spec.name: org for org in config.organizations for spec in org.processes}
     for spec in sorted(config.processes, key=lambda p: p.name):
         log_writer = merged_log.writer_for(spec.name) if merged_log is not None else None
         engines[spec.name] = ProsimosEngine(spec, config.start_datetime, log_writer, config.seed,
-                                            tuple(picks[spec.name]))
+                                            tuple(picks[spec.name]), organization=organizations[spec.name])
     engines.update(extra_engines)
 
     report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)

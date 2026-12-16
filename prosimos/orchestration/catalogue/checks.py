@@ -8,7 +8,8 @@ from collections import Counter, defaultdict
 from prosimos.case_attributes import CaseAttribute
 from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
-from prosimos.messaging.parser.common import is_number, is_whole_number
+from prosimos.messaging.parser.common import fail, is_number, is_whole_number
+from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
 from prosimos.messaging.parser.reading import writing_message_events
 from prosimos.orchestration.catalogue.model import (CataloguePool, Computed, GrowingCatalogue, NewShare, QuantityFrom,
                                                     catalogue_ids)
@@ -165,6 +166,52 @@ def checked_catalogue(organizations):
         raise ValueError("Invalid catalogue: " + "; ".join(problems))
 
 
+def check_object_catalogues(objects, process, organization):
+    """Checks the catalogues used by a process's parsed object attribute sources."""
+    catalogues = organization.catalogues if organization else {}
+    access = organization.catalogue_access if organization else {}
+    for object_type in objects:
+        for name, source in object_type.attributes:
+            if isinstance(source, PickedAttribute):
+                catalogue, key = source.catalogue, "pick"
+            elif isinstance(source, CopiedAttribute) and source.catalogue is not None:
+                catalogue, key = source.catalogue, "catalogue"
+            else:
+                continue
+            where = f"process {process!r}, objects[{object_type.name!r}].attributes[{name!r}]"
+            if catalogue not in catalogues:
+                fail(f"{where}.{key} names unknown catalogue {catalogue!r}", section="objects")
+            if catalogue in access and process not in access[catalogue]:
+                fail(f"{where}.{key}: {process} can't use catalogue {catalogue!r}", section="objects")
+            entry = catalogues[catalogue]
+            if isinstance(entry, GrowingCatalogue):
+                fail(f"{where}.{key} cannot use growing catalogue {catalogue!r}", section="objects")
+            if isinstance(source, PickedAttribute) and isinstance(source.how, tuple):
+                if isinstance(entry, CataloguePool):
+                    fail(f"{where}.how.weights cannot be used on pool {catalogue!r}; pools require a uniform pick",
+                         section="objects")
+                unknown = _unknown_weight_ids(source.how, entry)
+                if unknown:
+                    fail(f"{where}.how.weights names {unknown}, which are no ids of catalogue {catalogue!r}",
+                         section="objects")
+            missing = _missing_attributes([attribute for _, attribute in source.with_attributes], entry)
+            if missing:
+                fail(f"{where}.with names {missing}, which not every object of catalogue {catalogue!r} has",
+                     section="objects")
+
+
+def _unknown_weight_ids(weights, entry):
+    ids = {obj.id for obj in entry}
+    return [object_id for object_id, _ in weights if object_id not in ids]
+
+
+def _missing_attributes(sources, entry):
+    if isinstance(entry, CataloguePool):
+        names = {attribute.get("name") for attribute in entry.attributes}
+        return [name for name in sources if name not in names]
+    return [name for name in sources if not all(name in dict(obj.attributes) for obj in entry)]
+
+
 def _change_problems(change, catalogues, owners):
     """catalogues: those of the change's organization; owners: catalogue name -> the organizations declaring it."""
     name = change.catalogue
@@ -214,7 +261,7 @@ def _pick_problems(reference, entry, specs):
         if isinstance(entry, CataloguePool):
             return [f"has weights on pool {reference.catalogue!r}; a pool can only be picked from uniformly"]
         if entry is not None:
-            unknown = [object_id for object_id, _ in reference.pick if object_id not in {obj.id for obj in entry}]
+            unknown = _unknown_weight_ids(reference.pick, entry)
             if unknown:
                 return [f"weights name {unknown}, which are no ids of catalogue {reference.catalogue!r}"]
         weights = [weight for _, weight in reference.pick]
@@ -333,12 +380,11 @@ def _with_problems(reference, entry, specs, picked, brought):
     numeric = list(dict.fromkeys(source.source for _, source in pairs
                                  if isinstance(source, Computed) and source.function != "count"))
     if entry is not None:
+        missing = _missing_attributes(sources, entry)
         if isinstance(entry, CataloguePool):
             specs_of = {attribute.get("name"): attribute for attribute in entry.attributes}
-            missing = [name for name in sources if name not in specs_of]
             not_numbers = [name for name in numeric if name in specs_of and not _drawn_as_numbers(specs_of[name])]
         else:
-            missing = [name for name in sources if not all(name in dict(obj.attributes) for obj in entry)]
             not_numbers = [name for name in numeric if name not in missing
                            and not all(is_number(dict(obj.attributes)[name]) for obj in entry)]
         if missing:
