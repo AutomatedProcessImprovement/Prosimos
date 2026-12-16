@@ -6,7 +6,7 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
-    AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectQualifier,
+    AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectLink, ObjectQualifier,
     ObjectTypeSettings, PickedAttribute, WeightedQuantity, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
@@ -31,7 +31,8 @@ def test_created_by_requires_task_or_event_id(creator):
 
 
 def test_unknown_object_type_key():
-    error = "Sales.*order.*unknown key 'quantities'.*allowed: attributes, created_by, link_events, qualifier, quantity"
+    allowed = "attributes, created_by, link_events, o2o, qualifier, quantity"
+    error = f"Sales.*order.*unknown key 'quantities'.*allowed: {allowed}"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"quantities": 1}}, SALES, "Sales")
 
@@ -273,3 +274,28 @@ def test_object_links_require_message_entry(key, model, event, section, arrivals
     path.write_text(json.dumps(settings))
     with pytest.raises(InvalidSimScenarioException, match=f"{model.stem}.*order.*{key}.*{event}.*publish or consume"):
         ProsimosEngine(spec, datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+
+def test_reads_object_links():
+    o2o = {"product": {"qualifier": "is a"}, "customer": {"qualifier": "places", "reverse": True},
+           "package": {"qualifier": "part of", "reverse": False}}
+    order, item = parse_objects({"order": {"o2o": o2o}, "item": {"o2o": {}}}, SALES, "Sales")
+    assert order.o2o == (ObjectLink("product", "is a", False), ObjectLink("customer", "places", True),
+                         ObjectLink("package", "part of", False))
+    assert item.o2o == ()
+
+
+@pytest.mark.parametrize("o2o, reason", [
+    (None, "must map"), ([], "must map"), ({" ": {}}, "target type name.*non-empty"),
+    ({"product": "is a"}, r'product.*write \{"qualifier": "is a"\}'),
+    ({"product": None}, "product.*must be an object"),
+    ({"product": {}}, "product.*requires 'qualifier'"),
+    ({"product": {"qualifier": " "}}, "product.*qualifier.*non-empty"),
+    ({"product": {"qualifier": 3}}, "product.*qualifier.*string"),
+    ({"product": {"qualifier": "is a", "reverse": 1}}, "product.*reverse.*boolean"),
+    ({"product": {"qualifier": "is a", "reverse": "false"}}, "product.*reverse.*boolean"),
+    ({"product": {"qualifier": "is a", "extra": True}}, "product.*unknown key 'extra'"),
+])
+def test_invalid_object_links(o2o, reason):
+    with pytest.raises(InvalidSimScenarioException, match=rf"Invalid 'objects' section:.*Sales.*order.*o2o.*{reason}"):
+        parse_objects({"order": {"o2o": o2o}}, SALES, "Sales")

@@ -1,4 +1,5 @@
 """Reads a process's object types and checks their creators against its BPMN model."""
+import json
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
@@ -61,6 +62,13 @@ class ObjectQualifier:
 
 
 @dataclass(frozen=True)
+class ObjectLink:
+    target_type: str
+    qualifier: str
+    reverse: bool = False
+
+
+@dataclass(frozen=True)
 class ObjectTypeSettings:
     name: str
     created_by: str | None = None
@@ -68,6 +76,7 @@ class ObjectTypeSettings:
     attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute | PickedAttribute | ComputedAttribute], ...] = ()
     link_events: tuple[str, ...] | None = None
     qualifier: ObjectQualifier | None = None
+    o2o: tuple[ObjectLink, ...] = ()
 
 
 def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=None) -> tuple[ObjectTypeSettings, ...]:
@@ -97,7 +106,7 @@ def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=Non
             fail(f"{location}: type name must be a non-empty string", section="objects")
         if not isinstance(entry, dict):
             fail(f"{location} must be an object", section="objects")
-        check_keys(location, entry, {"created_by", "quantity", "attributes", "link_events", "qualifier"},
+        check_keys(location, entry, {"created_by", "quantity", "attributes", "link_events", "qualifier", "o2o"},
                    section="objects")
         creator = entry.get("created_by")
         if "created_by" in entry and (not isinstance(creator, str) or creator not in elements):
@@ -107,8 +116,33 @@ def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=Non
         attributes = _attributes(entry.get("attributes", {}), quantity, f"{location}.attributes")
         links = _link_events(entry, location, activities)
         qualifier = _qualifier(entry, location, name, activities)
-        types.append(ObjectTypeSettings(name, creator, quantity, attributes, links, qualifier))
+        o2o = _object_links(entry.get("o2o", {}), f"{location}.o2o")
+        types.append(ObjectTypeSettings(name, creator, quantity, attributes, links, qualifier, o2o))
     return tuple(types)
+
+
+def _object_links(value, where):
+    if not isinstance(value, dict):
+        fail(f"{where} must map target type names to link settings", section="objects")
+    links = []
+    for target, entry in value.items():
+        location = f"{where}[{target!r}]"
+        if not isinstance(target, str) or not target.strip():
+            fail(f"{location}: target type name must be a non-empty string", section="objects")
+        if isinstance(entry, str):
+            suggestion = json.dumps({"qualifier": entry})
+            fail(f"{location}: write {suggestion} for the link qualifier", section="objects")
+        if not isinstance(entry, dict):
+            fail(f"{location} must be an object with a 'qualifier'", section="objects")
+        check_keys(location, entry, {"qualifier", "reverse"}, section="objects")
+        if "qualifier" not in entry:
+            fail(f"{location} requires 'qualifier'", section="objects")
+        qualifier = _name(entry, "qualifier", location)
+        reverse = entry.get("reverse", False)
+        if not isinstance(reverse, bool):
+            fail(f"{location}.reverse must be a boolean", section="objects")
+        links.append(ObjectLink(target, qualifier, reverse))
+    return tuple(links)
 
 
 def _check_activity(activity, where, activities):

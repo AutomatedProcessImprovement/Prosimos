@@ -121,7 +121,7 @@ Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attr
 The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
 `created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity`,
-`attributes`, `link_events`, and `qualifier` settings.
+`attributes`, `link_events`, `qualifier`, and `o2o` settings.
 An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
 is a load error.
 
@@ -158,6 +158,11 @@ An empty list specifies no event links. The optional `qualifier` names the event
 non-empty string for one role, or use `{"default": "order", "by_activity": {"Pay_Order": "paid order"}}` for
 overrides keyed by the same eligible IDs. The object form requires `by_activity`. Without a `default`, unlisted
 activities use the type's name.
+
+The optional `o2o` setting maps each target object type to a link definition. For example, on an item,
+`"o2o": {"order": {"qualifier": "part of"}}` describes a link from the item to the order. Each definition
+requires a non-empty `qualifier`. The optional boolean `reverse` defaults to `false`. With `"reverse": true`,
+the link points from the target object to the object declaring it.
 
 The loader validates these settings. They have no effect on simulation output yet.
 
