@@ -148,6 +148,10 @@ On a copy, `catalogue` and `with` must appear together. For example,
 case attribute `chosen_product` and looks it up in the `product` catalogue. Catalogue access applies to both forms.
 Every object in the catalogue must have each attribute named on the right of `with`.
 
+A computed attribute specifies one function (`sum`, `count`, `min`, or `max`), the attribute it reads, and the
+object type in `of`. For example, `"price": {"sum": "price", "of": "item", "initial": 5.00}` describes the sum
+of the prices of the case's items starting from 5.00. The numeric `initial` is optional, as in `aggregate`.
+
 The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines

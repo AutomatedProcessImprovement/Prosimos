@@ -6,8 +6,8 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
-    AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity, ObjectTypeSettings, PickedAttribute,
-    WeightedQuantity, parse_objects,
+    AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectTypeSettings,
+    PickedAttribute, WeightedQuantity, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
@@ -114,7 +114,6 @@ def test_reads_copied_object_attribute():
     ("unit_price", "requires"), ({}, "requires"), ({"type": "discrete"}, "requires"),
     ({"copy": " "}, "copy.*non-empty"), ({"copy": 1}, "copy.*string"),
     ({"copy": "price", "type": "continuous", "values": {}}, "unknown keys"),
-    ({"sum": "price", "of": "item"}, "unknown keys"),
     ({"name": "other", "type": "discrete", "values": []}, "unknown key 'name'"),
 ])
 def test_invalid_object_attribute_source(source, reason):
@@ -177,3 +176,32 @@ def test_reads_catalogue_attribute_source(source, expected):
 def test_invalid_catalogue_attribute_source(source, reason):
     with pytest.raises(InvalidSimScenarioException, match=f"Sales.*order.*attributes.*product.*{reason}"):
         parse_objects({"order": {"attributes": {"product": source}}}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("function, options", [
+    ("sum", {"initial": 5.0}), ("count", {}), ("min", {"initial": -2}), ("max", {"initial": 0}),
+])
+def test_reads_computed_object_attribute(function, options):
+    source = {function: "price", "of": "item", **options}
+    (order,) = parse_objects({"order": {"attributes": {"total": source}}}, SALES, "Sales")
+    assert order.attributes == (("total", ComputedAttribute(function, "price", "item", options.get("initial"))),)
+
+
+@pytest.mark.parametrize("source, reason", [
+    ({"avg": "price", "of": "item"}, "unknown key 'avg'"),
+    ({"sum": "price", "max": "price", "of": "item"}, "exactly one function"),
+    ({"of": "item"}, "exactly one function"),
+    ({"min": "price"}, "requires 'of'"),
+    ({"min": "price", "of": " "}, "of.*non-empty string"),
+    ({"min": "price", "of": 1}, "of.*non-empty string"),
+    ({"sum": "", "of": "item"}, "sum.*non-empty string"),
+    ({"sum": 1, "of": "item"}, "sum.*non-empty string"),
+    ({"count": "price", "of": "item", "initial": True}, "initial.*number"),
+    ({"count": "price", "of": "item", "initial": "5"}, "initial.*number"),
+    ({"count": "price", "of": "item", "initial": None}, "initial.*number"),
+    ({"sum": "price", "of": "item", "extra": 1}, "unknown key 'extra'"),
+])
+def test_invalid_computed_object_attribute(source, reason):
+    error = rf"Invalid 'objects' section:.*Sales.*order.*attributes.*total.*{reason}"
+    with pytest.raises(InvalidSimScenarioException, match=error):
+        parse_objects({"order": {"attributes": {"total": source}}}, SALES, "Sales")

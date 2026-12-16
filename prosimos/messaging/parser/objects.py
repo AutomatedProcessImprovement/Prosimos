@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from prosimos.case_attributes import CaseAttribute
 from prosimos.control_flow_manager import TASK_TAGS
 from prosimos.exceptions import InvalidCaseAttributeException
+from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import RESERVED_LIST_NAMES, check_keys, fail, is_number, is_whole_number
 from prosimos.messaging.parser.reading import BPMN_NS
 
@@ -46,11 +47,19 @@ class PickedAttribute:
 
 
 @dataclass(frozen=True)
+class ComputedAttribute:
+    function: str
+    attribute: str
+    of: str
+    initial: int | float | None = None
+
+
+@dataclass(frozen=True)
 class ObjectTypeSettings:
     name: str
     created_by: str | None = None
     quantity: int | BetweenQuantity | WeightedQuantity | AttributeQuantity | ListQuantity = 1
-    attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute | PickedAttribute], ...] = ()
+    attributes: tuple[tuple[str, CaseAttribute | CopiedAttribute | PickedAttribute | ComputedAttribute], ...] = ()
 
 
 def parse_objects(objects, bpmn_path, process, object_type=None) -> tuple[ObjectTypeSettings, ...]:
@@ -113,14 +122,30 @@ def _attribute_source(name, source, where):
                 return CopiedAttribute(case_attribute, _name(source, "catalogue", where),
                                        _with_attributes(source["with"], f"{where}.with"))
             return CopiedAttribute(case_attribute)
+        if "of" in source or "initial" in source or AGGREGATE_FUNCTIONS.intersection(source):
+            return _computed_attribute(source, where)
         check_keys(where, source, {"type", "values"}, section="objects")
         if set(source) == {"type", "values"}:
             try:
                 return CaseAttribute(name, source["type"], source["values"])
             except (InvalidCaseAttributeException, ValueError, TypeError, LookupError, OverflowError) as error:
                 fail(f"{where}: {error}", section="objects")
-    fail(f"{where} requires 'type' and 'values' for a drawn attribute or a 'copy' or 'pick' source",
+    fail(f"{where} requires 'type' and 'values' for a drawn attribute or a copied, picked or computed source",
          section="objects")
+
+
+def _computed_attribute(source, where):
+    check_keys(where, source, AGGREGATE_FUNCTIONS | {"of", "initial"}, section="objects")
+    functions = AGGREGATE_FUNCTIONS.intersection(source)
+    if len(functions) != 1:
+        fail(f"{where} requires exactly one function from {', '.join(sorted(AGGREGATE_FUNCTIONS))}", section="objects")
+    function, = functions
+    if "of" not in source:
+        fail(f"{where}: {function!r} requires 'of' to name the object type", section="objects")
+    initial = source.get("initial")
+    if "initial" in source and not is_number(initial):
+        fail(f"{where}.initial must be a number, got {initial!r}", section="objects")
+    return ComputedAttribute(function, _name(source, function, where), _name(source, "of", where), initial)
 
 
 def _with_attributes(value, where):
