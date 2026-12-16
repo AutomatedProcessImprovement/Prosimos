@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from prosimos.exceptions import InvalidSimScenarioException
 
+RESERVED_LIST_NAMES = ("object_id", "index")
 PERIODS = ("weeks", "days", "hours")  # of a deadline, and of a catalogue change
 # what each multiplicity counts, its least number, and why object_id and index are reserved for its as
 MULTIPLICITIES = {
@@ -18,7 +19,7 @@ def is_number(value):
 
 def is_whole_number(value, minimum):
     return (not isinstance(value, bool) and isinstance(value, (int, float)) and value >= minimum
-            and float(value).is_integer())
+            and (isinstance(value, int) or value.is_integer()))
 
 
 def is_whole_number_of_at_least_one(value):
@@ -78,7 +79,7 @@ def _multiplicity_over_list(multiplicity, where, declared, key):
               f"entry")
     if not isinstance(multiplicity["as"], str) or not multiplicity["as"].strip():
         fail(f"{where}: '{key}' as must be a non-empty string")
-    if multiplicity["as"] in ("object_id", "index"):
+    if multiplicity["as"] in RESERVED_LIST_NAMES:
         fail(f"{where}: '{key}' as can't be {multiplicity['as']}, which is reserved: {reserved}")
     return multiplicity["list"], multiplicity["as"]
 

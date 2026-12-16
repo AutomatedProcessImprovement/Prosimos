@@ -119,9 +119,16 @@ Prosimos's `case_attributes`, `arrivals` as its `total_cases`); a top-level key 
 Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attributes`.
 
 The optional `objects` section maps type names to settings, for example
-`"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. The only entry key is
-`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event. An empty
-`objects` section is valid. Declaring both `objects` and the process configuration's `object_type` is a load error.
+`"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
+`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and an optional `quantity`.
+An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
+is a load error.
+
+Quantity defaults to 1. Its five forms are a non-negative whole number, an inclusive range such as
+`{"between": [0, 3]}`, relative weights such as `{"weights": {"0": 1, "2": 3}}`, a case attribute such as
+`{"object_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
+Range bounds and weighted counts are non-negative whole numbers. Weights must be non-negative with at least
+one positive weight. Attribute and list names must be non-empty, and `as` reserves `object_id` and `index`.
 The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
