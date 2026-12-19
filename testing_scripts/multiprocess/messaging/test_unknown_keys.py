@@ -186,7 +186,7 @@ def test_count_is_no_key_of_a_message_entry(bpmn, section, where):
 def test_a_consume_entry(bpmn):
     _messages_rejected(consume(colect="all"), bpmn,
                        r"messages.consume\[0\]: unknown key 'colect'; allowed: aggregate, append, capacity, carry, "
-                       r"collect, condition, copy, event_id, o2o, objects, qualifier, same, type$")
+                       r"collect, condition, copy, event_id, o2o, object_attributes, objects, qualifier, same, type$")
 
 
 def test_a_fan_out_object(bpmn):

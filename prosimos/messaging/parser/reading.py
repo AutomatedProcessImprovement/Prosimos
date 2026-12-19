@@ -9,7 +9,7 @@ from prosimos.messaging.parser.common import check_keys, fail, read_multiplicity
 from prosimos.messaging.parser.consume import (check_aggregated_only, check_appended_only,
                                                check_collect_has_its_own_event, check_races, check_start,
                                                read_aggregate, read_append, read_capacity, read_collect, read_condition,
-                                               read_copy, read_objects, read_same)
+                                               read_copy, read_object_attributes, read_objects, read_same)
 from prosimos.messaging.parser.publish import read_attributes, read_carry, read_fan_in
 from prosimos.messaging.parser.quote import check_quote_replies, check_quote_types, read_quote
 
@@ -20,7 +20,7 @@ CONSUMING_EVENTS = {"intermediateCatchEvent": "an intermediate message catch eve
 PUBLISH_KEYS = {"event_id", "type", "attributes", "fan_out", "fan_in", "same", "deadline", "qualifier", "o2o",
                 "carry", "quote"}
 CONSUME_KEYS = {"event_id", "type", "condition", "copy", "append", "aggregate", "capacity", "collect", "same",
-                "qualifier", "o2o", "carry", "objects"}
+                "qualifier", "o2o", "carry", "objects", "object_attributes"}
 
 
 def parse_messages_file(json_path, bpmn_path, also_declared=()) -> MessagingModel:
@@ -65,12 +65,14 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
         starts_case = events[entry["event_id"]][0] == "startEvent"
         low, low_attribute, high, high_attribute = read_collect(entry, where, starts_case)
         fewest, fewest_attribute, most, most_attribute = read_capacity(entry, where, starts_case)
+        objects = read_objects(entry, where)
         point = ConsumePoint(entry["event_id"], entry["type"], read_condition(entry, where), read_copy(entry, where),
                              starts_case, most, most_attribute, low, low_attribute,
                              _name(entry, "qualifier", where), _name(entry, "o2o", where),
                              read_append(entry, where, case_attributes), read_aggregate(entry, where, case_attributes),
                              high, high_attribute, read_same(entry, where), fewest, fewest_attribute,
-                             read_carry(entry, where, *activities), objects=read_objects(entry, where))
+                             read_carry(entry, where, *activities), objects=objects,
+                             object_attributes=read_object_attributes(entry, where, objects))
         if "fan_out" in entry:
             fail(f"{where}: fan_out is only for publish entries, on throw and end events: only they publish, and a "
                   f"start event starts exactly one case per message")

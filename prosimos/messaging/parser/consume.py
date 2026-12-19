@@ -103,15 +103,34 @@ def read_collect(entry, where, starts_case):
 
 
 def read_objects(entry, where):
-    objects = entry.get("objects", [])
-    if not isinstance(objects, list):
-        fail(f"{where}.objects must be a list of object type names")
-    if not all(isinstance(name, str) and name.strip() for name in objects):
-        fail(f"{where}.objects requires a non-empty string for each object type")
-    for name, count in Counter(objects).items():
+    return _distinct_names(entry.get("objects", []), f"{where}.objects", "object type")
+
+
+def read_object_attributes(entry, where, objects):
+    mapping = entry.get("object_attributes", {})
+    where = f"{where}.object_attributes"
+    if not isinstance(mapping, dict):
+        fail(f"{where} must map object types to lists of attribute names")
+    pairs = []
+    for object_type, attributes in mapping.items():
+        location = f"{where}[{object_type!r}]"
+        if not isinstance(object_type, str) or not object_type.strip():
+            fail(f"{location}: object type must be a non-empty string")
+        if object_type not in objects:
+            fail(f"{location}: type must be listed in this consume entry's 'objects'")
+        pairs.append((object_type, _distinct_names(attributes, location, "attribute")))
+    return tuple(pairs)
+
+
+def _distinct_names(names, where, kind):
+    if not isinstance(names, list):
+        fail(f"{where} must be a list of {kind} names")
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        fail(f"{where} requires a non-empty string for each {kind}")
+    for name, count in Counter(names).items():
         if count > 1:
-            fail(f"{where}.objects lists {name!r} more than once")
-    return tuple(objects)
+            fail(f"{where} lists {name!r} more than once")
+    return tuple(names)
 
 
 def read_same(entry, where, kind="message"):

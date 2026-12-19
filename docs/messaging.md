@@ -434,6 +434,10 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - A consume entry may declare `"objects": ["item", "order"]`. Each named message field holds one object ID or a list
   of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. A process with
   `object_type` cannot declare this key, even with an empty list. The loader currently only records these names.
+- On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
+  the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
+  non-empty strings. The mapping defaults to empty. A process with `object_type` cannot declare this key.
+  The loader records the mapping. The same message values can also feed `copy`, `append`, or `aggregate`.
 - `copy` maps object attribute names to message attribute names, and doesn't set `object_id`.
 - `append` does the same; its attributes are in no entry's `copy` and not in `object_attributes`.
 - `aggregate` maps object attribute names to one function (`sum`, `count`, `min` or `max`) and a message

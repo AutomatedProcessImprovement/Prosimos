@@ -47,9 +47,11 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     messages = settings.get("messages")
     if object_type is not None and isinstance(messages, dict) and isinstance(messages.get("consume"), list):
         for index, entry in enumerate(messages["consume"]):
-            if isinstance(entry, dict) and "objects" in entry:
-                fail(f"process {process or Path(json_path).stem!r}, messages.consume[{index}].objects "
-                     f"cannot be combined with object_type {object_type!r}")
+            if isinstance(entry, dict):
+                for key in ("object_attributes", "objects"):
+                    if key in entry:
+                        fail(f"process {process or Path(json_path).stem!r}, messages.consume[{index}].{key} "
+                             f"cannot be combined with object_type {object_type!r}")
     if "object_attributes" in settings:
         settings["case_attributes"] = settings.pop("object_attributes")
     with tempfile.TemporaryDirectory() as folder:

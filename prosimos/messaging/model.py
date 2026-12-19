@@ -101,6 +101,7 @@ class ConsumePoint:
     # the later events of the case that also link the publisher's object: True for all, or the activities named
     carry: Union[bool, Tuple[str, ...]] = False
     objects: tuple[str, ...] = ()
+    object_attributes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True)

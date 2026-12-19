@@ -317,15 +317,48 @@ def test_invalid_consume_objects(bpmn, objects, reason):
     assert reason in error
 
 
-@pytest.mark.parametrize("objects", [[], ["item"]])
-def test_consume_objects_conflicts_with_object_type(tmp_path, objects):
+@pytest.mark.parametrize("key, value", [
+    ("objects", []), ("objects", ["item"]), ("object_attributes", {}), ("object_attributes", {"item": ["price"]}),
+])
+def test_consume_objects_conflicts_with_object_type(tmp_path, key, value):
     path = tmp_path / "settings.json"
     warehouse = "testing_scripts/assets/order_management/warehouse"
     with open(f"{warehouse}.json") as file:
         settings = json.load(file)
-    settings["messages"]["consume"][0]["objects"] = objects
+    settings["messages"]["consume"][0][key] = value
     path.write_text(json.dumps(settings))
-    error = r"Warehouse.*messages.consume\[0\].objects.*object_type 'item'"
+    error = rf"Warehouse.*messages.consume\[0\].{key}.*object_type 'item'"
     with pytest.raises(InvalidSimScenarioException, match=error):
         load_process(f"{warehouse}.bpmn", path, None, pytz.utc.localize(datetime(2024, 1, 1)),
                      process="Warehouse", object_type="item")
+
+
+@pytest.mark.parametrize("event", ["Catch_Shipment", "Start_Message"])
+def test_reads_consume_object_attributes(bpmn, event):
+    fields = {"item": ["weight", "price"], "order": ["price"], "customer": []}
+    section = consume(event, objects=list(fields), object_attributes=fields, copy={"cost": "price"},
+                      append={"prices": "price"}, aggregate={"total": {"sum": "price"}})
+    (point,) = parse_messages(section, bpmn, DECLARED).consume
+    assert point.object_attributes == (("item", ("weight", "price")), ("order", ("price",)), ("customer", ()))
+    assert point.copy == (("cost", "price"),)
+    assert point.append == (("prices", "price"),)
+    assert point.aggregate == (("total", "sum", "price", None),)
+
+
+@pytest.mark.parametrize("fields", [{}, {"object_attributes": {}}])
+def test_consume_object_attributes_defaults_to_empty(bpmn, fields):
+    (point,) = parse_messages(consume(**fields), bpmn, DECLARED).consume
+    assert point.object_attributes == ()
+
+
+@pytest.mark.parametrize("mapping, reason", [
+    (None, "must map"), ([], "must map"), ({" ": []}, "type must be a non-empty string"),
+    ({1: []}, "type must be a non-empty string"), ({"item": "price"}, "list of attribute names"),
+    ({"item": [1]}, "non-empty string"), ({"item": [" "]}, "non-empty string"),
+    ({"item": ["price", "price"]}, "'price' more than once"),
+    ({"order": []}, "listed in this consume entry's 'objects'"),
+])
+def test_invalid_consume_object_attributes(bpmn, mapping, reason):
+    error = rejected(consume(objects=["item"], object_attributes=mapping), bpmn)
+    assert "messages.consume[0].object_attributes" in error
+    assert reason in error
