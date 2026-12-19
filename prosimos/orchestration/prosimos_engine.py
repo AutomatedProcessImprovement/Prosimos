@@ -66,14 +66,20 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         translated.write_text(json.dumps(settings))
         setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals")
     check_published_object_attributes(objects or (), setup.messaging, process)
+    if references is None:
+        processes = organization.processes if organization else ()
+        references = next((spec.references for spec in processes if spec.name == process), ())
     if objects:
-        if references is None:
-            processes = organization.processes if organization else ()
-            references = next((spec.references for spec in processes if spec.name == process), ())
         picked, reference_names = object_reference_names(objects, process, organization, references)
         case_names = {attribute["name"] for attribute in settings.get("case_attributes", [])}
         check_held_object_types(objects, setup.messaging.consume, process, picked, case_names, reference_names)
     setup.object_types = objects
+    # with an objects section, (slot, catalogue, as name) of each reference that picks, whose picks join the case at
+    # its start; the organization's catalogues are the types whose lists keep every unit
+    setup.reference_picks = () if objects is None else tuple(
+        (reference.picked_into, reference.catalogue, reference.as_name) for reference in references
+        if reference.pick is not None)
+    setup.catalogue_types = frozenset(organization.catalogues if organization else ())
     return setup
 
 
@@ -120,10 +126,6 @@ class ProsimosEngine(SimulationEngine):
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks
                                                 if isinstance(pick, (Received, Brought))])
-            # a process with an objects section: its references' picks join the case's objects at its start
-            if sim_setup.object_types is not None:
-                self._env.receive_reference_picks([(reference.catalogue, reference.as_name)
-                                                   for reference in spec.references if reference.pick is not None])
             # the catalogues its object types pick from or look ids up in, as the run starts, with their changes
             if sim_setup.object_types and object_catalogues(sim_setup.object_types):
                 if catalogues is None or timetable is None:

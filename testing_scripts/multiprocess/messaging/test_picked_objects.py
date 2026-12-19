@@ -1,7 +1,7 @@
 """
 Picked catalogue objects join the case (docs/catalogue.md, "References with an objects section"): in a process with
 an objects section, a reference's picks join the case's objects of the catalogue's type at its start, and an as name
-keeps them under a name of its own too.
+keeps a copy of them under a name of its own. A catalogue type's list keeps every unit; each object joins once.
 """
 import csv
 import json
@@ -107,15 +107,30 @@ def test_two_references_to_one_catalogue_both_join_its_list_and_only_one_keeps_i
     assert _joins(engine) == [(0, "product", product, "picked") for product in values["product"]]
 
 
-def test_an_object_picked_twice_joins_once(tmp_path):
+def test_an_object_picked_several_times_is_kept_each_time_and_joins_once(tmp_path):
     # one gift only: the first reference picks it twice, the second once more
     config = _config(tmp_path, {"gift": {}}, [{"catalogue": "gift", "pick": "uniform", "quantity": 2},
                                               {"catalogue": "gift", "pick": "uniform", "as": "extra"}], arrivals=1)
     engine = _engine(config)
     values = _run(engine)[0]
 
-    assert (values["gift"], values["extra"]) == (["card"], ["card"])
+    assert (values["gift"], values["extra"]) == (["card", "card", "card"], ["card"])
     assert _joins(engine) == [(0, "gift", "card", "picked")]
+
+
+def test_two_references_to_one_catalogue_without_as_both_join(tmp_path):
+    config = _config(tmp_path, {"product": {}}, [
+        {"catalogue": "product", "pick": "uniform", "quantity": 2, "with": {"price": {"sum": "price"}}},
+        {"catalogue": "product", "pick": "uniform", "with": {"extra_price": "price"}}], arrivals=1)
+    engine = _engine(config)
+    values = _run(engine)[0]
+
+    assert len(values["product"]) == 3
+    assert values["price"] == sum(10 * int(product[1:]) for product in values["product"][:2])
+    assert values["extra_price"] == 10 * int(values["product"][2][1:])
+    # the slots the references drew into are gone once their ids joined
+    assert not [name for name in values if name.startswith("references[")]
+    assert _joins(engine) == [(0, "product", product, "picked") for product in dict.fromkeys(values["product"])]
 
 
 def test_as_keeps_a_single_types_pick_as_a_plain_id(tmp_path):
@@ -154,28 +169,57 @@ def _receiving_start(tmp_path, catalogue, received):
 def test_a_message_start_that_also_receives_the_type_joins_the_picks_after_the_received(tmp_path):
     engine, products = _receiving_start(tmp_path, "product", ["p1", "p2"])
 
-    assert products[:2] == ["p1", "p2"] and len(products) > 2
+    assert products[:2] == ["p1", "p2"] and len(products) == 5
     assert _joins(engine) == [(0, "product", "p1", "received"), (0, "product", "p2", "received"),
-                              *((0, "product", product, "picked") for product in products[2:])]
+                              *((0, "product", product, "picked") for product in dict.fromkeys(products[2:])
+                                if product not in ("p1", "p2"))]
 
 
-def test_a_message_start_that_receives_an_object_it_also_picks_joins_it_once(tmp_path):
-    # one gift only, picked three times, and a message with it and a note: the card is picked when the case is
-    # created, before the message's values are taken, so it is held already when the message names it
+def test_an_object_both_received_and_picked_is_in_the_list_each_time_and_joins_once(tmp_path):
+    # one gift only, picked three times, after a message with a note and it
     engine, gifts = _receiving_start(tmp_path, "gift", ["note", "card"])
 
-    assert gifts == ["note", "card"]
-    assert _joins(engine) == [(0, "gift", "note", "received"), (0, "gift", "card", "picked")]
+    assert gifts == ["note", "card", "card", "card", "card"]
+    assert _joins(engine) == [(0, "gift", "note", "received"), (0, "gift", "card", "received")]
 
 
-def test_a_run_writes_the_catalogues_list_in_its_column(tmp_path):
-    config = _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", "quantity": 2}],
+def _receiving(tmp_path, objects, received):
+    """Warehouse, whose message start receives the types of objects, without references, after a message with
+    received, type -> its value."""
+    config = _config(tmp_path, objects, [], bpmn=_WAREHOUSE, arrivals=None)
+    settings = json.loads((tmp_path / "warehouse.json").read_text())
+    settings["messages"]["consume"][0]["objects"] = list(objects)
+    (tmp_path / "warehouse.json").write_text(json.dumps(settings))
+    engine = _engine(config)
+    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", **received}, "m1", "Sales"),
+                   config.start_datetime)
+    return engine, _run(engine)[0]
+
+
+def test_a_received_catalogue_list_keeps_its_repeats_and_joins_each_object_once(tmp_path):
+    engine, values = _receiving(tmp_path, {"product": {}}, {"product": ["p3", "p3", "p1"]})
+
+    assert values["product"] == ["p3", "p3", "p1"]
+    assert _joins(engine) == [(0, "product", "p3", "received"), (0, "product", "p1", "received")]
+
+
+def test_a_type_that_is_no_catalogue_still_drops_a_repeat(tmp_path):
+    engine, values = _receiving(tmp_path, {"parcel": {}}, {"parcel": ["x1", "x1", "x2"]})
+
+    assert values["parcel"] == ["x1", "x2"]
+    assert _joins(engine) == [(0, "parcel", "x1", "received"), (0, "parcel", "x2", "received")]
+
+
+def test_a_run_logs_the_as_copy_and_no_slot(tmp_path):
+    config = _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", "quantity": 2},
+                                                 {"catalogue": "product", "pick": "uniform", "as": "addition"}],
                      arrivals=1)
     run_multiprocess_simulation(config, str(tmp_path / "log.csv"))
 
     with open(tmp_path / "log.csv") as file:
         rows = list(csv.DictReader(file))
-    assert rows and all(len(json.loads(row["product"])) == 2 for row in rows)
+    assert rows and all(len(json.loads(row["addition"])) == 1 for row in rows)
+    assert not [column for column in rows[0] if column.startswith("references[")]
 
 
 @pytest.mark.parametrize("key, value", [("object_attribute", "chosen"), ("o2o", "contains"), ("reverse", True),
@@ -226,7 +270,14 @@ def test_a_single_types_pick_must_have_quantity_1(tmp_path, quantity):
         _engine(config)
 
 
-def test_two_references_to_one_catalogue_need_an_as_for_all_but_one(tmp_path):
-    with pytest.raises(ValueError, match=r"more than one reference picks product of process Warehouse"):
-        _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform"},
-                                            {"catalogue": "product", "pick": "uniform", "quantity": 2}])
+def test_two_references_picking_one_attribute_are_still_a_load_error_without_an_objects_section(tmp_path):
+    settings = json.loads(_REWORK.with_name("rework_loop_limited.json").read_text())
+    (tmp_path / "warehouse.json").write_text(json.dumps(settings))
+    path = tmp_path / "simulation.json"
+    picks = {"object_attribute": "chosen", "catalogue": "product", "pick": "uniform"}
+    path.write_text(json.dumps({"start_time": "2024-01-01T09:00:00+00:00", "organizations": [
+        {"name": "Shop", "catalogues": _CATALOGUES, "processes": [
+            {"name": "Warehouse", "bpmn_path": str(_REWORK), "json_path": "warehouse.json", "arrivals": 1,
+             "references": [picks, picks]}]}]}))
+    with pytest.raises(ValueError, match=r"more than one reference picks chosen of process Warehouse"):
+        SimulationConfig.from_json(path)

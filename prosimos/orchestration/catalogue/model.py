@@ -90,7 +90,7 @@ class Reference:
     """Says that a case attribute holds ids of a catalogue's objects, which OCEL links to write for them, and with
     pick, how to choose them (docs/catalogue.md, "References"). link_events None means every event, () none. In a
     process with an objects section, object_attribute is None: its picks join the case's objects of the catalogue's
-    type, and as_name keeps them under a name of its own too."""
+    type, and as_name keeps a copy of them under a name of its own."""
 
     object_attribute: Optional[str]
     catalogue: str
@@ -103,12 +103,13 @@ class Reference:
     quantity: Union[None, int, QuantityFrom] = None
     as_name: Optional[str] = None  # JSON "as"
     process: str = ""  # set by its ProcessSpec
+    number: int = 0  # its place in its process's references, set by its ProcessSpec
 
     @property
     def picked_into(self) -> str:
-        """The case attribute it picks into, or whose ids its 'with' reads: object_attribute, else its as name, else
-        its catalogue's."""
-        return self.object_attribute if self.object_attribute is not None else self.as_name or self.catalogue
+        """The case attribute it picks into, or whose ids its 'with' reads: object_attribute, else a slot of its own,
+        which no log column shows and which the engine empties into the case's objects at the case's start."""
+        return self.object_attribute if self.object_attribute is not None else f"references[{self.number}]"
 
     @property
     def creates(self) -> bool:

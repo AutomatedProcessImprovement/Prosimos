@@ -36,8 +36,8 @@ class ProcessSpec:
 
     def __post_init__(self):
         # each reference knows the process whose entry lists it
-        object.__setattr__(self, "references", tuple(dataclasses.replace(reference, process=self.name)
-                                                     for reference in self.references))
+        object.__setattr__(self, "references", tuple(dataclasses.replace(reference, process=self.name, number=number)
+                                                     for number, reference in enumerate(self.references)))
 
     @property
     def id_prefix(self) -> str:
@@ -70,6 +70,7 @@ def _checked_ocel_attributes(organizations):
             settings = json.load(file)
         has = {entry.get("name") for entry in settings.get("object_attributes", [])}
         has.update(reference.picked_into for reference in spec.references if reference.pick is not None)
+        has.update(reference.as_name for reference in spec.references if reference.as_name is not None)
         has.update(name for reference in spec.references for name in brought_names(reference))
         messages = settings.get("messages")
         for entry in messages.get("consume", []) if isinstance(messages, dict) else []:

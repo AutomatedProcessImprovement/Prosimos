@@ -49,15 +49,17 @@ class ObjectCreation:
     object_type_names = ()
     _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
     single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
-    _reference_picks = ()  # (catalogue, as name or None) of each reference that picks, in order
-    _drawn_pick_types = frozenset()  # the catalogues a reference without an as name picks into directly
+    _reference_picks = ()  # (slot, catalogue, as name or None) of each reference that picks, in order
+    _catalogue_types = frozenset()  # the organization's catalogues: their types' lists keep every unit
 
     def configure_objects(self, types, seed, process, process_number, id_key):
         self.object_type_names = tuple(obj.name for obj in types)
         self.single_type_names = frozenset(obj.name for obj in types if obj.single)
         self._objects_process = process
         self.created_objects = {}
-        self.object_joins = []  # every object joining a case, created or received, in order
+        self.object_joins = []  # every object joining a case, created, received or picked, in order
+        self._reference_picks = tuple(getattr(self.sim_setup, "reference_picks", ()))
+        self._catalogue_types = frozenset(getattr(self.sim_setup, "catalogue_types", ()))
         self._warned_receipts = set()
         self._creators = defaultdict(list)
         for obj in types:
@@ -122,9 +124,8 @@ class ObjectCreation:
 
     def _receive_objects(self, point, message_values, case_id, case_values, element_id, now):
         """The objects a claimed message names in the entry's objects join the case at now: each value named like a
-        type is an id, or a list of ids, of objects of that type. An object the case already holds is ignored, so it
-        joins once; a single type holds one, and another stops the run. A message without the value: nothing joins,
-        one warning per entry and type."""
+        type is an id, or a list of ids, of objects of that type, which join as _join_objects says. A message without
+        the value: nothing joins, one warning per entry and type."""
         for name in point.objects:
             value = message_values.get(name)
             if value is None:
@@ -136,41 +137,22 @@ class ObjectCreation:
             joining = list(value) if isinstance(value, (list, tuple)) else [value]
             self._join_objects(case_id, case_values, name, joining, element_id, now, "received")
 
-    def receive_reference_picks(self, picks):
-        """Takes, once, when the engine is built, (catalogue, as name or None) of each reference that picks, in
-        order. Prosimos draws a reference's picks into its as name, else into the case attribute named after its
-        catalogue."""
-        self._reference_picks = tuple(picks)
-        self._drawn_pick_types = frozenset(catalogue for catalogue, as_name in self._reference_picks if as_name is None)
-
     def _join_picked(self, case_id, case_values, element_id, when):
         """The objects the case's references picked join it at its start, once their 'with' values are worked out
-        from each reference's own picks: in reference order, into the catalogue type's list, or as a single type's
-        plain id. An as name keeps the reference's own picks in the same shape."""
-        # the case's joins so far, at passes of its start or a message start, are the latest ones
-        already = defaultdict(list)
-        for join in reversed(self.object_joins):
-            if join.case_id != case_id:
-                break
-            already[join.object_type].insert(0, join.id)
-        picked = []
-        for catalogue, as_name in self._reference_picks:
-            value = case_values.get(as_name or catalogue)
-            # without an as name, next to what it drew are the ids a message start received, held already
+        from each reference's own picks: Prosimos drew each reference's picks into a slot of its own, which they
+        leave in reference order for the catalogue type's list, or a single type's plain id. An as name keeps a copy
+        of the reference's own picks in the same shape."""
+        for slot, catalogue, as_name in self._reference_picks:
+            value = case_values.pop(slot, None)
             ids = [] if value is None else list(value) if isinstance(value, (list, tuple)) else [value]
-            picked.append((catalogue, as_name, ids))
-        for catalogue in dict.fromkeys(catalogue for catalogue, _ in self._reference_picks):
-            held = already[catalogue]
-            case_values[catalogue] = (held[0] if held else None) if catalogue in self.single_type_names else held
-        for catalogue, as_name, ids in picked:
             if as_name is not None:
                 case_values[as_name] = (ids[0] if ids else None) if catalogue in self.single_type_names else ids
             self._join_objects(case_id, case_values, catalogue, ids, element_id, when, "picked")
 
     def _join_objects(self, case_id, case_values, object_type, ids, element_id, when, how):
         """ids join the case at when, received or picked: appended to the type's list, or as a single type's plain
-        id. An object the case already holds is ignored, so it joins once; another one of a single type stops the
-        run."""
+        id. An object joins once. A catalogue type's list keeps every id, since a repeat is one unit more of the
+        object; another type's list ignores an object it holds. Another one of a single type stops the run."""
         if object_type in self.single_type_names:
             for object_id in ids:
                 held = case_values.get(object_type)
@@ -186,8 +168,10 @@ class ObjectCreation:
         held = case_values.get(object_type)
         held = [] if held is None else list(held) if isinstance(held, (list, tuple)) else [held]
         for object_id in ids:
-            if object_id not in held:
+            joining = object_id not in held
+            if joining or object_type in self._catalogue_types:
                 held.append(object_id)
+            if joining:
                 self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
         case_values[object_type] = held
 

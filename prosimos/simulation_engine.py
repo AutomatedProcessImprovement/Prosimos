@@ -51,6 +51,12 @@ class SimBPMEnv(EngineMessaging):
         self.additional_columns.extend(sorted({target for point in self.sim_setup.messaging.consume
                                                for target, _ in point.copy} | set(self._appended)
                                               | set(self._aggregated) - set(self.additional_columns)))
+        # a reference's slot holds its picks only until they join the case's objects; its as name is a column
+        reference_picks = getattr(sim_setup, "reference_picks", ())
+        slots = {slot for slot, _, _ in reference_picks}
+        self.additional_columns = [column for column in self.additional_columns if column not in slots]
+        self.additional_columns.extend(as_name for _, _, as_name in reference_picks
+                                       if as_name is not None and as_name not in self.additional_columns)
         if self.sim_setup.batch_processing not in [None, {}]:
             self.additional_columns.append("batch_id")
         self.log_writer = FileManager(10000, log_fwriter, self.additional_columns)
@@ -145,7 +151,8 @@ class SimBPMEnv(EngineMessaging):
         self.claimed_by = []
         self._case_attribute_names = ({attribute.name for attribute in sim_setup.case_attributes.attributes}
                                       | {target for point in sim_setup.messaging.consume for target, _ in point.copy}
-                                      | set(self._appended) | set(self._aggregated))
+                                      | set(self._appended) | set(self._aggregated)
+                                      | {as_name for _, _, as_name in reference_picks if as_name is not None}) - slots
         self._case_created = dict()  # case id -> (when it was created, its case attribute values then)
         self._only_started = dict()
         self._copied_later = []  # (case id, attribute, value, when copied)

@@ -215,15 +215,20 @@ In a process whose JSON has an `objects` section (see docs/orchestrator.md), a r
 named after the catalogue, at the case's start event and its arrival time, the time recorded for each of them.
 That case attribute is a list, in the order the references are listed, or a plain ID if the `objects` section
 declares the type `single`, and then the pick's `quantity`, if given, must be 1. `object_attribute`, `o2o`,
-`reverse`, `link_events`, and `tag_along` are load errors there. A case holds an object once: an ID picked again,
-by the same reference or another one, or already received by a message start, isn't joined again. `with` works as
-in a process without an `objects` section, over each reference's own picks.
+`reverse`, `link_events`, and `tag_along` are load errors there. Each reference draws into a slot of its own, which
+no log column shows, so several references may pick from one catalogue, and `with` works as in a process without an
+`objects` section, over each reference's own picks.
 
-`as`, optional, also keeps a reference's own picks under a case attribute of that name, in the same shape: a list,
-or a plain ID for a single type. It must be a non-empty string that names no object type, and it needs a `pick`.
-Two references picking from one catalogue need an `as` for all but one of them, since a reference without one picks
-into the catalogue's attribute. With these references, a case gets its products and, separately, the one product
-added to them:
+A catalogue's type keeps every ID in its list, in the order they came, repeats included, whether picked or
+received in a message: a repeat is one unit more of the object, so two Kindles and an iPad give
+`["Kindle", "Kindle", "iPad"]`. The object still joins the case once. A single catalogue type may get the same ID
+again, but another one stops the run.
+
+`as`, optional, also keeps a copy of a reference's own picks under a case attribute of that name, a log column, in
+the same shape: a list, or a plain ID for a single type. It must be a non-empty string that names no object type,
+and it needs a `pick`. It is for roles, such as an origin and a destination picked from one catalogue, or the
+product added to the others. With these references, a case gets its products and, separately, the one added to
+them:
 
 ```json
 "references": [

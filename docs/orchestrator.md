@@ -208,9 +208,12 @@ form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process 
 Objects also join a case when it receives them. A consume entry's `objects` names types whose values in the message
 are IDs of objects of those types, one ID or a list of IDs. When the entry takes a message, at a catch event or a
 message start event, and once per message of a `collect`, those IDs join the case: they are appended to the type's
-list, or set a single type's plain ID. A case holds an object once: an ID it already holds, received again or
-named twice in one message, is ignored. A single type holds one object, and another one stops the run with an error
-naming the process, the case, the type and the event, as for a created one.
+list, or set a single type's plain ID. An object joins a case once. A case holds an object of most types once: an ID
+it already holds, received again or named twice in one message, is ignored. A type named like a catalogue of the
+process's organization is the exception: its list keeps every ID, repeats included, since a repeat is one unit more
+of the object (see docs/catalogue.md, "References with an objects section"). A single type holds one object, and
+another one stops the run with an error naming the process, the case, the type and the event, as for a created
+one.
 A message without the value adds nothing and gives one warning per entry and type. A message start event that is
 also a `created_by` both receives and creates. Catalogue objects a reference picks join the case at its start (see
 docs/catalogue.md, "References with an objects section"). The engine records every object joining a case,
