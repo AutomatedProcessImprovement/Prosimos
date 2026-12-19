@@ -9,6 +9,7 @@ import numpy as np
 from prosimos.case_attributes import CaseAttribute
 from prosimos.messaging.engine.values import aggregate_of
 from prosimos.messaging.parser.common import is_whole_number
+from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
 from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, NewShare, QuantityFrom, catalogue_ids
 from prosimos.orchestration.catalogue.timetable import CatalogueValues, Timetable
 from prosimos.orchestration.random_generators import engine_random_states
@@ -144,6 +145,26 @@ def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[
                 picks.append(Brought(name, pick, values(reference, attribute), function, initial,
                                      reference.catalogue))
     return picks
+
+
+def object_catalogues(object_types) -> Dict[str, set]:
+    """catalogue name -> the attributes 'with' copies from it, of every catalogue a process's object types pick from
+    or look copied ids up in."""
+    used = {}
+    for object_type in object_types:
+        for _, source in object_type.attributes:
+            if isinstance(source, PickedAttribute) or (isinstance(source, CopiedAttribute) and source.catalogue):
+                used.setdefault(source.catalogue, set()).update(attribute for _, attribute in source.with_attributes)
+    return used
+
+
+def object_catalogue_values(object_types, catalogues: Dict[str, List[CatalogueObject]], timetable: Timetable):
+    """catalogue name -> (its ids, attribute -> its values as the timetable changes them) of every catalogue a
+    process's object types use (see object_catalogues)."""
+    return {name: (tuple(obj.id for obj in catalogues[name]),
+                   {attribute: CatalogueValues({obj.id: dict(obj.attributes)[attribute] for obj in catalogues[name]},
+                                               name, attribute, timetable) for attribute in sorted(attributes)})
+            for name, attributes in object_catalogues(object_types).items()}
 
 
 def drawn_catalogues(organization: Organization, seed: Optional[int]) -> Dict[str, List[CatalogueObject]]:

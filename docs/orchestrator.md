@@ -189,6 +189,10 @@ Each object gets its drawn and copied attributes at its creation, in the order i
 attribute draws a value of its own for every object, so two objects created together may differ, and a copied
 attribute takes the case attribute's value at that moment. A copy of a case attribute that has no value, or is
 `None`, leaves the object's attribute unset and gives one warning per type and attribute.
+A picked attribute picks one object of its catalogue for every object: uniformly, by `how`'s weights, or for a pool
+uniformly over its IDs, and stores that object's ID. Its `with`, and a copy's `with` with `catalogue`, copy the
+catalogue values of that object as valid at the creation, catalogue changes included. A copied ID the catalogue
+doesn't have leaves the `with` values unset and gives one warning per type and attribute.
 The engine records each object's type, ID, creating case, element, and simulation time internally, with its
 attributes: for a list quantity its entry under the `as` name, and its drawn and copied values. IDs have the
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most

@@ -41,7 +41,9 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
         log_writer = merged_log.writer_for(spec.name) if merged_log is not None else None
         engines[spec.name] = ProsimosEngine(spec, config.start_datetime, log_writer, config.seed,
                                             tuple(picks[spec.name]), organization=organizations[spec.name],
-                                            process_number=process_number, id_key=id_key)
+                                            process_number=process_number, id_key=id_key,
+                                            catalogues=drawn[organizations[spec.name].name],
+                                            timetable=timetables[organizations[spec.name].name])
     engines.update(extra_engines)
 
     report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)

@@ -13,7 +13,7 @@ from prosimos.case_attributes import CaseAttribute
 from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.messaging.parser.common import is_whole_number
 from prosimos.messaging.parser.objects import (AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity,
-                                               WeightedQuantity)
+                                               PickedAttribute, WeightedQuantity)
 from prosimos.warning_logger import warning_logger
 
 
@@ -24,13 +24,15 @@ class CreatedObject:
     case_id: int
     element_id: str
     created_at: datetime
-    # attribute name -> its value, set at creation: the list entry under the as name, drawn and copied values
+    # attribute name -> its value, set at creation: the list entry under the as name, drawn, copied and picked
+    # values, and those 'with' brings
     attributes: Dict[str, Any] = field(default_factory=dict, hash=False)
     entry: Any = field(default=None, hash=False)  # the list entry the object was created from, else None
 
 
 class ObjectCreation:
     object_type_names = ()
+    _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
     single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
 
     def configure_objects(self, types, seed, process, process_number, id_key):
@@ -56,6 +58,13 @@ class ObjectCreation:
         numpy_seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big")
         self._attribute_states = random.Random(key).getstate(), np.random.RandomState(numpy_seed).get_state()
         self._warned_copies = set()
+        self._pick_rng = random.Random(json.dumps([quantity_seed, process, "picks"]))
+        self._warned_lookups = set()
+
+    def receive_object_catalogues(self, catalogues):
+        """Takes the catalogues the object types use, once, when the engine is built: catalogue name -> (its ids,
+        attribute -> its values, whose at(id, when) is an object's value then)."""
+        self._object_catalogues = dict(catalogues)
 
     def create_objects_at(self, case_id, element_id, due):
         for obj in self._creators.get(element_id, ()):
@@ -75,7 +84,7 @@ class ObjectCreation:
                 object_id = self._next_object_id(obj.name)
                 entry = None if entries is None else entries[number]
                 attributes = {} if entries is None else {obj.quantity.as_name: entry}
-                attributes.update(self._object_attributes(obj, values, case_id))
+                attributes.update(self._object_attributes(obj, values, case_id, due))
                 created = CreatedObject(obj.name, object_id, case_id, element_id, due, attributes, entry)
                 self.created_objects[object_id] = created
                 ids.append(object_id)
@@ -101,22 +110,51 @@ class ObjectCreation:
             return 0
         return quantity
 
-    def _object_attributes(self, obj, values, case_id):
-        """One object's drawn and copied values, in the order its type declares them; a copy of a case attribute
-        without a value leaves the object's attribute unset, with one warning per type and attribute."""
+    def _object_attributes(self, obj, values, case_id, when):
+        """One object's drawn, copied and picked values, in the order its type declares them, with the catalogue
+        values 'with' brings as valid at when. A copy of a case attribute without a value leaves the object's
+        attribute unset, and a copied id its catalogue doesn't have leaves the 'with' values unset, each with one
+        warning per type and attribute."""
         attributes = {}
         for name, source in obj.attributes:
             if isinstance(source, CaseAttribute):
                 attributes[name] = self._draw(source)
-            elif isinstance(source, CopiedAttribute) and source.catalogue is None:
+            elif isinstance(source, PickedAttribute):
+                ids, catalogue_values = self._object_catalogues[source.catalogue]
+                if source.how == "uniform":
+                    object_id = self._pick_rng.choice(ids)
+                else:
+                    weights = dict(source.how)
+                    object_id = self._pick_rng.choices(ids, [weights.get(each, 0) for each in ids])[0]
+                attributes[name] = object_id
+                attributes.update((target, catalogue_values[attribute].at(object_id, when))
+                                  for target, attribute in source.with_attributes)
+            elif isinstance(source, CopiedAttribute):
                 value = values.get(source.case_attribute)
-                if value is not None:
-                    attributes[name] = value
-                elif (obj.name, name) not in self._warned_copies:
-                    self._warned_copies.add((obj.name, name))
-                    warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {source.case_attribute} has no "
-                                               f"value to copy; the {obj.name}'s {name} is left unset")
+                if value is None:
+                    if (obj.name, name) not in self._warned_copies:
+                        self._warned_copies.add((obj.name, name))
+                        warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {source.case_attribute} has "
+                                                   f"no value to copy; the {obj.name}'s {name} is left unset")
+                    continue
+                attributes[name] = value
+                if source.catalogue is not None:
+                    attributes.update(self._looked_up(obj, name, source, value, case_id, when))
         return attributes
+
+    def _looked_up(self, obj, name, source, value, case_id, when):
+        """The values 'with' brings from the catalogue object a copied id names, as valid at when; none, with one
+        warning per type and attribute, if the catalogue has no such id."""
+        ids, catalogue_values = self._object_catalogues[source.catalogue]
+        if isinstance(value, str) and value in ids:
+            return {target: catalogue_values[attribute].at(value, when) for target, attribute in source.with_attributes}
+        if (obj.name, name) not in self._warned_lookups:
+            self._warned_lookups.add((obj.name, name))
+            unset = ", ".join(target for target, _ in source.with_attributes)
+            warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {source.case_attribute} is {value!r}, "
+                                       f"which is not in catalogue {source.catalogue}; the {obj.name}'s {unset} "
+                                       f"are left unset")
+        return {}
 
     def _draw(self, attribute):
         """A value drawn from the object attributes' own states, put into the global generators for the draw only,

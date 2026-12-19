@@ -8,6 +8,9 @@ import pytest
 
 from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.orchestration import simulation
+from prosimos.orchestration.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
+from prosimos.orchestration.catalogue.picks import drawn_catalogues
+from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
@@ -16,14 +19,22 @@ _START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 _MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")
 
 
-def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_number=1):
+def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_number=1, catalogues=None,
+            changes=()):
+    """The engine of the rework loop with the objects section; with catalogues, of organization Shop, which holds
+    them and changes them with changes, built as a run builds it."""
     settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
     if objects is not None:
         settings["objects"] = objects
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
     spec = ProcessSpec(process, str(_MODEL), str(path), cases)
-    return ProsimosEngine(spec, _START, seed=seed, process_number=process_number)
+    if catalogues is None:
+        return ProsimosEngine(spec, _START, seed=seed, process_number=process_number)
+    organization = Organization("Shop", [spec], catalogues, tuple(changes))
+    return ProsimosEngine(spec, _START, seed=seed, process_number=process_number, organization=organization,
+                          catalogues=drawn_catalogues(organization, seed),
+                          timetable=Timetable(tuple(changes), _START, seed))
 
 
 def _run(engine):
@@ -285,6 +296,113 @@ def test_a_list_object_keeps_its_entry_next_to_its_drawn_and_copied_values(tmp_p
     records = _run(engine)
     assert [(row.attributes["product"], row.attributes["order"], list(row.attributes)) for row in records.values()] == [
         ("Kindle", "o7", ["product", "color", "order"]), ("iPad", "o7", ["product", "color", "order"])]
+
+
+_PRODUCTS = {"product": [CatalogueObject("Kindle", (("price", 79.99),)), CatalogueObject("iPad", (("price", 699),)),
+                         CatalogueObject("iPhone", (("price", 999),))]}
+
+
+def _picked(records, name="product"):
+    return [row.attributes[name] for row in records.values()]
+
+
+def test_each_object_picks_its_own_catalogue_object_and_with_brings_its_values(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 20, "attributes": {
+        "product": {"pick": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
+    records = _run(engine)
+    prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
+    assert set(_picked(records)) == {"Kindle", "iPad", "iPhone"}
+    assert all(row.attributes == {"product": row.attributes["product"], "price": prices[row.attributes["product"]]}
+               for row in records.values())
+
+
+def test_a_pick_by_weights_only_takes_ids_with_a_weight(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 10, "attributes": {
+        "product": {"pick": "product", "how": {"weights": {"iPad": 1, "iPhone": 3}}}}}}, catalogues=_PRODUCTS)
+    assert set(_picked(_run(engine))) == {"iPad", "iPhone"}
+
+
+def test_a_pick_from_a_pool_is_uniform_over_its_ids_and_with_brings_their_drawn_values(tmp_path):
+    pool = CataloguePool(3, ({"name": "segment", "type": "discrete",
+                              "values": [{"key": "retail", "value": 0.5}, {"key": "business", "value": 0.5}]},))
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 20, "attributes": {
+        "customer": {"pick": "customer", "with": {"segment": "segment"}}}}}, catalogues={"customer": pool})
+    records = _run(engine)
+    segments = {obj.id: dict(obj.attributes)["segment"]
+                for obj in drawn_catalogues(Organization("Shop", [], {"customer": pool}), 1)["customer"]}
+    assert set(_picked(records, "customer")) == {"customer-1", "customer-2", "customer-3"}
+    assert all(row.attributes["segment"] == segments[row.attributes["customer"]] for row in records.values())
+
+
+@pytest.mark.parametrize("minute, price", [(5, 1598), (10, 1598), (15, 799)])
+def test_with_brings_the_catalogue_value_valid_at_creation(tmp_path, minute, price):
+    # the items are made at 09:10; the iPad's price doubles at the minute
+    change = CatalogueChange("product", "price", "multiply", 2, at=_START + timedelta(minutes=minute))
+    catalogues = {"product": [CatalogueObject("iPad", (("price", 799),))]}
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
+        "product": {"pick": "product", "with": {"price": "price"}}}}}, catalogues=catalogues, changes=[change])
+    assert [row.attributes for row in _run(engine).values()] == [{"product": "iPad", "price": price}]
+
+
+def test_a_copied_id_is_looked_up_in_its_catalogue(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
+        "product": {"copy": "chosen", "catalogue": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
+    engine.step()
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["chosen"] = "iPhone"
+    assert [row.attributes for row in _run(engine).values()] == [{"product": "iPhone", "price": 999}]
+
+
+@pytest.mark.parametrize("value", ["Walkman", 3, ["iPad"]])
+def test_a_copied_id_the_catalogue_doesnt_have_leaves_with_unset_with_one_warning(tmp_path, value):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "attributes": {
+        "product": {"copy": "chosen", "catalogue": "product", "with": {"price": "price", "cost": "price"}}}}},
+        catalogues=_PRODUCTS)
+    engine.step()
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["chosen"] = value
+    records = _run(engine)
+    assert len(records) > 1 and all(row.attributes == {"product": value} for row in records.values())
+    warnings = [warning for warning in engine.finish().warnings if "which is not in catalogue" in warning]
+    assert len(warnings) == 1
+    assert warnings[0].endswith(f"chosen is {value!r}, which is not in catalogue product; the item's price, cost are "
+                                f"left unset")
+
+
+def test_a_copied_id_without_a_value_is_left_unset_like_any_copy(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
+        "product": {"copy": "chosen", "catalogue": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
+    records = _run(engine)
+    assert [row.attributes for row in records.values()] == [{}]
+    warnings = engine.finish().warnings
+    assert any("chosen has no value to copy" in warning for warning in warnings)
+    assert not any("which is not in catalogue" in warning for warning in warnings)
+
+
+def test_picks_are_reproducible_and_leave_every_other_draw_as_it_was(tmp_path):
+    drawn = {"item": {"created_by": "Start", "quantity": {"between": [1, 3]}, "attributes": {"color": _COLOR}}}
+    picking = {"item": {**drawn["item"], "attributes": {"color": _COLOR, "product": {"pick": "product"}}}}
+    engine = _engine(tmp_path, picking, cases=12, catalogues=_PRODUCTS)
+    records = _run(engine)
+    assert _picked(records) == _picked(_run(_engine(tmp_path, picking, cases=12, catalogues=_PRODUCTS)))
+    fixed = {"item": {"created_by": "Start", "quantity": 3, "attributes": {"product": {"pick": "product"}}}}
+    first, second = (_run(_engine(tmp_path, fixed, cases=4, seed=seed, catalogues=_PRODUCTS)) for seed in (1, 2))
+    assert _picked(first) != _picked(second)
+    # the counts, the drawn colors and the engine's own draws are those of a run without the pick
+    control = _engine(tmp_path, drawn, cases=12)
+    assert _picked(_run(control), "color") == _picked(records, "color")
+    assert [row.case_id for row in control._env.created_objects.values()] == [row.case_id for row in records.values()]
+    assert engine._python_state == control._python_state
+
+
+def test_an_engine_whose_objects_use_catalogues_needs_them(tmp_path):
+    objects = {"item": {"created_by": "Make", "attributes": {"product": {"pick": "product"}}}}
+    settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
+    settings["objects"] = objects
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(settings))
+    spec = ProcessSpec("Warehouse", str(_MODEL), str(path), 1)
+    with pytest.raises(ValueError, match=r"Warehouse: its object types use catalogues \['product'\], so the engine "
+                                         r"needs its organization's catalogues and timetable"):
+        ProsimosEngine(spec, _START, seed=1, organization=Organization("Shop", [spec], _PRODUCTS))
 
 
 def test_object_ids_are_reproducible_and_distinct_across_processes(tmp_path):

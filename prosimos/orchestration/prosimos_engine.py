@@ -13,7 +13,8 @@ from prosimos.messaging.parser.objects import check_held_object_types, check_pub
 from prosimos.messaging.parser.reading import writing_message_events
 from prosimos.orchestration.catalogue.checks import check_object_catalogues, object_reference_names
 from prosimos.orchestration.catalogue.model import QuantityFrom
-from prosimos.orchestration.catalogue.picks import Brought, Pick, Received
+from prosimos.orchestration.catalogue.picks import (Brought, Pick, Received, object_catalogue_values,
+                                                    object_catalogues)
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.protocol import (CaseObject, EngineReport, Line, Message, MessageSide, Quote, QuoteKind,
                                            SimulationEngine, Slots, StalledCase, Verdict)
@@ -95,7 +96,8 @@ class ProsimosEngine(SimulationEngine):
     manages_global_generators = True
 
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
-                 picks: Tuple["Pick", ...] = (), *, organization=None, process_number=1, id_key=None):
+                 picks: Tuple["Pick", ...] = (), *, organization=None, process_number=1, id_key=None,
+                 catalogues=None, timetable=None):
         self._spec = spec
         self._warnings: List[str] = []
         # (message, case id, element id, publish entry, when); the orchestrator stamps the message's id later
@@ -118,6 +120,14 @@ class ProsimosEngine(SimulationEngine):
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks
                                                 if isinstance(pick, (Received, Brought))])
+            # the catalogues its object types pick from or look ids up in, as the run starts, with their changes
+            if sim_setup.object_types and object_catalogues(sim_setup.object_types):
+                if catalogues is None or timetable is None:
+                    raise ValueError(f"{spec.name}: its object types use catalogues "
+                                     f"{sorted(object_catalogues(sim_setup.object_types))}, so the engine needs its "
+                                     f"organization's catalogues and timetable")
+                self._env.receive_object_catalogues(object_catalogue_values(sim_setup.object_types, catalogues,
+                                                                            timetable))
         tasks = {element_id for element_id, element in sim_setup.bpmn_graph.element_info.items()
                  if element.type is BPMN.TASK}
         with open(spec.json_path) as file:
