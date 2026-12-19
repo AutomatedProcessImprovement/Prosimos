@@ -208,6 +208,30 @@ item_ids = ["i17", "i23", "i12"]  ->  order-0 contains i17, i23 and i12;
 
 An entry that isn't in the catalogue gets no link and a warning; the list's other entries are linked.
 
+### References with an objects section
+
+In a process whose JSON has an `objects` section (see docs/orchestrator.md), a reference takes only `catalogue`,
+`pick`, `quantity`, `with`, and `as`. It has no `object_attribute`: its picks join the case's objects of the type
+named after the catalogue, at the case's start event and its arrival time, the time recorded for each of them.
+That case attribute is a list, in the order the references are listed, or a plain ID if the `objects` section
+declares the type `single`, and then the pick's `quantity`, if given, must be 1. `object_attribute`, `o2o`,
+`reverse`, `link_events`, and `tag_along` are load errors there. A case holds an object once: an ID picked again,
+by the same reference or another one, or already received by a message start, isn't joined again. `with` works as
+in a process without an `objects` section, over each reference's own picks.
+
+`as`, optional, also keeps a reference's own picks under a case attribute of that name, in the same shape: a list,
+or a plain ID for a single type. It must be a non-empty string that names no object type, and it needs a `pick`.
+Two references picking from one catalogue need an `as` for all but one of them, since a reference without one picks
+into the catalogue's attribute. With these references, a case gets its products and, separately, the one product
+added to them:
+
+```json
+"references": [
+  {"catalogue": "product", "pick": "uniform", "quantity": 2},
+  {"catalogue": "product", "pick": "uniform", "as": "addition"}
+]
+```
+
 ## Pick
 
 | Pick                        | Catalogue    | Each case gets                                                            |

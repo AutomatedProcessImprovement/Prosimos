@@ -88,9 +88,11 @@ class CatalogueChange:
 @dataclass(frozen=True)
 class Reference:
     """Says that a case attribute holds ids of a catalogue's objects, which OCEL links to write for them, and with
-    pick, how to choose them (docs/catalogue.md, "References"). link_events None means every event, () none."""
+    pick, how to choose them (docs/catalogue.md, "References"). link_events None means every event, () none. In a
+    process with an objects section, object_attribute is None: its picks join the case's objects of the catalogue's
+    type, and as_name keeps them under a name of its own too."""
 
-    object_attribute: str
+    object_attribute: Optional[str]
     catalogue: str
     o2o: Optional[str] = None
     reverse: bool = False
@@ -99,7 +101,14 @@ class Reference:
     with_attributes: Tuple[Tuple[str, Union[str, Computed]], ...] = ()  # JSON "with"
     tag_along: bool = False
     quantity: Union[None, int, QuantityFrom] = None
+    as_name: Optional[str] = None  # JSON "as"
     process: str = ""  # set by its ProcessSpec
+
+    @property
+    def picked_into(self) -> str:
+        """The case attribute it picks into, or whose ids its 'with' reads: object_attribute, else its as name, else
+        its catalogue's."""
+        return self.object_attribute if self.object_attribute is not None else self.as_name or self.catalogue
 
     @property
     def creates(self) -> bool:

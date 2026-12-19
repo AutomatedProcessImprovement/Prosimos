@@ -127,17 +127,17 @@ def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[
     for reference in spec.references:
         if reference.creates:
             share = reference.pick.share if isinstance(reference.pick, NewShare) else 1
-            picks.append(NewPick(reference.object_attribute, reference.catalogue, share, seed, spec.name))
+            picks.append(NewPick(reference.picked_into, reference.catalogue, share, seed, spec.name))
         elif reference.pick is None:
             for name, source in reference.with_attributes:
                 function, attribute, initial = ((source.function, source.source, source.initial)
                                                 if isinstance(source, Computed) else (None, source, None))
-                picks.append(Received(name, reference.object_attribute, values(reference, attribute), function,
+                picks.append(Received(name, reference.picked_into, values(reference, attribute), function,
                                       initial, reference.catalogue))
         else:
             ids = [obj.id for obj in catalogues[reference.catalogue]]
             weights = None if reference.pick == "uniform" else [dict(reference.pick).get(object_id, 0) for object_id in ids]
-            pick = Pick(reference.object_attribute, ids, weights, seed, spec.name, reference.quantity)
+            pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity)
             picks.append(pick)
             for name, source in reference.with_attributes:
                 function, attribute, initial = ((source.function, source.source, source.initial)

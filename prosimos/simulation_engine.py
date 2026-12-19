@@ -214,6 +214,9 @@ class SimBPMEnv(EngineMessaging):
                 case_values.setdefault(target, value)
         if self._received:  # needs the case's values and its creation time
             self._apply_received(sim_setup.bpmn_graph.all_attributes.setdefault(p_case, {}), enabled_datetime)
+        if self._reference_picks:  # after the 'with' values, which read each reference's own picks
+            self._join_picked(p_case, sim_setup.bpmn_graph.all_attributes.setdefault(p_case, {}),
+                              start_event or sim_setup.bpmn_graph.starting_event, enabled_datetime)
         case_values = sim_setup.bpmn_graph.all_attributes.get(p_case, {})
         self._case_created[p_case] = (enabled_datetime, {name: value for name, value in case_values.items()
                                                          if name in self._case_attribute_names})

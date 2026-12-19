@@ -120,6 +120,10 @@ class ProsimosEngine(SimulationEngine):
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks
                                                 if isinstance(pick, (Received, Brought))])
+            # a process with an objects section: its references' picks join the case's objects at its start
+            if sim_setup.object_types is not None:
+                self._env.receive_reference_picks([(reference.catalogue, reference.as_name)
+                                                   for reference in spec.references if reference.pick is not None])
             # the catalogues its object types pick from or look ids up in, as the run starts, with their changes
             if sim_setup.object_types and object_catalogues(sim_setup.object_types):
                 if catalogues is None or timetable is None:

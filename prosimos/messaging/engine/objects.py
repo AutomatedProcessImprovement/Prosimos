@@ -34,20 +34,23 @@ class CreatedObject:
 
 @dataclass(frozen=True)
 class ObjectJoin:
-    """An object joining a case: created at the element, or received there in a message."""
+    """An object joining a case: created at the element, received there in a message, or picked by a reference at
+    the case's start event."""
 
     case_id: int
     object_type: str
     id: str
     element_id: str
     at: datetime
-    how: str  # "created" or "received"
+    how: str  # "created", "received" or "picked"
 
 
 class ObjectCreation:
     object_type_names = ()
     _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
     single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
+    _reference_picks = ()  # (catalogue, as name or None) of each reference that picks, in order
+    _drawn_pick_types = frozenset()  # the catalogues a reference without an as name picks into directly
 
     def configure_objects(self, types, seed, process, process_number, id_key):
         self.object_type_names = tuple(obj.name for obj in types)
@@ -131,23 +134,62 @@ class ObjectCreation:
                                                f"{name} joins case {case_id}")
                 continue
             joining = list(value) if isinstance(value, (list, tuple)) else [value]
-            if name in self.single_type_names:
-                for object_id in joining:
-                    held = case_values.get(name)
-                    if held == object_id:
-                        continue
-                    if held is not None:
-                        raise ValueError(f"process {self._objects_process!r}, case {case_id}: {element_id} receives a "
-                                         f"second {name}, which is single: the case already holds {held}")
-                    case_values[name] = object_id
-                    self.object_joins.append(ObjectJoin(case_id, name, object_id, element_id, now, "received"))
-                continue
-            held = list(case_values.get(name, []))
-            for object_id in joining:
-                if object_id not in held:
-                    held.append(object_id)
-                    self.object_joins.append(ObjectJoin(case_id, name, object_id, element_id, now, "received"))
-            case_values[name] = held
+            self._join_objects(case_id, case_values, name, joining, element_id, now, "received")
+
+    def receive_reference_picks(self, picks):
+        """Takes, once, when the engine is built, (catalogue, as name or None) of each reference that picks, in
+        order. Prosimos draws a reference's picks into its as name, else into the case attribute named after its
+        catalogue."""
+        self._reference_picks = tuple(picks)
+        self._drawn_pick_types = frozenset(catalogue for catalogue, as_name in self._reference_picks if as_name is None)
+
+    def _join_picked(self, case_id, case_values, element_id, when):
+        """The objects the case's references picked join it at its start, once their 'with' values are worked out
+        from each reference's own picks: in reference order, into the catalogue type's list, or as a single type's
+        plain id. An as name keeps the reference's own picks in the same shape."""
+        # the case's joins so far, at passes of its start or a message start, are the latest ones
+        already = defaultdict(list)
+        for join in reversed(self.object_joins):
+            if join.case_id != case_id:
+                break
+            already[join.object_type].insert(0, join.id)
+        picked = []
+        for catalogue, as_name in self._reference_picks:
+            value = case_values.get(as_name or catalogue)
+            # without an as name, next to what it drew are the ids a message start received, held already
+            ids = [] if value is None else list(value) if isinstance(value, (list, tuple)) else [value]
+            picked.append((catalogue, as_name, ids))
+        for catalogue in dict.fromkeys(catalogue for catalogue, _ in self._reference_picks):
+            held = already[catalogue]
+            case_values[catalogue] = (held[0] if held else None) if catalogue in self.single_type_names else held
+        for catalogue, as_name, ids in picked:
+            if as_name is not None:
+                case_values[as_name] = (ids[0] if ids else None) if catalogue in self.single_type_names else ids
+            self._join_objects(case_id, case_values, catalogue, ids, element_id, when, "picked")
+
+    def _join_objects(self, case_id, case_values, object_type, ids, element_id, when, how):
+        """ids join the case at when, received or picked: appended to the type's list, or as a single type's plain
+        id. An object the case already holds is ignored, so it joins once; another one of a single type stops the
+        run."""
+        if object_type in self.single_type_names:
+            for object_id in ids:
+                held = case_values.get(object_type)
+                if held == object_id:
+                    continue
+                if held is not None:
+                    raise ValueError(f"process {self._objects_process!r}, case {case_id}: {element_id} "
+                                     f"{'receives' if how == 'received' else 'picks'} a second {object_type}, which "
+                                     f"is single: the case already holds {held}")
+                case_values[object_type] = object_id
+                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
+            return
+        held = case_values.get(object_type)
+        held = [] if held is None else list(held) if isinstance(held, (list, tuple)) else [held]
+        for object_id in ids:
+            if object_id not in held:
+                held.append(object_id)
+                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
+        case_values[object_type] = held
 
     def _compute_of(self, obj, object_id, case_id, element_id):
         """The object's 'of' values, over the objects of each type the case holds now, among the values it has, in

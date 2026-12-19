@@ -52,6 +52,8 @@ PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "object_type", "qu
                 "ocel_attributes", "references"}
 REFERENCE_KEYS = {"object_attribute", "catalogue", "o2o", "reverse", "link_events", "pick", "quantity", "with",
                   "tag_along"}
+# a process with an objects section: its picks join the objects of the catalogue's type, which link them themselves
+OBJECTS_REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
 CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
 OPERATIONS = ("multiply", "add", "set")
 
@@ -67,7 +69,7 @@ def _checked_ocel_attributes(organizations):
         with open(spec.json_path) as file:
             settings = json.load(file)
         has = {entry.get("name") for entry in settings.get("object_attributes", [])}
-        has.update(reference.object_attribute for reference in spec.references if reference.pick is not None)
+        has.update(reference.picked_into for reference in spec.references if reference.pick is not None)
         has.update(name for reference in spec.references for name in brought_names(reference))
         messages = settings.get("messages")
         for entry in messages.get("consume", []) if isinstance(messages, dict) else []:
@@ -253,7 +255,8 @@ class SimulationConfig:
                 missing = [key for key in ("name", "bpmn_path", "json_path") if key not in entry]
                 if missing:
                     raise ValueError(f"{path}: process {entry.get('name', '?')} is missing {missing}")
-                references = [_reference(path, f"{where}.references[{index}]", reference)
+                with_objects = _has_objects(folder / entry["json_path"])
+                references = [_reference(path, f"{where}.references[{index}]", reference, with_objects)
                               for index, reference in enumerate(entry.get("references", []))]
                 processes.append(ProcessSpec(
                     entry["name"], str(folder / entry["bpmn_path"]), str(folder / entry["json_path"]),
@@ -377,9 +380,34 @@ def _period(path, where, period):
     return timedelta(**{unit: amount})
 
 
-def _reference(path, where, entry):
-    _check_keys(path, where, entry, REFERENCE_KEYS)
-    missing = [key for key in ("object_attribute", "catalogue") if key not in entry]
+def _has_objects(json_path):
+    """Whether a process's settings have an objects section; settings that can't be read count as without one, and
+    loading the process reports them."""
+    try:
+        with open(json_path) as file:
+            settings = json.load(file)
+    except (OSError, ValueError):
+        return False
+    return isinstance(settings, dict) and "objects" in settings
+
+
+def _reference(path, where, entry, with_objects=False):
+    if with_objects:
+        old = sorted(key for key in REFERENCE_KEYS - OBJECTS_REFERENCE_KEYS if key in entry)
+        if old:
+            raise ValueError(f"{path}: {where} has {old}, which a process with an objects section doesn't take: its "
+                             f"picks join the case's {entry.get('catalogue', 'catalogue')} objects")
+        _check_keys(path, where, entry, OBJECTS_REFERENCE_KEYS)
+        as_name = entry.get("as")
+        if "as" in entry and (not isinstance(as_name, str) or not as_name):
+            raise ValueError(f"{path}: {where}: 'as' must be a non-empty string, got {as_name!r}")
+        if "as" in entry and entry.get("pick") is None:
+            raise ValueError(f"{path}: {where}: 'as' keeps the picked ids, so it needs a pick")
+    else:
+        _check_keys(path, where, entry, REFERENCE_KEYS)
+    missing = [key for key in ("catalogue",) if key not in entry]
+    if not with_objects and "object_attribute" not in entry:
+        missing.insert(0, "object_attribute")
     if missing:
         raise ValueError(f"{path}: {where} is missing {missing}")
     link_events, pick = entry.get("link_events"), entry.get("pick")
@@ -398,10 +426,10 @@ def _reference(path, where, entry):
     with_attributes = entry.get("with", ())
     if isinstance(with_attributes, dict):  # anything else is rejected when the configuration is checked
         with_attributes = tuple((name, _computed(source)) for name, source in with_attributes.items())
-    return Reference(entry["object_attribute"], entry["catalogue"], entry.get("o2o"),
+    return Reference(entry.get("object_attribute"), entry["catalogue"], entry.get("o2o"),
                      entry.get("reverse", False), None if link_events is None else tuple(link_events), pick,
                      with_attributes,
-                     entry.get("tag_along", False), quantity)
+                     entry.get("tag_along", False), quantity, entry.get("as"))
 
 
 def _computed(source):

@@ -212,8 +212,10 @@ list, or set a single type's plain ID. A case holds an object once: an ID it alr
 named twice in one message, is ignored. A single type holds one object, and another one stops the run with an error
 naming the process, the case, the type and the event, as for a created one.
 A message without the value adds nothing and gives one warning per entry and type. A message start event that is
-also a `created_by` both receives and creates. The engine records every object joining a case, created or
-received, with the case, type, ID, element, time, and how it joined; a received object has no attribute values yet.
+also a `created_by` both receives and creates. Catalogue objects a reference picks join the case at its start (see
+docs/catalogue.md, "References with an objects section"). The engine records every object joining a case,
+created, received, or picked, with the case, type, ID, element, time, and how it joined; a received or picked
+object has no attribute values yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
 in the tests, can run alongside the configured ones. List their names in the configuration's
