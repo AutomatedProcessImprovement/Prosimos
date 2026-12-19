@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
@@ -209,6 +210,81 @@ def test_drawn_quantities_are_reproducible_and_isolated(tmp_path):
     assert engine._python_state == control._python_state
     assert engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect") == (
         control._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect"))
+
+
+_COLOR = {"type": "discrete", "values": [{"key": "red", "value": 0.5}, {"key": "blue", "value": 0.5}]}
+_WEIGHT = {"type": "continuous", "values": {"distribution_name": "expon",
+                                            "distribution_params": [{"value": 2}, {"value": 0}, {"value": 100}]}}
+
+
+def test_drawn_attributes_give_each_object_its_own_draw_at_creation(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 20,
+                                         "attributes": {"color": _COLOR, "weight": _WEIGHT}}})
+    engine.step()
+    due = engine.next_event_time()
+    records = _run(engine)
+    assert len(records) == 20 and {row.created_at for row in records.values()} == {due}
+    assert all(list(row.attributes) == ["color", "weight"] for row in records.values())
+    assert {row.attributes["color"] for row in records.values()} == {"red", "blue"}
+    weights = [row.attributes["weight"] for row in records.values()]
+    assert len(set(weights)) == 20 and all(0 <= weight <= 100 for weight in weights)
+
+
+def test_drawn_attributes_are_reproducible_and_leave_every_other_draw_as_it_was(tmp_path):
+    drawn = {"item": {"created_by": "Start", "quantity": {"between": [1, 3]},
+                      "attributes": {"color": _COLOR, "weight": _WEIGHT}}}
+    plain = {"item": {"created_by": "Start", "quantity": {"between": [1, 3]}}}
+    engine = _engine(tmp_path, drawn, cases=12)
+    records = _run(engine)
+    again = _run(_engine(tmp_path, drawn, cases=12))
+    assert [row.attributes for row in records.values()] == [row.attributes for row in again.values()]
+    # with a fixed quantity, only the draws can tell two seeds apart
+    fixed = {"item": {**drawn["item"], "quantity": 2}}
+    first, second = (_run(_engine(tmp_path, fixed, cases=3, seed=seed)) for seed in (1, 2))
+    assert [row.attributes for row in first.values()] != [row.attributes for row in second.values()]
+    # the quantities and the engine's own draws are those of a run without drawn attributes
+    control = _engine(tmp_path, plain, cases=12)
+    assert [row.case_id for row in _run(control).values()] == [row.case_id for row in records.values()]
+    assert engine._python_state == control._python_state
+    numpy_state, control_state = engine._numpy_state, control._numpy_state
+    assert np.array_equal(numpy_state[1], control_state[1]) and numpy_state[2:] == control_state[2:]
+
+
+def test_a_copied_attribute_is_the_case_value_at_creation(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 2,
+                                         "attributes": {"price": {"copy": "unit_price"}}}})
+    engine.step()
+    values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
+    values["unit_price"] = 10
+    values["unit_price"] = 12.5
+    records = _run(engine)
+    assert [row.attributes for row in records.values()] == [{"price": 12.5}, {"price": 12.5}]
+
+
+@pytest.mark.parametrize("value", [_UNSET, None])
+def test_a_copy_of_a_case_attribute_without_a_value_leaves_the_attribute_unset_with_one_warning(tmp_path, value):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "attributes": {"price": {"copy": "unit_price"},
+                                                                                 "cost": {"copy": "unit_price"},
+                                                                                 "color": _COLOR}}})
+    engine.step()
+    if value is not _UNSET:
+        engine._env.sim_setup.bpmn_graph.all_attributes[0]["unit_price"] = value
+    records = _run(engine)
+    assert len(records) > 1 and all(list(row.attributes) == ["color"] for row in records.values())
+    warnings = [warning for warning in engine.finish().warnings if "has no value to copy" in warning]
+    assert sorted(warning.split("the item's ")[1] for warning in warnings) == ["cost is left unset",
+                                                                              "price is left unset"]
+
+
+def test_a_list_object_keeps_its_entry_next_to_its_drawn_and_copied_values(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": {"list": "products", "as": "product"},
+                                         "attributes": {"color": _COLOR, "order": {"copy": "order_id"}}}})
+    engine.step()
+    values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
+    values.update(products=["Kindle", "iPad"], order_id="o7")
+    records = _run(engine)
+    assert [(row.attributes["product"], row.attributes["order"], list(row.attributes)) for row in records.values()] == [
+        ("Kindle", "o7", ["product", "color", "order"]), ("iPad", "o7", ["product", "color", "order"])]
 
 
 def test_object_ids_are_reproducible_and_distinct_across_processes(tmp_path):

@@ -1,4 +1,5 @@
 """Object creation at the clock time of a watched task or event."""
+import hashlib
 import json
 import random
 from collections import Counter, defaultdict
@@ -6,9 +7,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict
 
+import numpy as np
+
+from prosimos.case_attributes import CaseAttribute
 from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.messaging.parser.common import is_whole_number
-from prosimos.messaging.parser.objects import AttributeQuantity, BetweenQuantity, ListQuantity, WeightedQuantity
+from prosimos.messaging.parser.objects import (AttributeQuantity, BetweenQuantity, CopiedAttribute, ListQuantity,
+                                               WeightedQuantity)
 from prosimos.warning_logger import warning_logger
 
 
@@ -19,7 +24,7 @@ class CreatedObject:
     case_id: int
     element_id: str
     created_at: datetime
-    # attribute name -> its value, set at creation: the list entry under the as name
+    # attribute name -> its value, set at creation: the list entry under the as name, drawn and copied values
     attributes: Dict[str, Any] = field(default_factory=dict, hash=False)
     entry: Any = field(default=None, hash=False)  # the list entry the object was created from, else None
 
@@ -46,6 +51,11 @@ class ObjectCreation:
         self._quantity_rng = random.Random(json.dumps([quantity_seed, process, "quantity"]))
         self._object_counters = Counter()
         self._warned_quantities = set()
+        # drawn object attributes draw from Python and NumPy states of their own, like an engine's
+        key = json.dumps([quantity_seed, process, "attributes"])
+        numpy_seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big")
+        self._attribute_states = random.Random(key).getstate(), np.random.RandomState(numpy_seed).get_state()
+        self._warned_copies = set()
 
     def create_objects_at(self, case_id, element_id, due):
         for obj in self._creators.get(element_id, ()):
@@ -63,12 +73,10 @@ class ObjectCreation:
             ids = []
             for number in range(count):
                 object_id = self._next_object_id(obj.name)
-                if entries is None:
-                    created = CreatedObject(obj.name, object_id, case_id, element_id, due)
-                else:
-                    entry = entries[number]
-                    created = CreatedObject(obj.name, object_id, case_id, element_id, due,
-                                            {obj.quantity.as_name: entry}, entry)
+                entry = None if entries is None else entries[number]
+                attributes = {} if entries is None else {obj.quantity.as_name: entry}
+                attributes.update(self._object_attributes(obj, values, case_id))
+                created = CreatedObject(obj.name, object_id, case_id, element_id, due, attributes, entry)
                 self.created_objects[object_id] = created
                 ids.append(object_id)
             if ids:
@@ -92,6 +100,36 @@ class ObjectCreation:
                                            f"{value!r}, expected a non-negative whole number; creates no {obj.name}")
             return 0
         return quantity
+
+    def _object_attributes(self, obj, values, case_id):
+        """One object's drawn and copied values, in the order its type declares them; a copy of a case attribute
+        without a value leaves the object's attribute unset, with one warning per type and attribute."""
+        attributes = {}
+        for name, source in obj.attributes:
+            if isinstance(source, CaseAttribute):
+                attributes[name] = self._draw(source)
+            elif isinstance(source, CopiedAttribute) and source.catalogue is None:
+                value = values.get(source.case_attribute)
+                if value is not None:
+                    attributes[name] = value
+                elif (obj.name, name) not in self._warned_copies:
+                    self._warned_copies.add((obj.name, name))
+                    warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {source.case_attribute} has no "
+                                               f"value to copy; the {obj.name}'s {name} is left unset")
+        return attributes
+
+    def _draw(self, attribute):
+        """A value drawn from the object attributes' own states, put into the global generators for the draw only,
+        so the engine's and the caller's draws stay as they are."""
+        caller = random.getstate(), np.random.get_state()
+        random.setstate(self._attribute_states[0])
+        np.random.set_state(self._attribute_states[1])
+        try:
+            return attribute.get_next_value()
+        finally:
+            self._attribute_states = random.getstate(), np.random.get_state()
+            random.setstate(caller[0])
+            np.random.set_state(caller[1])
 
     def _list_entries(self, obj, values, case_id):
         """The entries of the list a list quantity names, read from the case now; none, with one warning per type,

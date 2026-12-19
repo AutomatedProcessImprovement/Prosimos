@@ -185,8 +185,12 @@ plain ID instead: its case attribute starts as `None` and holds the ID once its 
 of a single type created in the same case, e.g. by its `created_by` in a loop, stops the run with an error naming the
 process, the case, the type and the element: `process 'Warehouse', case 0: Inspect creates a second inspection,
 which is single: the case already holds inspection-...`.
-The engine records each object's type, ID, creating case, element, and simulation time internally, and for a list
-quantity also its entry and the attribute it gives the object. IDs have the
+Each object gets its drawn and copied attributes at its creation, in the order its type declares them: a drawn
+attribute draws a value of its own for every object, so two objects created together may differ, and a copied
+attribute takes the case attribute's value at that moment. A copy of a case attribute that has no value, or is
+`None`, leaves the object's attribute unset and gives one warning per type and attribute.
+The engine records each object's type, ID, creating case, element, and simulation time internally, with its
+attributes: for a list quantity its entry under the `as` name, and its drawn and copied values. IDs have the
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most
 65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
 
