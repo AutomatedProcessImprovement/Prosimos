@@ -121,9 +121,12 @@ Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attr
 The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
 `created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity`,
-`attributes`, `link_events`, `qualifier`, and `o2o` settings.
+`attributes`, `link_events`, `qualifier`, `o2o`, and `single` settings.
 An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
 is a load error.
+
+The optional boolean `single` defaults to `false`. A type with `"single": true` requires a fixed quantity of 1,
+which can be written explicitly or supplied by the default.
 
 Quantity defaults to 1. Its five forms are a non-negative whole number, an inclusive range such as
 `{"between": [0, 3]}`, relative weights such as `{"weights": {"0": 1, "2": 3}}`, a case attribute such as

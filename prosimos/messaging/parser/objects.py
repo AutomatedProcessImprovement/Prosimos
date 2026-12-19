@@ -77,6 +77,7 @@ class ObjectTypeSettings:
     link_events: tuple[str, ...] | None = None
     qualifier: ObjectQualifier | None = None
     o2o: tuple[ObjectLink, ...] = ()
+    single: bool = False
 
 
 def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=None) -> tuple[ObjectTypeSettings, ...]:
@@ -99,6 +100,7 @@ def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=Non
     configured = {entry["event_id"] for section in ("publish", "consume") for entry in sections.get(section, [])
                   if isinstance(entry, dict) and isinstance(entry.get("event_id"), str)}
     activities = tasks | (message_ids & configured)
+    type_keys = {"created_by", "quantity", "attributes", "link_events", "qualifier", "o2o", "single"}
     types = []
     for name, entry in objects.items():
         location = f"{where}[{name!r}]"
@@ -106,18 +108,22 @@ def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=Non
             fail(f"{location}: type name must be a non-empty string", section="objects")
         if not isinstance(entry, dict):
             fail(f"{location} must be an object", section="objects")
-        check_keys(location, entry, {"created_by", "quantity", "attributes", "link_events", "qualifier", "o2o"},
-                   section="objects")
+        check_keys(location, entry, type_keys, section="objects")
         creator = entry.get("created_by")
         if "created_by" in entry and (not isinstance(creator, str) or creator not in elements):
             fail(f"{location}.created_by: {creator!r} must be the ID of a task, start, intermediate or end event",
                  section="objects")
         quantity = _quantity(entry.get("quantity", 1), f"{location}.quantity")
+        single = entry.get("single", False)
+        if not isinstance(single, bool):
+            fail(f"{location}.single must be a boolean", section="objects")
+        if single and quantity != 1:
+            fail(f"{location}.single requires a fixed quantity of 1", section="objects")
         attributes = _attributes(entry.get("attributes", {}), quantity, f"{location}.attributes")
         links = _link_events(entry, location, activities)
         qualifier = _qualifier(entry, location, name, activities)
         o2o = _object_links(entry.get("o2o", {}), f"{location}.o2o")
-        types.append(ObjectTypeSettings(name, creator, quantity, attributes, links, qualifier, o2o))
+        types.append(ObjectTypeSettings(name, creator, quantity, attributes, links, qualifier, o2o, single))
     return tuple(types)
 
 

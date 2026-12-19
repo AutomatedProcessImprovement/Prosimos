@@ -31,7 +31,7 @@ def test_created_by_requires_task_or_event_id(creator):
 
 
 def test_unknown_object_type_key():
-    allowed = "attributes, created_by, link_events, o2o, qualifier, quantity"
+    allowed = "attributes, created_by, link_events, o2o, qualifier, quantity, single"
     error = f"Sales.*order.*unknown key 'quantities'.*allowed: {allowed}"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"quantities": 1}}, SALES, "Sales")
@@ -299,3 +299,27 @@ def test_reads_object_links():
 def test_invalid_object_links(o2o, reason):
     with pytest.raises(InvalidSimScenarioException, match=rf"Invalid 'objects' section:.*Sales.*order.*o2o.*{reason}"):
         parse_objects({"order": {"o2o": o2o}}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("entry, expected", [
+    ({}, False), ({"single": False, "quantity": 2}, False),
+    ({"single": True}, True), ({"single": True, "quantity": 1}, True),
+])
+def test_reads_single_object_type(entry, expected):
+    (order,) = parse_objects({"order": entry}, SALES, "Sales")
+    assert order.single is expected
+
+
+@pytest.mark.parametrize("single", [None, 0, 1, "true", [], {}])
+def test_single_requires_boolean(single):
+    with pytest.raises(InvalidSimScenarioException, match=r"Invalid 'objects' section:.*Sales.*order.*single.*boolean"):
+        parse_objects({"order": {"single": single}}, SALES, "Sales")
+
+
+@pytest.mark.parametrize("quantity", [
+    0, 2, {"between": [1, 1]}, {"weights": {"1": 1}}, {"object_attribute": "count"}, {"list": "items", "as": "item"},
+])
+def test_single_requires_fixed_quantity_one(quantity):
+    error = r"Invalid 'objects' section:.*Sales.*order.*single.*quantity.*1"
+    with pytest.raises(InvalidSimScenarioException, match=error):
+        parse_objects({"order": {"single": True, "quantity": quantity}}, SALES, "Sales")
