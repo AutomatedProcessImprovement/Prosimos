@@ -327,3 +327,36 @@ def _weighted_quantity(weights, where):
     if not any(weight > 0 for _, weight in entries):
         fail(f"{where} requires at least one positive weight", section="objects")
     return WeightedQuantity(tuple(entries))
+
+
+def check_published_object_attributes(objects, messages, process):
+    """Checks the object IDs and per-type values each publish entry can send."""
+    types = {obj.name: obj for obj in objects}
+    known = {}
+    for obj in objects:
+        attributes = set()
+        if obj.created_by is not None:
+            for name, source in obj.attributes:
+                attributes.add(name)
+                if isinstance(source, (PickedAttribute, CopiedAttribute)):
+                    attributes.update(target for target, _ in source.with_attributes)
+            if isinstance(obj.quantity, ListQuantity):
+                attributes.add(obj.quantity.as_name)
+        known[obj.name] = attributes
+    for point in messages.consume:
+        for name, attributes in point.object_attributes:
+            if name in known:
+                known[name].update(attributes)
+    for index, point in enumerate(messages.publish):
+        for name, attributes in point.object_attributes:
+            where = f"process {process!r}, messages.publish[{index}].object_attributes[{name!r}]"
+            if name not in types:
+                fail(f"{where}: unknown object type")
+            if types[name].single:
+                if name not in point.attributes:
+                    fail(f"{where}: send the single object's ID in 'attributes'")
+            elif point.fan_out_list != name:
+                fail(f"{where}: a list type requires fan_out over the same list {name!r}")
+            for attribute in attributes:
+                if attribute not in known[name]:
+                    fail(f"{where}: unknown attribute {attribute!r} for this object type")

@@ -434,6 +434,12 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - A consume entry may declare `"objects": ["item", "order"]`. Each named message field holds one object ID or a list
   of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. A process with
   `object_type` cannot declare this key, even with an empty list. The loader currently only records these names.
+- On a publish entry, `"object_attributes": {"item": ["weight"]}` declares the message values belonging to an
+  object of each named type. Include a single type's ID in `attributes`. For a list type, use `fan_out` over
+  that type's list. The process must know each value from creating the object (including its list-entry attribute)
+  or from a consume entry for that type. Different types may both name `weight`. Each type's list must contain
+  distinct, non-empty names. The mapping defaults to empty and requires a process without `object_type`.
+  The loader currently only records and validates the mapping.
 - On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
   the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
   non-empty strings. The mapping defaults to empty. A process with `object_type` cannot declare this key.

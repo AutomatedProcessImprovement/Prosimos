@@ -1,6 +1,7 @@
 """What the parser's files share with each other and with other code: failing, keys, number checks,
 multiplicities, and periods."""
 import numbers
+from collections import Counter
 from datetime import timedelta
 
 from prosimos.exceptions import InvalidSimScenarioException
@@ -97,3 +98,28 @@ def read_period(entry, where, key):
              f"{period!r}")
     [(unit, amount)] = period.items()
     return timedelta(**{unit: amount})
+
+
+def read_object_attributes(entry, where):
+    mapping = entry.get("object_attributes", {})
+    where = f"{where}.object_attributes"
+    if not isinstance(mapping, dict):
+        fail(f"{where} must map object types to lists of attribute names")
+    pairs = []
+    for object_type, attributes in mapping.items():
+        location = f"{where}[{object_type!r}]"
+        if not isinstance(object_type, str) or not object_type.strip():
+            fail(f"{location}: object type must be a non-empty string")
+        pairs.append((object_type, distinct_names(attributes, location, "attribute")))
+    return tuple(pairs)
+
+
+def distinct_names(names, where, kind):
+    if not isinstance(names, list):
+        fail(f"{where} must be a list of {kind} names")
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        fail(f"{where} requires a non-empty string for each {kind}")
+    for name, count in Counter(names).items():
+        if count > 1:
+            fail(f"{where} lists {name!r} more than once")
+    return tuple(names)

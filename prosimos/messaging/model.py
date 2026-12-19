@@ -63,6 +63,7 @@ class PublishPoint:
     fan_in_min: Optional[int] = None
     fan_in_min_attribute: Optional[str] = None  # the case attribute holding that min
     quote: Optional[QuoteSettings] = None  # with it, the case asks a quote instead of throwing a plain message
+    object_attributes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @property
     def fans_out(self):

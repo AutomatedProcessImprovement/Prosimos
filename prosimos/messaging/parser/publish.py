@@ -53,7 +53,7 @@ def read_attributes(entry, where, declared):
     return tuple(attributes)
 
 
-def read_fan_in(entry, where, declared, links):
+def read_fan_in(entry, where, declared, links, object_attributes=()):
     """A publish entry with fan_in: e.g. {"fan_in": {"object_attribute": "items"}, "same": ["order_id"],
     "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}."""
     if "fan_out" in entry:
@@ -80,7 +80,8 @@ def read_fan_in(entry, where, declared, links):
             check_keys(f"{where}.fan_in", size, {"object_attribute", "min", "max"})
         number, attribute = _fan_in_size(size, "'fan_in'", f"{ONE_SIZE}, or {MIN_MAX}", where, declared)
     same = read_same(entry, where, kind="object")
-    undeclared = [name for name in same if name not in declared]
+    id_fields = set(declared) | {name for name, _ in object_attributes}
+    undeclared = [name for name in same if name not in id_fields]
     if undeclared:
         fail(f"{where}: 'same' names {', '.join(map(repr, undeclared))}, not declared as an object, global or event "
               f"attribute")
@@ -89,7 +90,7 @@ def read_fan_in(entry, where, declared, links):
     return PublishPoint(entry["event_id"], entry["type"], plain, qualifier=qualifier, o2o=o2o, carry=carry,
                         fan_in=number, fan_in_attribute=attribute, same=same, gathered=gathered, computed=computed,
                         deadline=read_period(entry, where, "deadline"), fan_in_min=fewest,
-                        fan_in_min_attribute=fewest_attribute)
+                        fan_in_min_attribute=fewest_attribute, object_attributes=object_attributes)
 
 
 def _fan_in_size(size, what, forms, where, declared):
