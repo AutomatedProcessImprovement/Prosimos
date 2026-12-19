@@ -53,6 +53,8 @@ class Receiving:
                 self._apply_copy(starting, values, case_values)
                 self._apply_append(starting, values, case_values)
                 self._apply_aggregate(starting, values, p_case, case_values)
+                if starting.objects:
+                    self._receive_objects(starting, values, p_case, case_values, starting.event_id, now)
 
             p_case = self.create_case(now, start_values, starting.event_id)
             self.claimed_by = [(p_case, starting.event_id, starting, now)]
@@ -69,6 +71,8 @@ class Receiving:
         self._apply_copy(point, values, case_values)
         self._apply_append(point, values, case_values)
         aggregated = self._apply_aggregate(point, values, parked_event.p_case, case_values)
+        if point.objects:
+            self._receive_objects(point, values, parked_event.p_case, case_values, parked_event.task_id, now)
         self._copied_later.extend((parked_event.p_case, target, values[source], now)
                                   for target, source in point.copy if source in values)
         if self._received:  # the 'with' values follow what was copied or appended now

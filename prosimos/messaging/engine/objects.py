@@ -32,6 +32,18 @@ class CreatedObject:
     entry: Any = field(default=None, hash=False)  # the list entry the object was created from, else None
 
 
+@dataclass(frozen=True)
+class ObjectJoin:
+    """An object joining a case: created at the element, or received there in a message."""
+
+    case_id: int
+    object_type: str
+    id: str
+    element_id: str
+    at: datetime
+    how: str  # "created" or "received"
+
+
 class ObjectCreation:
     object_type_names = ()
     _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
@@ -42,6 +54,8 @@ class ObjectCreation:
         self.single_type_names = frozenset(obj.name for obj in types if obj.single)
         self._objects_process = process
         self.created_objects = {}
+        self.object_joins = []  # every object joining a case, created or received, in order
+        self._warned_receipts = set()
         self._creators = defaultdict(list)
         for obj in types:
             if obj.created_by is not None:
@@ -96,10 +110,44 @@ class ObjectCreation:
                 ids.append(object_id)
             if ids:
                 values[obj.name] = ids[0] if obj.single else values[obj.name] + ids
+            self.object_joins.extend(ObjectJoin(case_id, obj.name, object_id, element_id, due, "created")
+                                     for object_id in ids)
             created.extend((obj, object_id) for object_id in ids)
         for obj, object_id in created:
             if any(isinstance(source, ComputedAttribute) for _, source in obj.attributes):
                 self._compute_of(obj, object_id, case_id, element_id)
+
+    def _receive_objects(self, point, message_values, case_id, case_values, element_id, now):
+        """The objects a claimed message names in the entry's objects join the case at now: each value named like a
+        type is an id, or a list of ids, of objects of that type. An object the case already holds is ignored, so it
+        joins once; a single type holds one, and another stops the run. A message without the value: nothing joins,
+        one warning per entry and type."""
+        for name in point.objects:
+            value = message_values.get(name)
+            if value is None:
+                if (point.event_id, point.type, name) not in self._warned_receipts:
+                    self._warned_receipts.add((point.event_id, point.type, name))
+                    warning_logger.add_warning(f"{point.type} message accepted at {element_id} has no {name}; no "
+                                               f"{name} joins case {case_id}")
+                continue
+            joining = list(value) if isinstance(value, (list, tuple)) else [value]
+            if name in self.single_type_names:
+                for object_id in joining:
+                    held = case_values.get(name)
+                    if held == object_id:
+                        continue
+                    if held is not None:
+                        raise ValueError(f"process {self._objects_process!r}, case {case_id}: {element_id} receives a "
+                                         f"second {name}, which is single: the case already holds {held}")
+                    case_values[name] = object_id
+                    self.object_joins.append(ObjectJoin(case_id, name, object_id, element_id, now, "received"))
+                continue
+            held = list(case_values.get(name, []))
+            for object_id in joining:
+                if object_id not in held:
+                    held.append(object_id)
+                    self.object_joins.append(ObjectJoin(case_id, name, object_id, element_id, now, "received"))
+            case_values[name] = held
 
     def _compute_of(self, obj, object_id, case_id, element_id):
         """The object's 'of' values, over the objects of each type the case holds now, among the values it has, in

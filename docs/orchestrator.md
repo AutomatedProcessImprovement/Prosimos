@@ -205,6 +205,16 @@ attributes: for a list quantity its entry under the `as` name, and its drawn and
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most
 65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
 
+Objects also join a case when it receives them. A consume entry's `objects` names types whose values in the message
+are IDs of objects of those types, one ID or a list of IDs. When the entry takes a message, at a catch event or a
+message start event, and once per message of a `collect`, those IDs join the case: they are appended to the type's
+list, or set a single type's plain ID. A case holds an object once: an ID it already holds, received again or
+named twice in one message, is ignored. A single type holds one object, and another one stops the run with an error
+naming the process, the case, the type and the event, as for a created one.
+A message without the value adds nothing and gives one warning per entry and type. A message start event that is
+also a `created_by` both receives and creates. The engine records every object joining a case, created or
+received, with the case, type, ID, element, time, and how it joined; a received object has no attribute values yet.
+
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
 in the tests, can run alongside the configured ones. List their names in the configuration's
 `extra_processes` (in code only, not in the JSON file), so that consumer groups can name them, and
