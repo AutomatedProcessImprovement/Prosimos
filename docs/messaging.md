@@ -64,6 +64,9 @@ e.g. `order-7` (`Sales-7` for a process without an object type, see [orchestrato
 process's cases get unique ids without a new attribute. Processes sharing an object type each number their own
 cases, so between them an id is unique only together with the process, the message's `source`; the OCEL output
 gives every object an id of its own.
+In a process with an `objects` section, `attributes` may also name any of its object types, created, received,
+or picked, and the message carries the case's value for it: a single type's plain id, else the type's list (a
+catalogue type's with its repeats). See "Objects in messages" for the values of those objects.
 
 **consume**: each entry names a catch event (or the start event, see "Processes started by
 messages"), the message `type` it accepts, and an optional `condition`; without one, any message of
@@ -255,7 +258,8 @@ The third form, `{"list": <object attribute>, "as": <attribute name>}`, is the m
 publishes one message per entry of a list in the publishing case, each carrying its own entry under the
 name `as`. The list is one that `append` filled, one copied from a message that carried a list, or one picked
 by a reference with `quantity` ([catalogue.md](catalogue.md), "Quantity"), as Order Management's Sales sends one
-`ItemOrdered` per product it picked. For example, a package telling each of its items that it was packed, while
+`ItemOrdered` per product it picked, or an object type's list, where a catalogue type's repeats each send a
+message of their own. For example, a package telling each of its items that it was packed, while
 each item waits for its own:
 
 ```
@@ -436,10 +440,11 @@ The section is checked when the model is loaded. An invalid section stops loadin
   `object_type` cannot declare this key, even with an empty list. The loader currently only records these names.
 - On a publish entry, `"object_attributes": {"item": ["weight"]}` declares the message values belonging to an
   object of each named type. Include a single type's ID in `attributes`. For a list type, use `fan_out` over
-  that type's list. The process must know each value from creating the object (including its list-entry attribute)
+  that type's list. A fan-in entry may instead gather a type's ids from its members, e.g. `{"item_ids": "item"}` in
+  `attributes`. The process must know each value from creating the object (including its list-entry attribute)
   or from a consume entry for that type. Different types may both name `weight`. Each type's list must contain
   distinct, non-empty names. The mapping defaults to empty and requires a process without `object_type`.
-  The loader currently only records and validates the mapping.
+  The values travel in the message's objects part (see "Objects in messages").
 - On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
   the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
   non-empty strings. The mapping defaults to empty. A process with `object_type` cannot declare this key.
@@ -531,6 +536,33 @@ item-3 picked 14:00 -> hands in its part -> at 14:00:
 - At the end of the run, each group still short of its size, or past its deadline and short of its min, is
   one warning, e.g. `fan-in OrderPicked for order_id order-7: 2 of 3 parts, never sent`, or
   `fan-in Loaded for route r1: 1 of 3 parts (min 2), never sent`.
+
+### Objects in messages
+
+A message has, next to its flat `attributes`, an objects part: object id -> {attribute: value}. A publish entry's
+`object_attributes` fills it with the values of the objects the message is about, so two objects may send attributes
+with the same name:
+
+```
+warehouse.json:  "publish": [{"event_id": "End_Picked", "type": "ItemPicked", "attributes": ["item", "order"],
+                              "object_attributes": {"item": ["weight"], "order": ["weight"]}}]
+
+ItemPicked {item: "item-7", order: "order-3"}
+  objects: item-7 -> {weight: 0.483}, order-3 -> {weight: 12.0}
+```
+
+- A message is about a single type's one object, and with `fan_out` over a type's list, about its own entry of
+  that list: each message carries only its own object's values.
+- The values are those the object has in the engine's objects table when the case passes the event. A value
+  the object doesn't have is left out, without a warning, and an object with none of the values named isn't in
+  the part. A received object has none there yet, so it is sent by its id alone.
+- A fan-in message's objects part is the union of its members' parts, each taken when its member handed in its
+  part. A member's part is about the objects of the types named in `same` and of those whose ids the message
+  gathers, its own: a shipment of three items with `"attributes": ["order", {"item_ids": "item"}]` and
+  `"object_attributes": {"item": ["weight"]}` carries three items, each with its own weight.
+- `copy`, `append`, `aggregate`, and conditions read only the flat attributes. The orchestrator stamps and routes
+  the message as any other, without reading or changing its objects part.
+- The run report writes the objects part of a published message only when it isn't empty.
 
 Publishing doesn't change the simulation itself: the log is the same with or without the `publish`
 entries.

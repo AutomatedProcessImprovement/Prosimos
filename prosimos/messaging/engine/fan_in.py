@@ -19,6 +19,7 @@ class Pile:
         self.same_values = same_values
         self.parts = []  # (case id, when it was handed in, {object attribute: its value then})
         self.deadline_held = None  # its item in the held heap, if its entry has a deadline
+        self.objects = {}  # the union of its parts' objects parts: object id -> {attribute: value}
         self.overdue = False  # its deadline passed while it had fewer parts than it needs
 
 
@@ -57,6 +58,8 @@ class FanIn:
                                 + [source for _, _, source, _ in point.computed])
         pile.parts.append((p_case, due, {source: self._part_value(point, p_case, values, source)
                                          for source in sources}))
+        for object_id, kept in self._message_objects(point, p_case, 1).items():
+            pile.objects.setdefault(object_id, {}).update(kept)
         if len(pile.parts) == pile.size or pile.overdue and len(pile.parts) >= pile.fewest:
             self._send(pile)
 
@@ -81,7 +84,7 @@ class FanIn:
         attributes.update((name, self._over_parts(point, name, function, source, initial, pile.parts))
                           for name, function, source, initial in point.computed)
         self.outbox.append((point.type, attributes, tuple((member, time) for member, time, _ in pile.parts),
-                            pile.element_id, point, None))
+                            pile.element_id, point, None, pile.objects))
 
     def _given_min(self, point, p_case, values):
         """(the min this part gives, whether it is valid): None without one; an invalid one counts as 1, with one

@@ -346,7 +346,7 @@ link its order. The link of every event to its own case's object is always writt
 | Field              | Content                                                                                                                                                                                                                  |
 |--------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `executed`         | (time, process) for every step                                                                                                                                                                                           |
-| `published`        | every message, as stamped by the orchestrator                                                                                                                                                                            |
+| `published`        | every message, as stamped by the orchestrator; its `objects` only when it isn't empty                                                                                                                                    |
 | `copies`           | (message id, group) for every copy put in the pool                                                                                                                                                                       |
 | `claims`           | (message id, process, time) for every claim                                                                                                                                                                              |
 | `discards`         | (message id, process, time) for every discard                                                                                                                                                                            |
@@ -401,8 +401,10 @@ messages and appears in no `claimers`.
 
 ## Message routing
 
-A `Message` has a `type` and `attributes`, set by the publishing process. The orchestrator stamps
-it with an `id` (`m1`, `m2`, ...), its `source` process and the `time` of the step that published it.
+A `Message` has a `type`, `attributes`, and `objects`, set by the publishing process: `objects` holds the
+values of the objects the message is about, object id -> {attribute: value}, and is empty by default
+([messaging.md](messaging.md), "Objects in messages"). The orchestrator stamps it with an `id` (`m1`, `m2`, ...),
+its `source` process and the `time` of the step that published it; it never reads or changes `objects`.
 
 - **Consumer groups.** Each process belongs to exactly one group. Every group whose members
   subscribe to a message type gets its own copy of each such message, and only one member of the

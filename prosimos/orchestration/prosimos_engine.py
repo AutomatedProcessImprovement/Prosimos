@@ -64,7 +64,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     with tempfile.TemporaryDirectory() as folder:
         translated = Path(folder) / Path(json_path).name
         translated.write_text(json.dumps(settings))
-        setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals")
+        setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals",
+                             tuple(obj.name for obj in objects or ()))
     check_published_object_attributes(objects or (), setup.messaging, process)
     if references is None:
         processes = organization.processes if organization else ()
@@ -179,8 +180,8 @@ class ProsimosEngine(SimulationEngine):
             # hand the buffered log rows over now, so nobody outside the engine reaches into it at the end
             self._env.log_writer.force_write()
             released = []
-            for message_type, attributes, publishers, element_id, point, asked in self._env.outbox:
-                message = Message(message_type, attributes, quote=_quote(asked))
+            for message_type, attributes, publishers, element_id, point, asked, objects in self._env.outbox:
+                message = Message(message_type, attributes, quote=_quote(asked), objects=objects)
                 # the orchestrator stamps the id on this same object, so it can be read at the end; a fan-in
                 # message has one publish record per member, at its own time
                 self._published.extend((message, p_case, element_id, point, when) for p_case, when in publishers)

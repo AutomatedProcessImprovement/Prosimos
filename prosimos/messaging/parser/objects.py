@@ -352,7 +352,10 @@ def check_published_object_attributes(objects, messages, process):
             where = f"process {process!r}, messages.publish[{index}].object_attributes[{name!r}]"
             if name not in types:
                 fail(f"{where}: unknown object type")
-            if types[name].single:
+            # a fan-in message gathers its members' ids, each member sending its own objects
+            if name in (source for _, source in point.gathered):
+                pass
+            elif types[name].single:
                 if name not in point.attributes:
                     fail(f"{where}: send the single object's ID in 'attributes'")
             elif point.fan_out_list != name:

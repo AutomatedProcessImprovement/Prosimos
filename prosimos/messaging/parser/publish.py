@@ -53,7 +53,7 @@ def read_attributes(entry, where, declared):
     return tuple(attributes)
 
 
-def read_fan_in(entry, where, declared, links, object_attributes=()):
+def read_fan_in(entry, where, declared, links, object_attributes=(), object_types=()):
     """A publish entry with fan_in: e.g. {"fan_in": {"object_attribute": "items"}, "same": ["order_id"],
     "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}."""
     if "fan_out" in entry:
@@ -80,12 +80,12 @@ def read_fan_in(entry, where, declared, links, object_attributes=()):
             check_keys(f"{where}.fan_in", size, {"object_attribute", "min", "max"})
         number, attribute = _fan_in_size(size, "'fan_in'", f"{ONE_SIZE}, or {MIN_MAX}", where, declared)
     same = read_same(entry, where, kind="object")
-    id_fields = set(declared) | {name for name, _ in object_attributes}
+    id_fields = set(declared) | set(object_types) | {name for name, _ in object_attributes}
     undeclared = [name for name in same if name not in id_fields]
     if undeclared:
         fail(f"{where}: 'same' names {', '.join(map(repr, undeclared))}, not declared as an object, global or event "
               f"attribute")
-    plain, gathered, computed = _fan_in_attributes(entry, where, declared, same)
+    plain, gathered, computed = _fan_in_attributes(entry, where, set(declared) | set(object_types), same)
     qualifier, o2o, carry = links
     return PublishPoint(entry["event_id"], entry["type"], plain, qualifier=qualifier, o2o=o2o, carry=carry,
                         fan_in=number, fan_in_attribute=attribute, same=same, gathered=gathered, computed=computed,

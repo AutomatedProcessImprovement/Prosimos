@@ -55,8 +55,10 @@ class RunReport:
 
         return {
             "executed": [{"time": when(time), "process": process} for time, process in self.executed],
+            # objects only when the message has some, so a run without keeps its report as it was
             "published": [{"id": m.id, "type": m.type, "source": m.source, "time": when(m.time),
-                           "attributes": m.attributes} for m in self.published],
+                           "attributes": m.attributes, **({"objects": m.objects} if m.objects else {})}
+                          for m in self.published],
             "copies": [{"message": message_id, "group": group} for message_id, group in self.copies],
             "claims": [{"message": message_id, "process": process, "time": when(time)}
                        for message_id, process, time in self.claims],

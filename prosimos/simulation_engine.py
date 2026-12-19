@@ -113,8 +113,8 @@ class SimBPMEnv(EngineMessaging):
         self._held = []  # heap of (due datetime, case id, pass order, element id)
         self._terminations_held = set()  # the cases whose terminate end event is held
         self._pass_order = itertools.count()
-        # (message type, attributes, its publishers' (case id, time), element id, publish entry, its quote or None)
-        # released by step()
+        # (message type, attributes, its publishers' (case id, time), element id, publish entry, its quote or None,
+        # its objects part) released by step()
         self.outbox = []
         self.logged_rows = []  # (case id, element id, enabled, completed) per row of the log, in order
         self._warned_missing_values = set()

@@ -46,8 +46,9 @@ class Quote:
 
 @dataclass
 class Message:
-    """One object passed between processes. The publishing process sets type and attributes, and a quote's
-    requester its quote; the orchestrator sets id, source and time when it stamps the message."""
+    """One object passed between processes. The publishing process sets type, attributes, and objects, and a quote's
+    requester its quote; the orchestrator sets id, source and time when it stamps the message, and never reads or
+    changes objects."""
 
     type: str
     attributes: Dict[str, Any] = field(default_factory=dict)
@@ -55,6 +56,8 @@ class Message:
     source: Optional[str] = None
     time: Optional[datetime] = None
     quote: Optional[Quote] = None
+    # the values of the objects the message is about, grouped per object: object id -> {attribute: value}
+    objects: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 # a member's answer to a quote: line id -> the times its matching items not yet promised would be ready, earliest first

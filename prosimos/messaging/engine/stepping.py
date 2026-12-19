@@ -103,7 +103,8 @@ class Stepping:
                     continue
                 for index in range(1, self._fan_out(point, p_case) + 1):
                     self.outbox.append((point.type, self._message_attributes(point, p_case, index), ((p_case, due),),
-                                        element_id, point, self._quote_of(point, p_case)))
+                                        element_id, point, self._quote_of(point, p_case),
+                                        self._message_objects(point, p_case, index)))
                 self._track_quote(point, p_case)
             if element_id in self._watched_ends and not any(self.all_process_states[p_case].tokens.values()) \
                     and not any(held[1] == p_case for held in self._held):

@@ -38,7 +38,8 @@ class Publishing:
             cancel = next(point for point in self._publish_points.get(self._cancel_events[quoted.quote.cancel], [])
                           if point.type == quoted.quote.cancel)
             self.outbox.append((cancel.type, self._message_attributes(cancel, p_case, 1), ((p_case, due),),
-                                ended_at or cancel.event_id, cancel, self._quote_of(cancel, p_case)))
+                                ended_at or cancel.event_id, cancel, self._quote_of(cancel, p_case),
+                                self._message_objects(cancel, p_case, 1)))
 
     def _quote_lines(self, quoted, p_case, event_id):
         """The lines of the quote entry quoted, read from the case now, as a case passing event_id asks them: the
@@ -135,3 +136,28 @@ class Publishing:
         if point.fan_out_list is not None:  # only called for an index within the list
             attributes[point.fan_out_as] = values[point.fan_out_list][index - 1]
         return attributes
+
+    def _message_objects(self, point, p_case, index):
+        """The objects part of point's message: object id -> the values object_attributes names that the object has
+        in the objects table, from the case's current values; index numbers the message in this pass. A message is
+        about a single type's one object, with fan_out over a type's list about its own entry of it, and a fan-in
+        member's part about every object of a type whose ids the message gathers."""
+        if not point.object_attributes:
+            return {}
+        values = self.sim_setup.bpmn_graph.get_all_attributes(p_case)
+        objects = {}
+        for name, attributes in point.object_attributes:
+            if name == point.fan_out_list:
+                object_ids = [values[name][index - 1]]
+            else:
+                value = values.get(name)
+                object_ids = list(value) if isinstance(value, (list, tuple)) else [value]
+            for object_id in object_ids:
+                row = self.created_objects.get(object_id) if isinstance(object_id, str) else None
+                if row is None:
+                    continue
+                kept = {attribute: row.attributes[attribute] for attribute in attributes
+                        if attribute in row.attributes}
+                if kept:
+                    objects.setdefault(object_id, {}).update(kept)
+        return objects
