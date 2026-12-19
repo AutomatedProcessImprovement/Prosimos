@@ -193,6 +193,13 @@ A picked attribute picks one object of its catalogue for every object: uniformly
 uniformly over its IDs, and stores that object's ID. Its `with`, and a copy's `with` with `catalogue`, copy the
 catalogue values of that object as valid at the creation, catalogue changes included. A copied ID the catalogue
 doesn't have leaves the `with` values unset and gives one warning per type and attribute.
+A computed attribute is worked out once, at the object's creation, after every object of every type its element
+creates has been created, so an order made by the same task as its items sees them, whatever order the types are
+declared in. It runs over the objects of the `of` type the case holds at that moment, its list or its single ID,
+reading each one's value, and works like `aggregate`: objects without the value are skipped (and for `sum`, `min`, and
+`max`, those whose value isn't a number); `sum` and `count` give 0, or `initial`, over no values; a `min` or `max`
+over none gives `initial`, or without it leaves the attribute unset and gives one warning per type and attribute.
+Objects created later don't change it.
 The engine records each object's type, ID, creating case, element, and simulation time internally, with its
 attributes: for a list quantity its entry under the `as` name, and its drawn and copied values. IDs have the
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most

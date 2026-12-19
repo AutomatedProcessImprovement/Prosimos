@@ -405,6 +405,106 @@ def test_an_engine_whose_objects_use_catalogues_needs_them(tmp_path):
         ProsimosEngine(spec, _START, seed=1, organization=Organization("Shop", [spec], _PRODUCTS))
 
 
+_PRICE = {"type": "discrete", "values": [{"key": 10, "value": 0.5}, {"key": 25, "value": 0.5}]}
+
+
+def _of_types(order_attributes, *, item_created_by="Make", item_attributes=None):
+    """An order, single, and three items, each created at its element; the order declared first."""
+    return {"order": {"created_by": "Make", "single": True, "attributes": order_attributes},
+            "item": {"created_by": item_created_by, "quantity": 3,
+                     "attributes": item_attributes if item_attributes is not None else {"price": _PRICE}}}
+
+
+def _order(records):
+    [order] = [row for row in records.values() if row.object_type == "order"]
+    return order
+
+
+def test_of_sees_the_objects_created_at_the_same_element_whatever_the_declaration_order(tmp_path):
+    engine = _engine(tmp_path, _of_types({"price": {"sum": "price", "of": "item", "initial": 5.00},
+                                          "lines": {"count": "price", "of": "item"},
+                                          "dearest": {"max": "price", "of": "item"}}))
+    records = _run(engine)
+    prices = [row.attributes["price"] for row in records.values() if row.object_type == "item"]
+    assert len(prices) == 3 and set(prices) <= {10, 25}
+    order = _order(records)
+    assert order.attributes == {"price": 5.00 + sum(prices), "lines": 3, "dearest": max(prices)}
+    assert list(order.attributes) == ["price", "lines", "dearest"]
+
+
+def test_of_is_computed_once_at_creation_and_over_no_objects_gives_initial(tmp_path):
+    # the order is made at Make, before Inspect makes the items: it holds none then, and later items change nothing
+    engine = _engine(tmp_path, _of_types({"price": {"sum": "price", "of": "item", "initial": 5.00},
+                                          "lines": {"count": "price", "of": "item"},
+                                          "cheapest": {"min": "price", "of": "item", "initial": 0}},
+                                         item_created_by="Inspect"))
+    records = _run(engine)
+    assert sum(row.object_type == "item" for row in records.values()) >= 3
+    assert _order(records).attributes == {"price": 5.00, "lines": 0, "cheapest": 0}
+
+
+@pytest.mark.parametrize("function", ["min", "max"])
+def test_min_or_max_over_no_values_without_initial_is_left_unset_with_one_warning(tmp_path, function):
+    # two orders, one per case, neither holding an item when it is made
+    order = {"extreme": {function: "price", "of": "item"}, "price": {"sum": "price", "of": "item"}}
+    engine = _engine(tmp_path, _of_types(order, item_created_by="Inspect"), cases=2)
+    orders = [row for row in _run(engine).values() if row.object_type == "order"]
+    assert [row.attributes for row in orders] == [{"price": 0}, {"price": 0}]
+    warnings = [warning for warning in engine.finish().warnings if "to take the" in warning]
+    assert warnings == [f"case 0 at Make: no item with a number price to take the {function} of; the order's extreme "
+                        f"is left unset"]
+
+
+def test_objects_without_the_value_are_skipped(tmp_path):
+    # the items copy a price the case doesn't have, so none of them has one
+    engine = _engine(tmp_path, _of_types({"price": {"sum": "price", "of": "item", "initial": 5.00},
+                                          "lines": {"count": "price", "of": "item"}},
+                                         item_attributes={"price": {"copy": "unit_price"}, "color": _COLOR}))
+    records = _run(engine)
+    assert _order(records).attributes == {"price": 5.00, "lines": 0}
+    counted = {"colors": {"count": "color", "of": "item"}, "price": {"sum": "color", "of": "item"}}
+    colors = {"item": {"created_by": "Make", "quantity": 3, "attributes": {"color": _COLOR}},
+              "order": {"created_by": "Make", "single": True, "attributes": counted}}
+    # count counts every value; sum takes numbers only
+    assert _order(_run(_engine(tmp_path, colors))).attributes == {"colors": 3, "price": 0}
+
+
+def test_of_over_a_single_type_reads_its_plain_id(tmp_path):
+    engine = _engine(tmp_path, {"box": {"created_by": "Make", "single": True, "attributes": {"price": _PRICE}},
+                                "order": {"created_by": "Make", "single": True, "attributes": {
+                                    "price": {"sum": "price", "of": "box", "initial": 1}}}})
+    records = _run(engine)
+    [box] = [row for row in records.values() if row.object_type == "box"]
+    assert _order(records).attributes == {"price": 1 + box.attributes["price"]}
+
+
+def test_an_object_with_a_pick_and_with_and_an_of_value_keeps_its_with_values(tmp_path):
+    engine = _engine(tmp_path, {
+        "item": {"created_by": "Make", "quantity": 3, "attributes": {"price": _PRICE}},
+        "order": {"created_by": "Make", "single": True, "attributes": {
+            "product": {"pick": "product", "with": {"list_price": "price"}},
+            "price": {"sum": "price", "of": "item"}}}}, catalogues=_PRODUCTS)
+    records = _run(engine)
+    order = _order(records)
+    prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
+    items = sum(row.attributes["price"] for row in records.values() if row.object_type == "item")
+    assert order.attributes == {"product": order.attributes["product"],
+                                "list_price": prices[order.attributes["product"]], "price": items}
+    assert list(order.attributes) == ["product", "list_price", "price"]
+
+
+def test_a_list_object_keeps_its_entry_first_next_to_its_computed_values(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": {"list": "products", "as": "product"},
+                                         "attributes": {"siblings": {"count": "product", "of": "item"},
+                                                        "color": _COLOR}}})
+    engine.step()
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = ["Kindle", "iPad"]
+    records = _run(engine)
+    assert [(list(row.attributes), row.attributes["product"], row.attributes["siblings"])
+            for row in records.values()] == [(["product", "siblings", "color"], "Kindle", 2),
+                                             (["product", "siblings", "color"], "iPad", 2)]
+
+
 def test_object_ids_are_reproducible_and_distinct_across_processes(tmp_path):
     objects = {"item": {"created_by": "Start"}}
     first = _run(_engine(tmp_path, objects))
