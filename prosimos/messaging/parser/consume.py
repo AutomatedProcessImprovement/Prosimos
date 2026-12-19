@@ -102,6 +102,18 @@ def read_collect(entry, where, starts_case):
     return 1, collect["object_attribute"], None, None
 
 
+def read_objects(entry, where):
+    objects = entry.get("objects", [])
+    if not isinstance(objects, list):
+        fail(f"{where}.objects must be a list of object type names")
+    if not all(isinstance(name, str) and name.strip() for name in objects):
+        fail(f"{where}.objects requires a non-empty string for each object type")
+    for name, count in Counter(objects).items():
+        if count > 1:
+            fail(f"{where}.objects lists {name!r} more than once")
+    return tuple(objects)
+
+
 def read_same(entry, where, kind="message"):
     """The attributes whose values all messages a collecting case claims, or all members of a fan-in group,
     share: ["customer"]."""

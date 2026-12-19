@@ -8,7 +8,7 @@ from typing import List, Optional, Tuple
 
 from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import ConsumePoint, PublishPoint
-from prosimos.messaging.parser.common import unknown_keys
+from prosimos.messaging.parser.common import fail, unknown_keys
 from prosimos.messaging.parser.objects import parse_objects
 from prosimos.messaging.parser.reading import writing_message_events
 from prosimos.orchestration.catalogue.checks import check_object_catalogues
@@ -44,6 +44,12 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type,
                                 messages=settings.get("messages"))
         check_object_catalogues(objects, process, organization)
+    messages = settings.get("messages")
+    if object_type is not None and isinstance(messages, dict) and isinstance(messages.get("consume"), list):
+        for index, entry in enumerate(messages["consume"]):
+            if isinstance(entry, dict) and "objects" in entry:
+                fail(f"process {process or Path(json_path).stem!r}, messages.consume[{index}].objects "
+                     f"cannot be combined with object_type {object_type!r}")
     if "object_attributes" in settings:
         settings["case_attributes"] = settings.pop("object_attributes")
     with tempfile.TemporaryDirectory() as folder:

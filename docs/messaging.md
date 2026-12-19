@@ -431,6 +431,9 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - After an event-based gateway with a branch that waits for a message (a race, see "Races at
   event-based gateways"), every branch is a message catch event or a timer, and no branch has a fixed
   `collect` of 0.
+- A consume entry may declare `"objects": ["item", "order"]`. Each named message field holds one object ID or a list
+  of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. A process with
+  `object_type` cannot declare this key, even with an empty list. The loader currently only records these names.
 - `copy` maps object attribute names to message attribute names, and doesn't set `object_id`.
 - `append` does the same; its attributes are in no entry's `copy` and not in `object_attributes`.
 - `aggregate` maps object attribute names to one function (`sum`, `count`, `min` or `max`) and a message

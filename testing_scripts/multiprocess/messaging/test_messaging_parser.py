@@ -296,3 +296,36 @@ def test_carry_that_isnt_true_or_a_list_of_names_is_rejected(bpmn, carry):
     message = ("messages.publish[0]: 'carry' must be true or a list of activities (names or ids of tasks or message "
                "events)")
     assert message in rejected(publish(qualifier="order", carry=carry), bpmn)
+
+
+@pytest.mark.parametrize("event", ["Catch_Shipment", "Start_Message"])
+@pytest.mark.parametrize("fields, expected", [
+    ({}, ()), ({"objects": []}, ()), ({"objects": ["order", "item"]}, ("order", "item")),
+])
+def test_reads_consume_objects(bpmn, event, fields, expected):
+    (point,) = parse_messages(consume(event, **fields), bpmn, DECLARED).consume
+    assert point.objects == expected
+
+
+@pytest.mark.parametrize("objects, reason", [
+    (None, "list"), ("order", "list"), ({}, "list"), ([None], "non-empty string"),
+    ([""], "non-empty string"), ([" "], "non-empty string"), (["item", "item"], "'item' more than once"),
+])
+def test_invalid_consume_objects(bpmn, objects, reason):
+    error = rejected(consume(objects=objects), bpmn)
+    assert "messages.consume[0].objects" in error
+    assert reason in error
+
+
+@pytest.mark.parametrize("objects", [[], ["item"]])
+def test_consume_objects_conflicts_with_object_type(tmp_path, objects):
+    path = tmp_path / "settings.json"
+    warehouse = "testing_scripts/assets/order_management/warehouse"
+    with open(f"{warehouse}.json") as file:
+        settings = json.load(file)
+    settings["messages"]["consume"][0]["objects"] = objects
+    path.write_text(json.dumps(settings))
+    error = r"Warehouse.*messages.consume\[0\].objects.*object_type 'item'"
+    with pytest.raises(InvalidSimScenarioException, match=error):
+        load_process(f"{warehouse}.bpmn", path, None, pytz.utc.localize(datetime(2024, 1, 1)),
+                     process="Warehouse", object_type="item")

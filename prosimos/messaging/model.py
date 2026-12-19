@@ -100,6 +100,7 @@ class ConsumePoint:
     capacity_min_attribute: Optional[str] = None
     # the later events of the case that also link the publisher's object: True for all, or the activities named
     carry: Union[bool, Tuple[str, ...]] = False
+    objects: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
