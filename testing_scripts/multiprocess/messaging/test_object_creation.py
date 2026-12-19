@@ -74,16 +74,83 @@ def test_future_start_creates_only_when_due_and_single_holds_a_list(tmp_path):
     assert [row.created_at for row in records.values()] == [_START, _START + timedelta(hours=1)]
 
 
-def test_zero_and_list_quantities_create_nothing(tmp_path):
-    engine = _engine(tmp_path, {"item": {"created_by": "Start", "quantity": 0},
-                                "line": {"created_by": "Start", "quantity": {"list": "lines", "as": "entry"}}})
+def test_zero_quantity_creates_nothing(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Start", "quantity": 0}})
     assert _run(engine) == {}
     values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
-    assert values["item"] == values["line"] == []
+    assert values["item"] == []
     control = _engine(tmp_path, None)
     while control.next_event_time() is not None:
         control.step()
     assert engine.finish().warnings == control.finish().warnings
+
+
+def _list_engine(tmp_path, entries, *, created_by="Make"):
+    """An engine whose items are created at created_by, one per entry of the case's products, set to entries
+    (left unset if entries is _UNSET) once the case has started; the engine is stepped to just before Make ends."""
+    engine = _engine(tmp_path, {"item": {"created_by": created_by,
+                                         "quantity": {"list": "products", "as": "product"}}})
+    engine.step()
+    if entries is not _UNSET:
+        engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = entries
+    return engine
+
+
+_UNSET = object()
+
+
+def test_list_quantity_creates_one_object_per_entry_in_order_each_with_its_entry(tmp_path):
+    engine = _list_engine(tmp_path, ["Kindle", "iPad", "Kindle"])
+    due = engine.next_event_time()
+    records = _run(engine)
+    ids = engine._env.sim_setup.bpmn_graph.all_attributes[0]["item"]
+    assert ids == list(records)
+    assert [(row.entry, row.attributes, row.element_id, row.created_at) for row in records.values()] == [
+        ("Kindle", {"product": "Kindle"}, "Make", due), ("iPad", {"product": "iPad"}, "Make", due),
+        ("Kindle", {"product": "Kindle"}, "Make", due)]
+    assert len(set(ids)) == 3 and all(re.fullmatch(r"item-[0-9a-f]{16}", object_id) for object_id in ids)
+
+
+def test_list_quantity_reads_the_list_at_creation_time(tmp_path):
+    engine = _list_engine(tmp_path, ["Kindle"])
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = ["iPad", "iPhone"]
+    records = _run(engine)
+    assert [row.entry for row in records.values()] == ["iPad", "iPhone"]
+
+
+def test_list_quantity_in_a_loop_appends_each_pass_entries(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": {"list": "products", "as": "product"}}})
+    engine.step()
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = ["Kindle", "iPad"]
+    records = _run(engine)
+    passes = engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect")
+    assert passes > 1
+    assert engine._env.sim_setup.bpmn_graph.all_attributes[0]["item"] == list(records)
+    assert [row.entry for row in records.values()] == ["Kindle", "iPad"] * passes
+
+
+def test_empty_list_creates_none_without_a_warning(tmp_path):
+    engine = _list_engine(tmp_path, [])
+    assert _run(engine) == {}
+    assert engine._env.sim_setup.bpmn_graph.all_attributes[0]["item"] == []
+    control = _engine(tmp_path, None)
+    while control.next_event_time() is not None:
+        control.step()
+    assert engine.finish().warnings == control.finish().warnings
+
+
+@pytest.mark.parametrize("value", [_UNSET, None, "Kindle", 3, {"Kindle": 1}])
+def test_missing_or_non_list_attribute_creates_none_with_one_warning_per_type(tmp_path, value):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": {"list": "products", "as": "product"}},
+                                "box": {"created_by": "Inspect", "quantity": {"list": "products", "as": "label"}}})
+    engine.step()
+    if value is not _UNSET:
+        engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = value
+    assert _run(engine) == {}
+    assert engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect") > 1
+    warnings = [warning for warning in engine.finish().warnings if "expected a list" in warning]
+    assert sorted(warning.rsplit(" ", 1)[1] for warning in warnings) == ["box", "item"]
+    assert all("products" in warning for warning in warnings)
 
 
 @pytest.mark.parametrize("value", [None, -1, 1.5, True, "2"])

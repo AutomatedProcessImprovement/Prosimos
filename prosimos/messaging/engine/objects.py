@@ -2,8 +2,9 @@
 import json
 import random
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any, Dict
 
 from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.messaging.parser.common import is_whole_number
@@ -18,6 +19,9 @@ class CreatedObject:
     case_id: int
     element_id: str
     created_at: datetime
+    # attribute name -> its value, set at creation: the list entry under the as name
+    attributes: Dict[str, Any] = field(default_factory=dict, hash=False)
+    entry: Any = field(default=None, hash=False)  # the list entry the object was created from, else None
 
 
 class ObjectCreation:
@@ -28,7 +32,7 @@ class ObjectCreation:
         self.created_objects = {}
         self._creators = defaultdict(list)
         for obj in types:
-            if obj.created_by is not None and not isinstance(obj.quantity, ListQuantity):
+            if obj.created_by is not None:
                 self._creators[obj.created_by].append(obj)
         self.sim_setup.bpmn_graph.watched_elements.update(self._creators)
         if not 1 <= process_number <= 65535:
@@ -43,13 +47,23 @@ class ObjectCreation:
     def create_objects_at(self, case_id, element_id, due):
         for obj in self._creators.get(element_id, ()):
             values = self.sim_setup.bpmn_graph.all_attributes[case_id]
-            count = self._object_quantity(obj, values, case_id)
+            if isinstance(obj.quantity, ListQuantity):
+                entries = self._list_entries(obj, values, case_id)
+                count = len(entries)
+            else:
+                entries, count = None, self._object_quantity(obj, values, case_id)
             if self._object_counters[obj.name] + count >= 1 << 48:
                 raise OverflowError(f"Object counter for type {obj.name!r} would exceed 2^48 - 1")
             ids = []
-            for _ in range(count):
+            for number in range(count):
                 object_id = self._next_object_id(obj.name)
-                self.created_objects[object_id] = CreatedObject(obj.name, object_id, case_id, element_id, due)
+                if entries is None:
+                    created = CreatedObject(obj.name, object_id, case_id, element_id, due)
+                else:
+                    entry = entries[number]
+                    created = CreatedObject(obj.name, object_id, case_id, element_id, due,
+                                            {obj.quantity.as_name: entry}, entry)
+                self.created_objects[object_id] = created
                 ids.append(object_id)
             if ids:
                 values[obj.name] = values[obj.name] + ids
@@ -72,6 +86,18 @@ class ObjectCreation:
                                            f"{value!r}, expected a non-negative whole number; creates no {obj.name}")
             return 0
         return quantity
+
+    def _list_entries(self, obj, values, case_id):
+        """The entries of the list a list quantity names, read from the case now; none, with one warning per type,
+        if the attribute is missing or isn't a list."""
+        entries = values.get(obj.quantity.list_name)
+        if isinstance(entries, (list, tuple)):
+            return list(entries)
+        if obj.name not in self._warned_quantities:
+            self._warned_quantities.add(obj.name)
+            warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {obj.quantity.list_name} is "
+                                       f"{entries!r}, expected a list; creates no {obj.name}")
+        return []
 
     def _next_object_id(self, name):
         self._object_counters[name] += 1
