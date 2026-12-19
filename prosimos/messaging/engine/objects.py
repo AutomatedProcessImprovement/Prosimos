@@ -26,9 +26,12 @@ class CreatedObject:
 
 class ObjectCreation:
     object_type_names = ()
+    single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
 
     def configure_objects(self, types, seed, process, process_number, id_key):
         self.object_type_names = tuple(obj.name for obj in types)
+        self.single_type_names = frozenset(obj.name for obj in types if obj.single)
+        self._objects_process = process
         self.created_objects = {}
         self._creators = defaultdict(list)
         for obj in types:
@@ -52,6 +55,9 @@ class ObjectCreation:
                 count = len(entries)
             else:
                 entries, count = None, self._object_quantity(obj, values, case_id)
+            if obj.single and count and values[obj.name] is not None:
+                raise ValueError(f"process {self._objects_process!r}, case {case_id}: {element_id} creates a second "
+                                 f"{obj.name}, which is single: the case already holds {values[obj.name]}")
             if self._object_counters[obj.name] + count >= 1 << 48:
                 raise OverflowError(f"Object counter for type {obj.name!r} would exceed 2^48 - 1")
             ids = []
@@ -66,7 +72,7 @@ class ObjectCreation:
                 self.created_objects[object_id] = created
                 ids.append(object_id)
             if ids:
-                values[obj.name] = values[obj.name] + ids
+                values[obj.name] = ids[0] if obj.single else values[obj.name] + ids
 
     def _object_quantity(self, obj, values, case_id):
         quantity = obj.quantity

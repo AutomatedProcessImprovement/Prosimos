@@ -180,7 +180,11 @@ creation time. An invalid count creates zero objects and gives one warning per t
 attribute at creation time too and creates one object per entry, in list order; each object gets its own entry as an
 attribute named after `as`, e.g. `product = "Kindle"`. An empty list creates no objects. A missing attribute, or a
 value that isn't a list, creates none and gives one warning per type.
-Each case keeps its created IDs in a list named after the type, including types marked `single` at this stage.
+Each case keeps its created IDs in a list named after the type, which starts empty. A type marked `single` holds a
+plain ID instead: its case attribute starts as `None` and holds the ID once its object is created. A second object
+of a single type created in the same case, e.g. by its `created_by` in a loop, stops the run with an error naming the
+process, the case, the type and the element: `process 'Warehouse', case 0: Inspect creates a second inspection,
+which is single: the case already holds inspection-...`.
 The engine records each object's type, ID, creating case, element, and simulation time internally, and for a list
 quantity also its entry and the attribute it gives the object. IDs have the
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most

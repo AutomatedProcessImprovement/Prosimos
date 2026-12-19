@@ -57,7 +57,7 @@ class Values:
         """What appended and aggregated attributes start with: [], or an aggregate's initial, else 0 for a sum or
         count."""
         values = {target: [] for target in self._appended}
-        values.update((name, []) for name in self.object_type_names)
+        values.update((name, None if name in self.single_type_names else []) for name in self.object_type_names)
         values.update((target, initial if initial is not None else 0) for target, (function, initial)
                       in self._aggregated.items() if initial is not None or function in ("sum", "count"))
         return values

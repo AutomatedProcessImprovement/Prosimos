@@ -61,15 +61,14 @@ def test_loop_appends_ids_and_keeps_each_case_separate(tmp_path):
     assert len(records) > 4
 
 
-def test_future_start_creates_only_when_due_and_single_holds_a_list(tmp_path):
+def test_future_start_creates_only_when_due(tmp_path):
     engine = _engine(tmp_path, {"order": {"created_by": "Start", "single": True}}, cases=2)
     assert engine.next_event_time() == _START
     assert not engine._env.created_objects
     engine.step()
     values = engine._env.sim_setup.bpmn_graph.all_attributes
-    assert values[0]["order"] == list(engine._env.created_objects)
-    assert len(values[0]["order"]) == 1
-    assert values[1]["order"] == []
+    assert [values[0]["order"]] == list(engine._env.created_objects)
+    assert values[1]["order"] is None
     records = _run(engine)
     assert [row.created_at for row in records.values()] == [_START, _START + timedelta(hours=1)]
 
@@ -83,6 +82,36 @@ def test_zero_quantity_creates_nothing(tmp_path):
     while control.next_event_time() is not None:
         control.step()
     assert engine.finish().warnings == control.finish().warnings
+
+
+def test_single_type_starts_as_none_and_holds_a_plain_id_next_to_a_list_type(tmp_path):
+    engine = _engine(tmp_path, {"order": {"created_by": "Make", "single": True},
+                                "item": {"created_by": "Make", "quantity": 2}})
+    engine.step()
+    values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
+    assert (values["order"], values["item"]) == (None, [])
+    engine.step()
+    order, *items = engine._env.created_objects
+    assert values["order"] == order and re.fullmatch(r"order-[0-9a-f]{16}", order)
+    assert values["item"] == items and len(items) == 2
+
+
+def test_single_type_created_again_in_a_loop_stops_the_run(tmp_path):
+    engine = _engine(tmp_path, {"inspection": {"created_by": "Inspect", "single": True}})
+    with pytest.raises(ValueError, match=r"process 'Warehouse', case 0: Inspect creates a second inspection, which is "
+                                         r"single: the case already holds inspection-[0-9a-f]{16}$") as error:
+        _run(engine)
+    [first] = engine._env.created_objects
+    assert str(error.value).endswith(first)
+    assert engine._env.sim_setup.bpmn_graph.all_attributes[0]["inspection"] == first
+
+
+def test_single_types_are_held_per_case(tmp_path):
+    engine = _engine(tmp_path, {"order": {"created_by": "Start", "single": True}}, cases=3)
+    records = _run(engine)
+    values = engine._env.sim_setup.bpmn_graph.all_attributes
+    assert [values[case]["order"] for case in range(3)] == list(records)
+    assert [row.case_id for row in records.values()] == [0, 1, 2]
 
 
 def _list_engine(tmp_path, entries, *, created_by="Make"):
