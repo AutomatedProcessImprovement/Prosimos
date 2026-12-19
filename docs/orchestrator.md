@@ -167,6 +167,13 @@ The optional `o2o` setting maps each target object type to a link definition. Fo
 requires a non-empty `qualifier`. The optional boolean `reverse` defaults to `false`. With `"reverse": true`,
 the link points from the target object to the object declaring it.
 
+A case holds a type if the process creates it, receives it through a consume entry's `objects`, or has a reference
+that picks from the catalogue of that name. Each declared type, computed attribute's `of` type, and `o2o` target
+must be held. A process may pick or receive objects of a type named after one of its organization's catalogues.
+Declaring `created_by` for that type is a load error.
+Type names must also be distinct from drawn case attributes, consume targets (`copy`, `append`, and `aggregate`),
+and case attributes brought by references.
+
 The loader validates these settings. They have no effect on simulation output yet.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines

@@ -18,7 +18,7 @@ _PRODUCTS = [CatalogueObject("p1", (("weight", 2),)), CatalogueObject("p2", (("w
 def _process(tmp_path, source):
     settings = json.loads(_SALES.with_suffix(".json").read_text())
     del settings["messages"]
-    settings["objects"] = {"order": {"attributes": {"product": source}}}
+    settings["objects"] = {"order": {"created_by": "Start", "attributes": {"product": source}}}
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
     return ProcessSpec("Sales", str(_SALES), str(path), arrivals=1)

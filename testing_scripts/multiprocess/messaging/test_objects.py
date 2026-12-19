@@ -7,7 +7,7 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.objects import (
     AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectLink, ObjectQualifier,
-    ObjectTypeSettings, PickedAttribute, WeightedQuantity, parse_objects,
+    ObjectTypeSettings, PickedAttribute, WeightedQuantity, check_held_object_types, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
@@ -265,7 +265,7 @@ def test_object_links_require_message_entry(key, model, event, section, arrivals
     settings = json.loads(model.with_suffix(".json").read_text())
     settings["messages"] = {section: [{"event_id": event, "type": "ordered"}]}
     value = [event] if key == "link_events" else {"by_activity": {event: "placed"}}
-    settings["objects"] = {"order": {key: value}}
+    settings["objects"] = {"order": {"created_by": event, key: value}}
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
     spec = ProcessSpec(model.stem, str(model), str(path), arrivals=arrivals)
@@ -323,3 +323,10 @@ def test_single_requires_fixed_quantity_one(quantity):
     error = r"Invalid 'objects' section:.*Sales.*order.*single.*quantity.*1"
     with pytest.raises(InvalidSimScenarioException, match=error):
         parse_objects({"order": {"single": True, "quantity": quantity}}, SALES, "Sales")
+
+
+def test_type_conflicts_with_supplied_reference_alias():
+    objects = parse_objects({"order": {"created_by": "Start"}}, SALES, "Sales")
+    with pytest.raises(InvalidSimScenarioException, match="Sales.*order.*case attribute"):
+        check_held_object_types(objects, (), "Sales", picked_types=set(), case_attributes=set(),
+                                reference_names={"order"})

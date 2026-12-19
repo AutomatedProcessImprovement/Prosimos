@@ -9,9 +9,9 @@ from typing import List, Optional, Tuple
 from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import ConsumePoint, PublishPoint
 from prosimos.messaging.parser.common import fail, unknown_keys
-from prosimos.messaging.parser.objects import check_published_object_attributes, parse_objects
+from prosimos.messaging.parser.objects import check_held_object_types, check_published_object_attributes, parse_objects
 from prosimos.messaging.parser.reading import writing_message_events
-from prosimos.orchestration.catalogue.checks import check_object_catalogues
+from prosimos.orchestration.catalogue.checks import check_object_catalogues, object_reference_names
 from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Brought, Pick, Received
 from prosimos.orchestration.config import ProcessSpec
@@ -31,7 +31,7 @@ PROCESS_SETTINGS_KEYS = {"resource_profiles", "resource_calendars", "task_resour
 
 
 def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, process=None,
-                 object_type=None, organization=None) -> SimDiffSetup:
+                 object_type=None, organization=None, references=None) -> SimDiffSetup:
     """Prosimos's setup of one process from its JSON settings in the orchestrator's names, handed to Prosimos in its
     own names in a temporary copy. picks: attributes given from outside the settings (see Pick)."""
     with open(json_path) as file:
@@ -65,6 +65,13 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         translated.write_text(json.dumps(settings))
         setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals")
     check_published_object_attributes(objects, setup.messaging, process)
+    if objects:
+        if references is None:
+            processes = organization.processes if organization else ()
+            references = next((spec.references for spec in processes if spec.name == process), ())
+        picked, reference_names = object_reference_names(objects, process, organization, references)
+        case_names = {attribute["name"] for attribute in settings.get("case_attributes", [])}
+        check_held_object_types(objects, setup.messaging.consume, process, picked, case_names, reference_names)
     return setup
 
 
@@ -98,7 +105,8 @@ class ProsimosEngine(SimulationEngine):
         with self._own_globals():
             # picked attributes join the declared ones: a column of the log, and messages may carry them
             sim_setup = load_process(spec.bpmn_path, spec.json_path, spec.arrivals, start_datetime, picks,
-                                     process=spec.name, object_type=spec.object_type, organization=organization)
+                                     process=spec.name, object_type=spec.object_type, organization=organization,
+                                     references=spec.references)
             for pick in picks:
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes

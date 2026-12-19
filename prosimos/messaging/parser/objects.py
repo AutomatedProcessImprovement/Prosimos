@@ -360,3 +360,28 @@ def check_published_object_attributes(objects, messages, process):
             for attribute in attributes:
                 if attribute not in known[name]:
                     fail(f"{where}: unknown attribute {attribute!r} for this object type")
+
+
+def check_held_object_types(objects, consume, process, picked_types, case_attributes, reference_names):
+    """Checks where the case gets each type and which names it uses for its own attributes."""
+    held = picked_types | {obj.name for obj in objects if obj.created_by is not None}
+    names = set(case_attributes) | set(reference_names)
+    for point in consume:
+        held.update(point.objects)
+        names.update(target for target, _ in point.copy)
+        names.update(target for target, _ in point.append)
+        names.update(target for target, *_ in point.aggregate)
+    for obj in objects:
+        where = f"process {process!r}, objects[{obj.name!r}]"
+        if obj.name in names:
+            fail(f"{where}: type name is also a case attribute", section="objects")
+        if obj.name not in held:
+            fail(f"{where}: the case never creates, receives or picks this type", section="objects")
+        for attribute, source in obj.attributes:
+            if isinstance(source, ComputedAttribute) and source.of not in held:
+                fail(f"{where}.attributes[{attribute!r}].of names type {source.of!r}, which the case never holds",
+                     section="objects")
+        for link in obj.o2o:
+            if link.target_type not in held:
+                fail(f"{where}.o2o names target type {link.target_type!r}, which the case never holds",
+                     section="objects")

@@ -166,6 +166,16 @@ def checked_catalogue(organizations):
         raise ValueError("Invalid catalogue: " + "; ".join(problems))
 
 
+def object_reference_names(objects, process, organization, references):
+    """Checks catalogue name clashes and returns picked types and case names brought by references."""
+    picked = {ref.catalogue for ref in references if ref.pick is not None}
+    for obj in objects:
+        if organization and obj.name in organization.catalogues and obj.created_by is not None:
+            fail(f"process {process!r}, objects[{obj.name!r}].created_by: {obj.name!r} is a catalogue of "
+                 f"{organization.name}; its objects are picked or received, not created", section="objects")
+    return picked, {name for ref in references for name in brought_names(ref)}
+
+
 def check_object_catalogues(objects, process, organization):
     """Checks the catalogues used by a process's parsed object attribute sources."""
     catalogues = organization.catalogues if organization else {}
