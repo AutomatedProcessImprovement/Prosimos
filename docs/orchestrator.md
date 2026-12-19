@@ -174,7 +174,13 @@ Declaring `created_by` for that type is a load error.
 Type names must also be distinct from drawn case attributes, consume targets (`copy`, `append`, and `aggregate`),
 and case attributes brought by references.
 
-The loader validates these settings. They have no effect on simulation output yet.
+At a task's completion or an event's occurrence, the engine creates the types that name it in `created_by`.
+Fixed, range, weighted, and case-attribute quantities determine the count. The engine reads the case attribute at
+creation time. An invalid count creates zero objects and gives one warning per type. List quantities are deferred.
+Each case keeps its created IDs in a list named after the type, including types marked `single` at this stage.
+The engine records each object's type, ID, creating case, element, and simulation time internally. IDs have the
+form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most
+65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
 in the tests, can run alongside the configured ones. List their names in the configuration's

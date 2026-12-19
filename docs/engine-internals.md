@@ -55,12 +55,19 @@ Elements right after a start event are passed even earlier, while arrivals are g
 times are right, but anything that must happen at the real time, such as publishing, can't be done
 at that moment.
 
-**Holding.** The graph records each pass of a publishing event (`BPMNGraph.watched_elements`,
-`passed_watched_elements`), and `SimBPMEnv` holds it with its due time in a heap (`_held`, ordered by
+**Holding.** The graph watches publishing events and elements that create objects (`BPMNGraph.watched_elements`,
+`passed_watched_elements`), and `SimBPMEnv` holds each pass with its due time in a heap (`_held`, ordered by
 time, case id, pass order). `next_event_time()` is the earlier of the queue head and the earliest
 held item; `step()` releases all items due at that time instead of running an event, and at equal
 times held items go first. An engine that still holds items isn't finished, even with an empty
 queue. The message is built when it is released, so attribute values are those at the real time.
+
+For a type with `created_by`, releasing the watched pass creates objects at its due time, before publishing from
+the same pass. Range and weighted counts use a process-local generator. Each engine records the created objects and
+maintains its own 48-bit counter per type, starting at 1. The high 16 bits of the ID block hold the process number,
+starting at 1 in configuration order across organizations. An eight-round Feistel permutation with HMAC-SHA256
+rounds maps each block to a distinct 16-digit hex suffix. All engines receive the same immutable key, derived from
+the run seed or generated randomly for an unseeded run.
 
 **Fan-in parts** are held the same way: releasing a part puts it on its group's pile (`_piles`, keyed by the
 entry and its `same` values) instead of publishing, and the release that completes the pile publishes the

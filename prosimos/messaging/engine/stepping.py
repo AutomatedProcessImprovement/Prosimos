@@ -90,6 +90,11 @@ class Stepping:
             if element_id is None:
                 self._end_terminated(p_case)
                 self._cancel_open_quotes(p_case, due, self._ended_at.get(p_case))
+            if self.object_type_names:
+                ended = self.sim_setup.bpmn_graph.terminated.get(p_case)
+                # The pass that reaches a terminate end (and the end itself) still happens at that instant.
+                if ended is None or due <= ended:
+                    self.create_objects_at(p_case, element_id, due)
             if self.sim_setup.bpmn_graph.terminated_by(p_case, due):
                 continue
             for point in self._publish_points.get(element_id, []):

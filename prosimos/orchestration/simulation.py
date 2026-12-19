@@ -2,6 +2,7 @@
 import random
 from typing import Dict, Optional
 
+from prosimos.messaging.engine.object_ids import object_id_key
 from prosimos.orchestration.catalogue.picks import drawn_catalogues, grown_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
@@ -34,10 +35,13 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
              for organization in config.organizations for spec in organization.processes}
     engines: Dict[str, SimulationEngine] = {}
     organizations = {spec.name: org for org in config.organizations for spec in org.processes}
-    for spec in sorted(config.processes, key=lambda p: p.name):
+    id_key = object_id_key(config.seed)
+    numbered = enumerate(config.processes, start=1)
+    for process_number, spec in sorted(numbered, key=lambda pair: pair[1].name):
         log_writer = merged_log.writer_for(spec.name) if merged_log is not None else None
         engines[spec.name] = ProsimosEngine(spec, config.start_datetime, log_writer, config.seed,
-                                            tuple(picks[spec.name]), organization=organizations[spec.name])
+                                            tuple(picks[spec.name]), organization=organizations[spec.name],
+                                            process_number=process_number, id_key=id_key)
     engines.update(extra_engines)
 
     report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)

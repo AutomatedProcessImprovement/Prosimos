@@ -38,7 +38,8 @@ class SimResource:
 
 
 class SimBPMEnv(EngineMessaging):
-    def __init__(self, sim_setup: SimDiffSetup, stat_fwriter, log_fwriter, id_prefix=None):
+    def __init__(self, sim_setup: SimDiffSetup, stat_fwriter, log_fwriter, id_prefix=None, *,
+                 process=None, seed=None, process_number=1, id_key=None):
         self.sim_setup = sim_setup
         self.sim_resources = dict()
         self.stat_fwriter = stat_fwriter
@@ -100,6 +101,9 @@ class SimBPMEnv(EngineMessaging):
         # a requester's end events, to cancel the quotes a case leaves open when it ends
         self._watched_ends = set(sim_setup.bpmn_graph.end_events) if self._quote_kinds else set()
         self.sim_setup.bpmn_graph.watched_elements |= self._watched_ends
+        if getattr(sim_setup, "object_types", None) is not None:
+            self.configure_objects(sim_setup.object_types, seed, process or sim_setup.process_name,
+                                   process_number, id_key)
         self._held = []  # heap of (due datetime, case id, pass order, element id)
         self._terminations_held = set()  # the cases whose terminate end event is held
         self._pass_order = itertools.count()
@@ -204,7 +208,7 @@ class SimBPMEnv(EngineMessaging):
         self.all_process_states[p_case] = p_state
         self._tokens_moved(p_case, p_state)
         self.log_info.trace_list.append(Trace(p_case, enabled_datetime))
-        if self._appended or self._aggregated:  # a planned case starts like one a message starts
+        if self._appended or self._aggregated or self.object_type_names:
             case_values = sim_setup.bpmn_graph.all_attributes.setdefault(p_case, {})
             for target, value in self._starting_values().items():
                 case_values.setdefault(target, value)

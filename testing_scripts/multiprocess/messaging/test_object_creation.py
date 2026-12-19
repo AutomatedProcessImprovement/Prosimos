@@ -1,0 +1,185 @@
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
+from prosimos.orchestration import simulation
+from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
+from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestration.protocol import Message
+
+_START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
+_MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")
+
+
+def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_number=1):
+    settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
+    if objects is not None:
+        settings["objects"] = objects
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(settings))
+    spec = ProcessSpec(process, str(_MODEL), str(path), cases)
+    return ProsimosEngine(spec, _START, seed=seed, process_number=process_number)
+
+
+def _run(engine):
+    while engine.next_event_time() is not None:
+        engine.step()
+    return engine._env.created_objects
+
+
+def test_task_creates_at_completion_using_current_case_value(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": {"object_attribute": "count"}}})
+    engine.step()
+    env = engine._env
+    values = env.sim_setup.bpmn_graph.all_attributes[0]
+    assert values["item"] == []
+    assert env.created_objects == {}
+    due = engine.next_event_time()
+    assert due == _START + timedelta(minutes=10)
+    values["count"] = 2
+    engine.step()
+    assert list(env.created_objects) == values["item"]
+    assert len(values["item"]) == 2
+    for object_id, obj in env.created_objects.items():
+        assert re.fullmatch(r"item-[0-9a-f]{16}", object_id)
+        assert (obj.id, obj.object_type, obj.case_id, obj.element_id, obj.created_at) == (object_id, "item", 0,
+                                                                                        "Make", due)
+
+
+def test_loop_appends_ids_and_keeps_each_case_separate(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": 2}}, cases=2)
+    records = _run(engine)
+    for case in range(2):
+        ids = engine._env.sim_setup.bpmn_graph.all_attributes[case]["item"]
+        passes = engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(case, "Inspect")
+        assert len(ids) == passes * 2
+        assert ids == [row.id for row in records.values() if row.case_id == case]
+    assert len(records) > 4
+
+
+def test_future_start_creates_only_when_due_and_single_holds_a_list(tmp_path):
+    engine = _engine(tmp_path, {"order": {"created_by": "Start", "single": True}}, cases=2)
+    assert engine.next_event_time() == _START
+    assert not engine._env.created_objects
+    engine.step()
+    values = engine._env.sim_setup.bpmn_graph.all_attributes
+    assert values[0]["order"] == list(engine._env.created_objects)
+    assert len(values[0]["order"]) == 1
+    assert values[1]["order"] == []
+    records = _run(engine)
+    assert [row.created_at for row in records.values()] == [_START, _START + timedelta(hours=1)]
+
+
+def test_zero_and_list_quantities_create_nothing(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Start", "quantity": 0},
+                                "line": {"created_by": "Start", "quantity": {"list": "lines", "as": "entry"}}})
+    assert _run(engine) == {}
+    values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
+    assert values["item"] == values["line"] == []
+    control = _engine(tmp_path, None)
+    while control.next_event_time() is not None:
+        control.step()
+    assert engine.finish().warnings == control.finish().warnings
+
+
+@pytest.mark.parametrize("value", [None, -1, 1.5, True, "2"])
+def test_invalid_case_quantity_warns_once(tmp_path, value):
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": {"object_attribute": "count"}}})
+    engine.next_event_time()
+    engine._env.sim_setup.bpmn_graph.all_attributes[0]["count"] = value
+    assert _run(engine) == {}
+    warnings = [warning for warning in engine.finish().warnings if "creates no item" in warning]
+    assert len(warnings) == 1
+    assert "count" in warnings[0]
+
+
+def test_drawn_quantities_are_reproducible_and_isolated(tmp_path):
+    objects = {"item": {"created_by": "Start", "quantity": {"between": [1, 3]}},
+               "box": {"created_by": "Make", "quantity": {"weights": {"0": 0, "2": 1, "4": 2}}}}
+    engine = _engine(tmp_path, objects, cases=12)
+    records = _run(engine)
+    assert records == _run(_engine(tmp_path, objects, cases=12))
+    assert set(records).isdisjoint(_run(_engine(tmp_path, objects, cases=12, seed=2)))
+    values = engine._env.sim_setup.bpmn_graph.all_attributes
+    assert {len(values[case]["item"]) for case in range(12)} <= {1, 2, 3}
+    assert {len(values[case]["box"]) for case in range(12)} == {2, 4}
+    control = _engine(tmp_path, None, cases=12)
+    while control.next_event_time() is not None:
+        control.step()
+    assert engine._python_state == control._python_state
+    assert engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect") == (
+        control._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(0, "Inspect"))
+
+
+def test_object_ids_are_reproducible_and_distinct_across_processes(tmp_path):
+    objects = {"item": {"created_by": "Start"}}
+    first = _run(_engine(tmp_path, objects))
+    assert first == _run(_engine(tmp_path, objects))
+    second = _run(_engine(tmp_path, objects, process="Other", process_number=2))
+    assert len(first) == len(second) == 1
+    assert set(first).isdisjoint(second)
+
+
+@pytest.mark.parametrize("seed", [1, None])
+def test_run_assigns_process_numbers_in_configuration_order(tmp_path, monkeypatch, seed):
+    settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
+    settings["objects"] = {"item": {"created_by": "Start"}}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(settings))
+    specs = [ProcessSpec(name, str(_MODEL), str(path), 1) for name in ("Z", "C", "A")]
+    config = SimulationConfig([Organization("First", specs[:1]), Organization("Second", specs[1:])], _START, seed=seed)
+    orchestrate = simulation.orchestrate
+
+    def check_ids(engines, *args):
+        report = orchestrate(engines, *args)
+        key = engines["Z"]._env._id_key
+        for number, spec in enumerate(specs, start=1):
+            suffix = permute_object_block((number << 48) | 1, key)
+            assert list(engines[spec.name]._env.created_objects) == [f"item-{suffix:016x}"]
+        return report
+
+    monkeypatch.setattr(simulation, "orchestrate", check_ids)
+    simulation.run_multiprocess_simulation(config)
+
+
+def test_object_id_permutation_round_trip():
+    blocks = [0, 1, 2**32 - 1, 2**32, 2**48, (2 << 48) + 1, 2**64 - 1]
+    for key in (object_id_key(7), object_id_key(None)):
+        encrypted = [permute_object_block(block, key) for block in blocks]
+        assert len(set(encrypted)) == len(blocks)
+        assert [permute_object_block(block, key, decrypt=True) for block in encrypted] == blocks
+
+
+def test_object_counter_limit(tmp_path):
+    engine = _engine(tmp_path, {"item": {"created_by": "Start"}}, cases=2)
+    engine._env._object_counters["item"] = 2**48 - 2
+    engine.step()
+    assert len(engine._env.created_objects) == 1
+    with pytest.raises(OverflowError, match="item.*exceed"):
+        _run(engine)
+    assert len(engine._env.created_objects) == 1
+
+
+def test_process_number_limit():
+    with pytest.raises(ValueError, match="65535 processes"):
+        SimulationConfig([], _START, extra_processes=tuple(str(n) for n in range(65536)))
+
+
+def test_message_start_throw_and_end_create_at_pass_time(tmp_path):
+    model = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn")
+    settings = json.loads(model.with_suffix(".json").read_text())
+    settings["messages"]["consume"][0]["copy"]["count"] = "count"
+    settings["objects"] = {"order": {"created_by": "Start_Order", "quantity": {"object_attribute": "count"}},
+                           "shipment": {"created_by": "Throw_Shipment"}, "receipt": {"created_by": "End"}}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(settings))
+    engine = ProsimosEngine(ProcessSpec("Warehouse", str(model), str(path)), _START, seed=3)
+    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", "count": 2}, "m1", "Sales"), _START)
+    records = _run(engine)
+    later = _START + timedelta(hours=1)
+    assert [(obj.element_id, obj.created_at) for obj in records.values()] == [
+        ("Start_Order", _START), ("Start_Order", _START), ("Throw_Shipment", later), ("End", later)]

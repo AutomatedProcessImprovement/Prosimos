@@ -39,7 +39,7 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     problem = unknown_keys("top level", settings, PROCESS_SETTINGS_KEYS)
     if problem:
         raise ValueError(f"{json_path}: {problem}")
-    objects = ()
+    objects = None
     process = process or Path(json_path).stem
     if "objects" in settings:
         objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type,
@@ -64,7 +64,7 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         translated = Path(folder) / Path(json_path).name
         translated.write_text(json.dumps(settings))
         setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals")
-    check_published_object_attributes(objects, setup.messaging, process)
+    check_published_object_attributes(objects or (), setup.messaging, process)
     if objects:
         if references is None:
             processes = organization.processes if organization else ()
@@ -72,6 +72,7 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         picked, reference_names = object_reference_names(objects, process, organization, references)
         case_names = {attribute["name"] for attribute in settings.get("case_attributes", [])}
         check_held_object_types(objects, setup.messaging.consume, process, picked, case_names, reference_names)
+    setup.object_types = objects
     return setup
 
 
@@ -94,7 +95,7 @@ class ProsimosEngine(SimulationEngine):
     manages_global_generators = True
 
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
-                 picks: Tuple["Pick", ...] = (), *, organization=None):
+                 picks: Tuple["Pick", ...] = (), *, organization=None, process_number=1, id_key=None):
         self._spec = spec
         self._warnings: List[str] = []
         # (message, case id, element id, publish entry, when); the orchestrator stamps the message's id later
@@ -111,7 +112,8 @@ class ProsimosEngine(SimulationEngine):
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
                                               if attribute.name == pick.quantity.object_attribute))
-            self._env = SimBPMEnv(sim_setup, None, log_writer, id_prefix=spec.id_prefix)
+            self._env = SimBPMEnv(sim_setup, None, log_writer, id_prefix=spec.id_prefix, process=spec.name,
+                                  seed=seed, process_number=process_number, id_key=id_key)
             # its organization's catalogue values, for the 'with' of its references (see Received and Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks

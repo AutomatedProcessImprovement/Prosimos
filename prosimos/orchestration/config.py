@@ -213,6 +213,8 @@ class SimulationConfig:
         if repeated:
             raise ValueError(f"Organization names must be unique, repeated: {repeated}")
         names = [spec.name for spec in self.processes] + list(self.extra_processes)
+        if len(names) > 65535:
+            raise ValueError("A run supports at most 65535 processes")
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise ValueError(f"Process names must be unique, repeated: {duplicates}")
