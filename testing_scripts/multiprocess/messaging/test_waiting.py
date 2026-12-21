@@ -84,6 +84,52 @@ def test_a_matching_message_resumes_the_right_case_at_now():
     assert log.times("Close order") == {0: at("12:00")}
 
 
+def _waiting_for_order(tmp_path, single, created_by="Take_Order"):
+    def change(settings):
+        settings["objects"] = {"order": {"single": single, "created_by": created_by, "quantity": 1 if single else 2}}
+        settings["messages"]["publish"][0]["attributes"] = ["order"]
+        settings["messages"]["consume"][0]["condition"] = [
+            [{"attribute": "order_id", "comparison": "=", "object_attribute": "order"}]
+        ]
+
+    engine, _ = _sales(1, json_path=_settings(tmp_path, change))
+    messages = []
+    while engine.next_event_time() is not None:
+        messages.extend(engine.step())
+    [placed] = messages
+    return engine, placed.attributes["order"]
+
+
+def test_condition_against_single_type_requires_its_id(tmp_path):
+    engine, order = _waiting_for_order(tmp_path, single=True)
+
+    assert engine.deliver(shipment([order]), at("12:00")) is Verdict.PENDING
+    assert engine.deliver(shipment(order), at("12:00")) is Verdict.CLAIMED
+
+
+@pytest.mark.parametrize("send_list", [False, True], ids=["one-id", "list-of-ids"])
+def test_condition_against_list_type_matches_a_shared_id(tmp_path, send_list):
+    engine, orders = _waiting_for_order(tmp_path, single=False)
+    value = ["another-order", orders[1]] if send_list else orders[1]
+
+    assert engine.deliver(shipment(value), at("12:00")) is Verdict.CLAIMED
+
+
+def test_condition_against_list_type_without_a_shared_id_stays_pending(tmp_path):
+    engine, orders = _waiting_for_order(tmp_path, single=False)
+    message = shipment(["another-order"])
+    message.objects = {orders[0]: {}}
+
+    assert engine.deliver(message, at("12:00")) is Verdict.PENDING
+
+
+@pytest.mark.parametrize("single, value", [(True, None), (False, [])], ids=["empty-single", "empty-list"])
+def test_condition_against_a_type_the_case_does_not_yet_hold_stays_pending(tmp_path, single, value):
+    engine, _ = _waiting_for_order(tmp_path, single, created_by="Close_Order")
+
+    assert engine.deliver(shipment(value), at("12:00")) is Verdict.PENDING
+
+
 def test_a_message_for_a_case_that_has_not_reached_the_catch_event_is_pending_and_claimed_later():
     engine, log = _sales(1)
     engine.step()  # case 0 starts Take order at 09:00; it reaches the catch event when Take order ends

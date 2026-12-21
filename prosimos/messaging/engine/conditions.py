@@ -22,6 +22,12 @@ class Conditions:
             if term.object_attribute not in case_values:
                 return False
             compared_with = case_values[term.object_attribute]
+            if term.comparison == "=" and term.object_attribute in self.object_type_names:
+                message_value = values[term.attribute]
+                if term.object_attribute in self.single_type_names:
+                    return compared_with is not None and message_value == compared_with
+                message_ids = message_value if isinstance(message_value, (list, tuple)) else (message_value,)
+                return any(object_id in compared_with for object_id in message_ids)
         # the same comparison as branch rules
         return BranchConditionRule(term.attribute, term.comparison, compared_with).is_rule_true(
             {term.attribute: values[term.attribute]})

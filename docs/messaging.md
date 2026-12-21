@@ -387,6 +387,10 @@ waiting case:
 Comparisons are those of branch rules: `=`, `!=`, `<`, `<=`, `>`, `>=` and `in` (with a fixed
 `[low, high]`).
 
+When `object_attribute` names a type in the process's `objects` section, `=` compares object IDs.
+For a single type, the message value must equal the ID the case holds. For a list type, the message
+may carry one ID or a list of IDs. It matches if the case holds at least one of them.
+
 ```json
 "condition": [
   [ {"attribute": "order_id", "comparison": "=", "object_attribute": "object_id"},
