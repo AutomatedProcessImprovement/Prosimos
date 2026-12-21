@@ -455,7 +455,8 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
   the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
   non-empty strings. The mapping defaults to empty. A process with `object_type` cannot declare this key.
-  The loader records the mapping. The same message values can also feed `copy`, `append`, or `aggregate`.
+  The values come from each received object's group in the message's objects part (see "Objects in messages").
+  `copy`, `append`, and `aggregate` read only the flat attributes.
 - `copy` maps object attribute names to message attribute names, and doesn't set `object_id`.
 - `append` does the same; its attributes are in no entry's `copy` and not in `object_attributes`.
 - `aggregate` maps object attribute names to one function (`sum`, `count`, `min` or `max`) and a message
@@ -560,9 +561,9 @@ ItemPicked {item: "item-7", order: "order-3"}
 
 - A message is about a single type's one object, and with `fan_out` over a type's list, about its own entry of
   that list: each message carries only its own object's values.
-- The values are those the object has in the engine's objects table when the case passes the event. A value
-  the object doesn't have is left out, without a warning, and an object with none of the values named isn't in
-  the part. A received object has none there yet, so it is sent by its id alone.
+- The values are the current ones the object has in the engine's objects table when the case passes the event. A
+  value the object doesn't have is left out, without a warning, and an object with none of the values named isn't
+  in the part. A received object has the values its messages brought, so it can be sent on with them.
 - A fan-in message's objects part is the union of its members' parts, each taken when its member handed in its
   part. A member's part is about the objects of the types named in `same` and of those whose ids the message
   gathers, its own: a shipment of three items with `"attributes": ["order", {"item_ids": "item"}]` and
@@ -570,6 +571,15 @@ ItemPicked {item: "item-7", order: "order-3"}
 - `copy`, `append`, `aggregate`, and conditions read only the flat attributes. The orchestrator stamps and routes
   the message as any other, without reading or changing its objects part.
 - The run report writes the objects part of a published message only when it isn't empty.
+
+On the receiving side, a consume entry's `object_attributes` names the values each received object keeps. When the
+entry takes a message, each object of the types it names takes those values from its own group in the objects part
+and keeps them, not in the case's attributes but in the engine's objects table, where every object the engine knows
+has its row. Each value is kept with the time of the claim. A value its group doesn't have is left out, without a
+warning. A value a later message brings is added with its own time, next to the earlier one, and becomes the current
+value; the others stay current. A value equal to the current one adds nothing. Received objects without values are
+known by their ids alone. Their current values are read like a created object's: by a later publish entry's
+`object_attributes`, and by a computed attribute's `of`.
 
 Publishing doesn't change the simulation itself: the log is the same with or without the `publish`
 entries.

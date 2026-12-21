@@ -200,8 +200,11 @@ reading each one's value, and works like `aggregate`: objects without the value 
 `max`, those whose value isn't a number); `sum` and `count` give 0, or `initial`, over no values; a `min` or `max`
 over none gives `initial`, or without it leaves the attribute unset and gives one warning per type and attribute.
 Objects created later don't change it.
-The engine records each object's type, ID, creating case, element, and simulation time internally, with its
-attributes: for a list quantity its entry under the `as` name, and its drawn and copied values. IDs have the
+The engine keeps each object it knows, created or received, in its objects table, with only the object's own data:
+its type, ID, and attributes, for a list quantity its entry under the `as` name, and its drawn and copied values.
+Each value is kept with the time it was set, as (attribute, value, time), like a case's attributes over time: a
+created object's values at its creation, its computed ones included. An attribute's current value is the latest
+set. Which case it joined, at which element and when, is in the joins recorded below. IDs have the
 form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most
 65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
 
@@ -217,8 +220,9 @@ one.
 A message without the value adds nothing and gives one warning per entry and type. A message start event that is
 also a `created_by` both receives and creates. Catalogue objects a reference picks join the case at its start (see
 docs/catalogue.md, "References with an objects section"). The engine records every object joining a case,
-created, received, or picked, with the case, type, ID, element, time, and how it joined; a received or picked
-object has no attribute values yet.
+created, received, or picked, with the case, type, ID, element, time, and how it joined. A received object keeps
+the values its consume entry's `object_attributes` names, from the message's objects part ([messaging.md](messaging.md),
+"Objects in messages"); a picked object has no attribute values in the table.
 
 **Extra engines.** Engines that aren't built from a BPMN and JSON file, such as the scripted engines
 in the tests, can run alongside the configured ones. List their names in the configuration's

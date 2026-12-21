@@ -40,7 +40,12 @@ def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_
 def _run(engine):
     while engine.next_event_time() is not None:
         engine.step()
-    return engine._env.created_objects
+    return engine._env.objects
+
+
+def _joins(engine):
+    """(case, id, element, time) of each object joining a case, in order."""
+    return [(join.case_id, join.id, join.element_id, join.at) for join in engine._env.object_joins]
 
 
 def test_task_creates_at_completion_using_current_case_value(tmp_path):
@@ -49,17 +54,17 @@ def test_task_creates_at_completion_using_current_case_value(tmp_path):
     env = engine._env
     values = env.sim_setup.bpmn_graph.all_attributes[0]
     assert values["item"] == []
-    assert env.created_objects == {}
+    assert env.objects == {}
     due = engine.next_event_time()
     assert due == _START + timedelta(minutes=10)
     values["count"] = 2
     engine.step()
-    assert list(env.created_objects) == values["item"]
+    assert list(env.objects) == values["item"]
     assert len(values["item"]) == 2
-    for object_id, obj in env.created_objects.items():
+    for object_id, obj in env.objects.items():
         assert re.fullmatch(r"item-[0-9a-f]{16}", object_id)
-        assert (obj.id, obj.object_type, obj.case_id, obj.element_id, obj.created_at) == (object_id, "item", 0,
-                                                                                        "Make", due)
+        assert (obj.id, obj.object_type) == (object_id, "item")
+    assert _joins(engine) == [(0, object_id, "Make", due) for object_id in values["item"]]
 
 
 def test_loop_appends_ids_and_keeps_each_case_separate(tmp_path):
@@ -69,20 +74,21 @@ def test_loop_appends_ids_and_keeps_each_case_separate(tmp_path):
         ids = engine._env.sim_setup.bpmn_graph.all_attributes[case]["item"]
         passes = engine._env.sim_setup.bpmn_graph.simulation_execution_stats.get_element_executions(case, "Inspect")
         assert len(ids) == passes * 2
-        assert ids == [row.id for row in records.values() if row.case_id == case]
+        assert ids == [object_id for each, object_id, _, _ in _joins(engine) if each == case]
+    assert list(records) == [object_id for _, object_id, _, _ in _joins(engine)]
     assert len(records) > 4
 
 
 def test_future_start_creates_only_when_due(tmp_path):
     engine = _engine(tmp_path, {"order": {"created_by": "Start", "single": True}}, cases=2)
     assert engine.next_event_time() == _START
-    assert not engine._env.created_objects
+    assert not engine._env.objects
     engine.step()
     values = engine._env.sim_setup.bpmn_graph.all_attributes
-    assert [values[0]["order"]] == list(engine._env.created_objects)
+    assert [values[0]["order"]] == list(engine._env.objects)
     assert values[1]["order"] is None
-    records = _run(engine)
-    assert [row.created_at for row in records.values()] == [_START, _START + timedelta(hours=1)]
+    _run(engine)
+    assert [at for _, _, _, at in _joins(engine)] == [_START, _START + timedelta(hours=1)]
 
 
 def test_zero_quantity_creates_nothing(tmp_path):
@@ -103,7 +109,7 @@ def test_single_type_starts_as_none_and_holds_a_plain_id_next_to_a_list_type(tmp
     values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
     assert (values["order"], values["item"]) == (None, [])
     engine.step()
-    order, *items = engine._env.created_objects
+    order, *items = engine._env.objects
     assert values["order"] == order and re.fullmatch(r"order-[0-9a-f]{16}", order)
     assert values["item"] == items and len(items) == 2
 
@@ -113,7 +119,7 @@ def test_single_type_created_again_in_a_loop_stops_the_run(tmp_path):
     with pytest.raises(ValueError, match=r"process 'Warehouse', case 0: Inspect creates a second inspection, which is "
                                          r"single: the case already holds inspection-[0-9a-f]{16}$") as error:
         _run(engine)
-    [first] = engine._env.created_objects
+    [first] = engine._env.objects
     assert str(error.value).endswith(first)
     assert engine._env.sim_setup.bpmn_graph.all_attributes[0]["inspection"] == first
 
@@ -123,7 +129,7 @@ def test_single_types_are_held_per_case(tmp_path):
     records = _run(engine)
     values = engine._env.sim_setup.bpmn_graph.all_attributes
     assert [values[case]["order"] for case in range(3)] == list(records)
-    assert [row.case_id for row in records.values()] == [0, 1, 2]
+    assert [(case, object_id) for case, object_id, _, _ in _joins(engine)] == list(enumerate(records))
 
 
 def _list_engine(tmp_path, entries, *, created_by="Make"):
@@ -146,9 +152,10 @@ def test_list_quantity_creates_one_object_per_entry_in_order_each_with_its_entry
     records = _run(engine)
     ids = engine._env.sim_setup.bpmn_graph.all_attributes[0]["item"]
     assert ids == list(records)
-    assert [(row.entry, row.attributes, row.element_id, row.created_at) for row in records.values()] == [
-        ("Kindle", {"product": "Kindle"}, "Make", due), ("iPad", {"product": "iPad"}, "Make", due),
-        ("Kindle", {"product": "Kindle"}, "Make", due)]
+    assert [(row.entry, row.attributes) for row in records.values()] == [
+        ("Kindle", [("product", "Kindle", due)]), ("iPad", [("product", "iPad", due)]),
+        ("Kindle", [("product", "Kindle", due)])]
+    assert _joins(engine) == [(0, object_id, "Make", due) for object_id in ids]
     assert len(set(ids)) == 3 and all(re.fullmatch(r"item-[0-9a-f]{16}", object_id) for object_id in ids)
 
 
@@ -234,10 +241,10 @@ def test_drawn_attributes_give_each_object_its_own_draw_at_creation(tmp_path):
     engine.step()
     due = engine.next_event_time()
     records = _run(engine)
-    assert len(records) == 20 and {row.created_at for row in records.values()} == {due}
-    assert all(list(row.attributes) == ["color", "weight"] for row in records.values())
-    assert {row.attributes["color"] for row in records.values()} == {"red", "blue"}
-    weights = [row.attributes["weight"] for row in records.values()]
+    assert len(records) == 20 and {at for _, _, _, at in _joins(engine)} == {due}
+    assert all(list(row.values) == ["color", "weight"] for row in records.values())
+    assert {row.values["color"] for row in records.values()} == {"red", "blue"}
+    weights = [row.values["weight"] for row in records.values()]
     assert len(set(weights)) == 20 and all(0 <= weight <= 100 for weight in weights)
 
 
@@ -248,14 +255,15 @@ def test_drawn_attributes_are_reproducible_and_leave_every_other_draw_as_it_was(
     engine = _engine(tmp_path, drawn, cases=12)
     records = _run(engine)
     again = _run(_engine(tmp_path, drawn, cases=12))
-    assert [row.attributes for row in records.values()] == [row.attributes for row in again.values()]
+    assert [row.values for row in records.values()] == [row.values for row in again.values()]
     # with a fixed quantity, only the draws can tell two seeds apart
     fixed = {"item": {**drawn["item"], "quantity": 2}}
     first, second = (_run(_engine(tmp_path, fixed, cases=3, seed=seed)) for seed in (1, 2))
-    assert [row.attributes for row in first.values()] != [row.attributes for row in second.values()]
+    assert [row.values for row in first.values()] != [row.values for row in second.values()]
     # the quantities and the engine's own draws are those of a run without drawn attributes
     control = _engine(tmp_path, plain, cases=12)
-    assert [row.case_id for row in _run(control).values()] == [row.case_id for row in records.values()]
+    _run(control)
+    assert [case for case, *_ in _joins(control)] == [case for case, *_ in _joins(engine)]
     assert engine._python_state == control._python_state
     numpy_state, control_state = engine._numpy_state, control._numpy_state
     assert np.array_equal(numpy_state[1], control_state[1]) and numpy_state[2:] == control_state[2:]
@@ -269,7 +277,7 @@ def test_a_copied_attribute_is_the_case_value_at_creation(tmp_path):
     values["unit_price"] = 10
     values["unit_price"] = 12.5
     records = _run(engine)
-    assert [row.attributes for row in records.values()] == [{"price": 12.5}, {"price": 12.5}]
+    assert [row.values for row in records.values()] == [{"price": 12.5}, {"price": 12.5}]
 
 
 @pytest.mark.parametrize("value", [_UNSET, None])
@@ -281,7 +289,7 @@ def test_a_copy_of_a_case_attribute_without_a_value_leaves_the_attribute_unset_w
     if value is not _UNSET:
         engine._env.sim_setup.bpmn_graph.all_attributes[0]["unit_price"] = value
     records = _run(engine)
-    assert len(records) > 1 and all(list(row.attributes) == ["color"] for row in records.values())
+    assert len(records) > 1 and all(list(row.values) == ["color"] for row in records.values())
     warnings = [warning for warning in engine.finish().warnings if "has no value to copy" in warning]
     assert sorted(warning.split("the item's ")[1] for warning in warnings) == ["cost is left unset",
                                                                               "price is left unset"]
@@ -294,7 +302,7 @@ def test_a_list_object_keeps_its_entry_next_to_its_drawn_and_copied_values(tmp_p
     values = engine._env.sim_setup.bpmn_graph.all_attributes[0]
     values.update(products=["Kindle", "iPad"], order_id="o7")
     records = _run(engine)
-    assert [(row.attributes["product"], row.attributes["order"], list(row.attributes)) for row in records.values()] == [
+    assert [(row.values["product"], row.values["order"], list(row.values)) for row in records.values()] == [
         ("Kindle", "o7", ["product", "color", "order"]), ("iPad", "o7", ["product", "color", "order"])]
 
 
@@ -303,7 +311,7 @@ _PRODUCTS = {"product": [CatalogueObject("Kindle", (("price", 79.99),)), Catalog
 
 
 def _picked(records, name="product"):
-    return [row.attributes[name] for row in records.values()]
+    return [row.values[name] for row in records.values()]
 
 
 def test_each_object_picks_its_own_catalogue_object_and_with_brings_its_values(tmp_path):
@@ -312,7 +320,7 @@ def test_each_object_picks_its_own_catalogue_object_and_with_brings_its_values(t
     records = _run(engine)
     prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
     assert set(_picked(records)) == {"Kindle", "iPad", "iPhone"}
-    assert all(row.attributes == {"product": row.attributes["product"], "price": prices[row.attributes["product"]]}
+    assert all(row.values == {"product": row.values["product"], "price": prices[row.values["product"]]}
                for row in records.values())
 
 
@@ -331,7 +339,7 @@ def test_a_pick_from_a_pool_is_uniform_over_its_ids_and_with_brings_their_drawn_
     segments = {obj.id: dict(obj.attributes)["segment"]
                 for obj in drawn_catalogues(Organization("Shop", [], {"customer": pool}), 1)["customer"]}
     assert set(_picked(records, "customer")) == {"customer-1", "customer-2", "customer-3"}
-    assert all(row.attributes["segment"] == segments[row.attributes["customer"]] for row in records.values())
+    assert all(row.values["segment"] == segments[row.values["customer"]] for row in records.values())
 
 
 @pytest.mark.parametrize("minute, price", [(5, 1598), (10, 1598), (15, 799)])
@@ -341,7 +349,7 @@ def test_with_brings_the_catalogue_value_valid_at_creation(tmp_path, minute, pri
     catalogues = {"product": [CatalogueObject("iPad", (("price", 799),))]}
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
         "product": {"pick": "product", "with": {"price": "price"}}}}}, catalogues=catalogues, changes=[change])
-    assert [row.attributes for row in _run(engine).values()] == [{"product": "iPad", "price": price}]
+    assert [row.values for row in _run(engine).values()] == [{"product": "iPad", "price": price}]
 
 
 def test_a_copied_id_is_looked_up_in_its_catalogue(tmp_path):
@@ -349,7 +357,7 @@ def test_a_copied_id_is_looked_up_in_its_catalogue(tmp_path):
         "product": {"copy": "chosen", "catalogue": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
     engine.step()
     engine._env.sim_setup.bpmn_graph.all_attributes[0]["chosen"] = "iPhone"
-    assert [row.attributes for row in _run(engine).values()] == [{"product": "iPhone", "price": 999}]
+    assert [row.values for row in _run(engine).values()] == [{"product": "iPhone", "price": 999}]
 
 
 @pytest.mark.parametrize("value", ["Walkman", 3, ["iPad"]])
@@ -360,7 +368,7 @@ def test_a_copied_id_the_catalogue_doesnt_have_leaves_with_unset_with_one_warnin
     engine.step()
     engine._env.sim_setup.bpmn_graph.all_attributes[0]["chosen"] = value
     records = _run(engine)
-    assert len(records) > 1 and all(row.attributes == {"product": value} for row in records.values())
+    assert len(records) > 1 and all(row.values == {"product": value} for row in records.values())
     warnings = [warning for warning in engine.finish().warnings if "which is not in catalogue" in warning]
     assert len(warnings) == 1
     assert warnings[0].endswith(f"chosen is {value!r}, which is not in catalogue product; the item's price, cost are "
@@ -371,7 +379,7 @@ def test_a_copied_id_without_a_value_is_left_unset_like_any_copy(tmp_path):
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
         "product": {"copy": "chosen", "catalogue": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
     records = _run(engine)
-    assert [row.attributes for row in records.values()] == [{}]
+    assert [row.values for row in records.values()] == [{}]
     warnings = engine.finish().warnings
     assert any("chosen has no value to copy" in warning for warning in warnings)
     assert not any("which is not in catalogue" in warning for warning in warnings)
@@ -389,7 +397,7 @@ def test_picks_are_reproducible_and_leave_every_other_draw_as_it_was(tmp_path):
     # the counts, the drawn colors and the engine's own draws are those of a run without the pick
     control = _engine(tmp_path, drawn, cases=12)
     assert _picked(_run(control), "color") == _picked(records, "color")
-    assert [row.case_id for row in control._env.created_objects.values()] == [row.case_id for row in records.values()]
+    assert [case for case, *_ in _joins(control)] == [case for case, *_ in _joins(engine)]
     assert engine._python_state == control._python_state
 
 
@@ -424,12 +432,14 @@ def test_of_sees_the_objects_created_at_the_same_element_whatever_the_declaratio
     engine = _engine(tmp_path, _of_types({"price": {"sum": "price", "of": "item", "initial": 5.00},
                                           "lines": {"count": "price", "of": "item"},
                                           "dearest": {"max": "price", "of": "item"}}))
+    engine.step()
+    due = engine.next_event_time()
     records = _run(engine)
-    prices = [row.attributes["price"] for row in records.values() if row.object_type == "item"]
+    prices = [row.values["price"] for row in records.values() if row.object_type == "item"]
     assert len(prices) == 3 and set(prices) <= {10, 25}
     order = _order(records)
-    assert order.attributes == {"price": 5.00 + sum(prices), "lines": 3, "dearest": max(prices)}
-    assert list(order.attributes) == ["price", "lines", "dearest"]
+    # computed at the order's creation, so set then
+    assert order.attributes == [("price", 5.00 + sum(prices), due), ("lines", 3, due), ("dearest", max(prices), due)]
 
 
 def test_of_is_computed_once_at_creation_and_over_no_objects_gives_initial(tmp_path):
@@ -440,7 +450,7 @@ def test_of_is_computed_once_at_creation_and_over_no_objects_gives_initial(tmp_p
                                          item_created_by="Inspect"))
     records = _run(engine)
     assert sum(row.object_type == "item" for row in records.values()) >= 3
-    assert _order(records).attributes == {"price": 5.00, "lines": 0, "cheapest": 0}
+    assert _order(records).values == {"price": 5.00, "lines": 0, "cheapest": 0}
 
 
 @pytest.mark.parametrize("function", ["min", "max"])
@@ -449,7 +459,7 @@ def test_min_or_max_over_no_values_without_initial_is_left_unset_with_one_warnin
     order = {"extreme": {function: "price", "of": "item"}, "price": {"sum": "price", "of": "item"}}
     engine = _engine(tmp_path, _of_types(order, item_created_by="Inspect"), cases=2)
     orders = [row for row in _run(engine).values() if row.object_type == "order"]
-    assert [row.attributes for row in orders] == [{"price": 0}, {"price": 0}]
+    assert [row.values for row in orders] == [{"price": 0}, {"price": 0}]
     warnings = [warning for warning in engine.finish().warnings if "to take the" in warning]
     assert warnings == [f"case 0 at Make: no item with a number price to take the {function} of; the order's extreme "
                         f"is left unset"]
@@ -461,12 +471,12 @@ def test_objects_without_the_value_are_skipped(tmp_path):
                                           "lines": {"count": "price", "of": "item"}},
                                          item_attributes={"price": {"copy": "unit_price"}, "color": _COLOR}))
     records = _run(engine)
-    assert _order(records).attributes == {"price": 5.00, "lines": 0}
+    assert _order(records).values == {"price": 5.00, "lines": 0}
     counted = {"colors": {"count": "color", "of": "item"}, "price": {"sum": "color", "of": "item"}}
     colors = {"item": {"created_by": "Make", "quantity": 3, "attributes": {"color": _COLOR}},
               "order": {"created_by": "Make", "single": True, "attributes": counted}}
     # count counts every value; sum takes numbers only
-    assert _order(_run(_engine(tmp_path, colors))).attributes == {"colors": 3, "price": 0}
+    assert _order(_run(_engine(tmp_path, colors))).values == {"colors": 3, "price": 0}
 
 
 def test_of_over_a_single_type_reads_its_plain_id(tmp_path):
@@ -475,7 +485,7 @@ def test_of_over_a_single_type_reads_its_plain_id(tmp_path):
                                     "price": {"sum": "price", "of": "box", "initial": 1}}}})
     records = _run(engine)
     [box] = [row for row in records.values() if row.object_type == "box"]
-    assert _order(records).attributes == {"price": 1 + box.attributes["price"]}
+    assert _order(records).values == {"price": 1 + box.values["price"]}
 
 
 def test_an_object_with_a_pick_and_with_and_an_of_value_keeps_its_with_values(tmp_path):
@@ -487,10 +497,10 @@ def test_an_object_with_a_pick_and_with_and_an_of_value_keeps_its_with_values(tm
     records = _run(engine)
     order = _order(records)
     prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
-    items = sum(row.attributes["price"] for row in records.values() if row.object_type == "item")
-    assert order.attributes == {"product": order.attributes["product"],
-                                "list_price": prices[order.attributes["product"]], "price": items}
-    assert list(order.attributes) == ["product", "list_price", "price"]
+    items = sum(row.values["price"] for row in records.values() if row.object_type == "item")
+    assert order.values == {"product": order.values["product"],
+                                "list_price": prices[order.values["product"]], "price": items}
+    assert list(order.values) == ["product", "list_price", "price"]
 
 
 def test_a_list_object_keeps_its_entry_first_next_to_its_computed_values(tmp_path):
@@ -500,7 +510,7 @@ def test_a_list_object_keeps_its_entry_first_next_to_its_computed_values(tmp_pat
     engine.step()
     engine._env.sim_setup.bpmn_graph.all_attributes[0]["products"] = ["Kindle", "iPad"]
     records = _run(engine)
-    assert [(list(row.attributes), row.attributes["product"], row.attributes["siblings"])
+    assert [(list(row.values), row.values["product"], row.values["siblings"])
             for row in records.values()] == [(["product", "siblings", "color"], "Kindle", 2),
                                              (["product", "siblings", "color"], "iPad", 2)]
 
@@ -529,7 +539,7 @@ def test_run_assigns_process_numbers_in_configuration_order(tmp_path, monkeypatc
         key = engines["Z"]._env._id_key
         for number, spec in enumerate(specs, start=1):
             suffix = permute_object_block((number << 48) | 1, key)
-            assert list(engines[spec.name]._env.created_objects) == [f"item-{suffix:016x}"]
+            assert list(engines[spec.name]._env.objects) == [f"item-{suffix:016x}"]
         return report
 
     monkeypatch.setattr(simulation, "orchestrate", check_ids)
@@ -548,10 +558,10 @@ def test_object_counter_limit(tmp_path):
     engine = _engine(tmp_path, {"item": {"created_by": "Start"}}, cases=2)
     engine._env._object_counters["item"] = 2**48 - 2
     engine.step()
-    assert len(engine._env.created_objects) == 1
+    assert len(engine._env.objects) == 1
     with pytest.raises(OverflowError, match="item.*exceed"):
         _run(engine)
-    assert len(engine._env.created_objects) == 1
+    assert len(engine._env.objects) == 1
 
 
 def test_process_number_limit():
@@ -571,5 +581,5 @@ def test_message_start_throw_and_end_create_at_pass_time(tmp_path):
     engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", "count": 2}, "m1", "Sales"), _START)
     records = _run(engine)
     later = _START + timedelta(hours=1)
-    assert [(obj.element_id, obj.created_at) for obj in records.values()] == [
+    assert [(element_id, at) for _, _, element_id, at in _joins(engine)] == [
         ("Start_Order", _START), ("Start_Order", _START), ("Throw_Shipment", later), ("End", later)]

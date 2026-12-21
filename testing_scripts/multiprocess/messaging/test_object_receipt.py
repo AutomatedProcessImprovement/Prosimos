@@ -127,8 +127,8 @@ def test_a_message_start_receives_objects_and_may_create_others(tmp_path, create
     joins = [(join.object_type, join.element_id, join.at, join.how) for join in engine._env.object_joins]
     received = ("order", "Start_Order", START, "received")
     if creates:
-        [shipment] = engine._env.created_objects
-        assert values["shipment"] == [shipment]
+        [shipment] = values["shipment"]
+        assert list(engine._env.objects) == ["order-7", shipment]
         assert joins == [received, ("shipment", "Start_Order", START, "created")]
     else:
         assert joins == [received]

@@ -192,7 +192,8 @@ class ProsimosEngine(SimulationEngine):
 
     def deliver(self, message: Message, now: datetime) -> Verdict:
         with self._own_globals():
-            verdict = Verdict(self._env.deliver(message.type, message.attributes, message.source, now))
+            verdict = Verdict(self._env.deliver(message.type, message.attributes, message.source, now,
+                                                message.objects))
             if verdict is Verdict.CLAIMED:
                 self._claimed.extend((message.id, p_case, element_id, point, now, enabled)
                                      for p_case, element_id, point, enabled in self._env.claimed_by)

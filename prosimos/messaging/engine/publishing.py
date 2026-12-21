@@ -161,11 +161,11 @@ class Publishing:
                 value = values.get(name)
                 object_ids = list(value) if isinstance(value, (list, tuple)) else [value]
             for object_id in object_ids:
-                row = self.created_objects.get(object_id) if isinstance(object_id, str) else None
+                row = self.objects.get(object_id) if isinstance(object_id, str) else None
                 if row is None:
                     continue
-                kept = {attribute: row.attributes[attribute] for attribute in attributes
-                        if attribute in row.attributes}
+                current = row.values
+                kept = {attribute: current[attribute] for attribute in attributes if attribute in current}
                 if kept:
                     objects.setdefault(object_id, {}).update(kept)
         return objects

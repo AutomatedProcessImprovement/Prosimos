@@ -6,7 +6,7 @@ import random
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
@@ -20,16 +20,22 @@ from prosimos.warning_logger import warning_logger
 
 
 @dataclass(frozen=True)
-class CreatedObject:
+class KnownObject:
+    """An object the engine knows, created or received, with only its own data: which cases it joined, where and
+    when, is in object_joins."""
+
     object_type: str
     id: str
-    case_id: int
-    element_id: str
-    created_at: datetime
-    # attribute name -> its value, set at creation: the list entry under the as name, drawn, copied and picked
-    # values, those 'with' brings, and those computed with of
-    attributes: Dict[str, Any] = field(default_factory=dict, hash=False)
+    # (attribute, value, time) as each value was set: for a created object, at its creation (the list entry under the
+    # as name, drawn, copied and picked values, those 'with' brings, and those computed with of); for a received one,
+    # those its messages brought, each at the claim that brought it, a later one added after the earlier
+    attributes: List[Tuple[str, Any, datetime]] = field(default_factory=list, hash=False)
     entry: Any = field(default=None, hash=False)  # the list entry the object was created from, else None
+
+    @property
+    def values(self) -> Dict[str, Any]:
+        """Each attribute's current value: the latest set."""
+        return {name: value for name, value, _ in self.attributes}
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,7 @@ class ObjectCreation:
         self.object_type_names = tuple(obj.name for obj in types)
         self.single_type_names = frozenset(obj.name for obj in types if obj.single)
         self._objects_process = process
-        self.created_objects = {}
+        self.objects = {}  # object id -> its KnownObject
         self.object_joins = []  # every object joining a case, created, received or picked, in order
         self._reference_picks = tuple(getattr(self.sim_setup, "reference_picks", ()))
         self._catalogue_types = frozenset(getattr(self.sim_setup, "catalogue_types", ()))
@@ -110,8 +116,8 @@ class ObjectCreation:
                 entry = None if entries is None else entries[number]
                 attributes = {} if entries is None else {obj.quantity.as_name: entry}
                 attributes.update(self._object_attributes(obj, values, case_id, due))
-                self.created_objects[object_id] = CreatedObject(obj.name, object_id, case_id, element_id, due,
-                                                                attributes, entry)
+                self.objects[object_id] = KnownObject(obj.name, object_id,
+                                                      [(name, value, due) for name, value in attributes.items()], entry)
                 ids.append(object_id)
             if ids:
                 values[obj.name] = ids[0] if obj.single else values[obj.name] + ids
@@ -120,12 +126,16 @@ class ObjectCreation:
             created.extend((obj, object_id) for object_id in ids)
         for obj, object_id in created:
             if any(isinstance(source, ComputedAttribute) for _, source in obj.attributes):
-                self._compute_of(obj, object_id, case_id, element_id)
+                self._compute_of(obj, object_id, case_id, element_id, due)
 
-    def _receive_objects(self, point, message_values, case_id, case_values, element_id, now):
+    def _receive_objects(self, point, message_values, message_objects, case_id, case_values, element_id, now):
         """The objects a claimed message names in the entry's objects join the case at now: each value named like a
         type is an id, or a list of ids, of objects of that type, which join as _join_objects says. A message without
-        the value: nothing joins, one warning per entry and type."""
+        the value: nothing joins, one warning per entry and type. Each received object is known from then on, and
+        keeps the values the entry's object_attributes names that its group in message_objects has, set at now: a value
+        an earlier message brought stays, and the later one is current. A value equal to the current one adds
+        nothing."""
+        kept_attributes = dict(point.object_attributes)
         for name in point.objects:
             value = message_values.get(name)
             if value is None:
@@ -136,6 +146,19 @@ class ObjectCreation:
                 continue
             joining = list(value) if isinstance(value, (list, tuple)) else [value]
             self._join_objects(case_id, case_values, name, joining, element_id, now, "received")
+            for object_id in joining:
+                group = message_objects.get(object_id, {})
+                kept = [(attribute, group[attribute], now) for attribute in kept_attributes.get(name, ())
+                        if attribute in group]
+                row = self.objects.get(object_id)
+                if row is not None:
+                    current = row.values
+                    kept = [(attribute, value, at) for attribute, value, at in kept
+                            if attribute not in current or current[attribute] != value]
+                if row is None:
+                    self.objects[object_id] = KnownObject(name, object_id, kept)
+                elif kept:
+                    self.objects[object_id] = dataclasses.replace(row, attributes=[*row.attributes, *kept])
 
     def _join_picked(self, case_id, case_values, element_id, when):
         """The objects the case's references picked join it at its start, once their 'with' values are worked out
@@ -175,12 +198,14 @@ class ObjectCreation:
                 self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
         case_values[object_type] = held
 
-    def _compute_of(self, obj, object_id, case_id, element_id):
-        """The object's 'of' values, over the objects of each type the case holds now, among the values it has, in
-        the order its type declares its attributes ('with' values after their source); an object without the
-        attribute, or for sum, min and max without a number, is skipped. A min or max over nothing and without initial
-        leaves the attribute unset, with one warning per type and attribute."""
-        row = self.created_objects[object_id]
+    def _compute_of(self, obj, object_id, case_id, element_id, when):
+        """The object's 'of' values, over the current values of the objects of each type the case holds now, among the
+        values it has, in the order its type declares its attributes ('with' values after their source), all set at
+        when, its creation; an object without the attribute, or for sum, min and max without a number, is skipped. A
+        min or max over nothing and without initial leaves the attribute unset, with one warning per type and
+        attribute."""
+        row = self.objects[object_id]
+        current = row.values
         held = self.sim_setup.bpmn_graph.all_attributes[case_id]
         attributes = {}
         if isinstance(obj.quantity, ListQuantity):
@@ -188,13 +213,13 @@ class ObjectCreation:
         for name, source in obj.attributes:
             if not isinstance(source, ComputedAttribute):
                 for kept in (name, *(target for target, _ in getattr(source, "with_attributes", ()))):
-                    if kept in row.attributes:
-                        attributes[kept] = row.attributes[kept]
+                    if kept in current:
+                        attributes[kept] = current[kept]
                 continue
             ids = held.get(source.of)
             ids = [] if ids is None else [ids] if isinstance(ids, str) else ids
-            found = [self.created_objects[each].attributes[source.attribute] for each in ids
-                     if each in self.created_objects and source.attribute in self.created_objects[each].attributes]
+            found = [self.objects[each].values[source.attribute] for each in ids
+                     if each in self.objects and source.attribute in self.objects[each].values]
             if source.function != "count":
                 found = [value for value in found if is_number(value)]
             if found or source.function in ("sum", "count") or source.initial is not None:
@@ -204,8 +229,9 @@ class ObjectCreation:
                 warning_logger.add_warning(f"case {case_id} at {element_id}: no {source.of} with a number "
                                            f"{source.attribute} to take the {source.function} of; the {obj.name}'s "
                                            f"{name} is left unset")
-        attributes.update((name, value) for name, value in row.attributes.items() if name not in attributes)
-        self.created_objects[object_id] = dataclasses.replace(row, attributes=attributes)
+        attributes.update((name, value) for name, value in current.items() if name not in attributes)
+        self.objects[object_id] = dataclasses.replace(row, attributes=[(name, value, when)
+                                                                       for name, value in attributes.items()])
 
     def _object_quantity(self, obj, values, case_id):
         quantity = obj.quantity

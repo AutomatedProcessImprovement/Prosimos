@@ -9,14 +9,15 @@ from prosimos.warning_logger import warning_logger
 class Receiving:
     """Offering a message to the waiting cases: claims, collect, capacity and same."""
 
-    def deliver(self, message_type, attributes, source, now):
+    def deliver(self, message_type, attributes, source, now, objects=None):
         """Offers one message: 'claimed' (by the case waiting longest, or a new case), 'discarded' if it can
         never match, else 'pending'. After a claim, claimed_by lists each (case, event, entry, since when the case
-        waited there) that took it."""
+        waited there) that took it. objects: the message's objects part, object id -> {attribute: value}."""
         self._ensure_arrivals_generated()
         self._close_collections(before=now)
         self.claimed_by = []
         values = dict(attributes, source=source)
+        objects = objects or {}
         # the entry's capacity (min, max): how many cases waiting there claim it, oldest first; fewer than min, none
         claiming, takers, fewest, capacity = None, [], 1, 1
         for parked_event in self.parked_events():
@@ -38,7 +39,7 @@ class Receiving:
             return "pending"  # offered again at this engine's next step, e.g. when another case starts waiting
         if takers:
             for parked_event in takers:
-                self._claim(parked_event, claiming, values, now)
+                self._claim(parked_event, claiming, values, objects, now)
             self.claimed_by = [(parked_event.p_case, parked_event.task_id, claiming, parked_event.enabled_datetime)
                                for parked_event in takers]
             return "claimed"
@@ -54,7 +55,7 @@ class Receiving:
                 self._apply_append(starting, values, case_values)
                 self._apply_aggregate(starting, values, p_case, case_values)
                 if starting.objects:
-                    self._receive_objects(starting, values, p_case, case_values, starting.event_id, now)
+                    self._receive_objects(starting, values, objects, p_case, case_values, starting.event_id, now)
 
             p_case = self.create_case(now, start_values, starting.event_id)
             self.claimed_by = [(p_case, starting.event_id, starting, now)]
@@ -64,7 +65,7 @@ class Receiving:
             return "pending"
         return "discarded"
 
-    def _claim(self, parked_event, point, values, now):
+    def _claim(self, parked_event, point, values, objects, now):
         """A waiting case claims one message, and is resumed once it has collected what it needs."""
         key = (parked_event.p_case, parked_event.task_id)
         case_values = self.sim_setup.bpmn_graph.all_attributes[parked_event.p_case]
@@ -72,7 +73,8 @@ class Receiving:
         self._apply_append(point, values, case_values)
         aggregated = self._apply_aggregate(point, values, parked_event.p_case, case_values)
         if point.objects:
-            self._receive_objects(point, values, parked_event.p_case, case_values, parked_event.task_id, now)
+            self._receive_objects(point, values, objects, parked_event.p_case, case_values, parked_event.task_id,
+                                  now)
         self._copied_later.extend((parked_event.p_case, target, values[source], now)
                                   for target, source in point.copy if source in values)
         if self._received:  # the 'with' values follow what was copied or appended now

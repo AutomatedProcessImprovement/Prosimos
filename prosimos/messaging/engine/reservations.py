@@ -64,6 +64,6 @@ class Reservations:
         for key, line, point in taking:
             del self._set_aside[key]
             parked_event = self._parked_events[key]
-            self._claim(parked_event, point, dict(line["values"], portion_size=len(taking)), now)
+            self._claim(parked_event, point, dict(line["values"], portion_size=len(taking)), {}, now)
             self._moved_quotes[line["quote"]] = now
             self.line_claims.append((line["quote"], *key, point, now, parked_event.enabled_datetime))
