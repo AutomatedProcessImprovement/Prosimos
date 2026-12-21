@@ -295,6 +295,9 @@ The attributes take the shapes of `copy` and `with` ([catalogue.md](catalogue.md
 - a plain name, which must be in `same`, is sent once, since every member has the same value; without `same`,
   no attribute is sent by its plain name;
 - `{"item_ids": "object_id"}` sends a list of the members' values, in the order their parts came in;
+- `{"item_ids": "item"}` gathers IDs of the object type `item` in that same order. For a single type, each member
+  contributes its ID if it holds one. For a list type, each member contributes its IDs in list order to one flat list.
+  An empty list contributes no IDs, and repeated IDs are kept;
 - `{"total_weight": {"sum": "weight"}}` sends a function over the members' values: `sum`, `count`, `min` or
   `max`, with an optional `initial`, as for `aggregate`.
 

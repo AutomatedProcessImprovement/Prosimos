@@ -80,7 +80,13 @@ class FanIn:
             self._held.remove(pile.deadline_held)
             heapify(self._held)
         attributes = {name: pile.same_values[point.same.index(name)] for name in point.attributes}
-        attributes.update((name, [part[source] for _, _, part in pile.parts]) for name, source in point.gathered)
+        for name, source in point.gathered:
+            values = [part[source] for _, _, part in pile.parts]
+            if source in self.single_type_names:
+                values = [object_id for object_id in values if object_id is not None]
+            elif source in self.object_type_names:
+                values = [object_id for member_ids in values for object_id in member_ids]
+            attributes[name] = values
         attributes.update((name, self._over_parts(point, name, function, source, initial, pile.parts))
                           for name, function, source, initial in point.computed)
         self.outbox.append((point.type, attributes, tuple((member, time) for member, time, _ in pile.parts),

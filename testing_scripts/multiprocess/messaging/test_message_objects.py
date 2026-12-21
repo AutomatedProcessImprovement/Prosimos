@@ -189,3 +189,35 @@ def test_a_run_without_objects_writes_no_objects_part(tmp_path):
 
     assert all("objects" not in entry for entry in report.to_dict()["published"])
     assert Message("Any").objects == {}
+
+
+def test_fan_in_gathers_single_type_ids_into_a_flat_list(tmp_path):
+    publish = {"fan_in": 2, "attributes": [{"order_ids": "order"}]}
+    warehouse = _warehouse(tmp_path, {"order": {"single": True}}, publish, received=("order",))
+    [message], _ = _published(warehouse, [("order-1", {}), ("order-1", {})])
+
+    assert message.attributes["order_ids"] == ["order-1", "order-1"]
+
+
+def test_fan_in_skips_a_member_without_a_single_type_id(tmp_path):
+    publish = {"fan_in": 3, "attributes": [{"item_ids": "item"}]}
+    warehouse = _warehouse(tmp_path, {"item": {"single": True}}, publish, received=("item",))
+    sales = ScriptedEngine("Sales")
+    # Space the orders beyond the longest pick so the empty member hands in second.
+    for day, items in enumerate((["item-a"], [], ["item-c"])):
+        sales.publish_at(START + timedelta(days=day), "ItemOrdered", object_id="order-1", index=1, items=1, item=items)
+
+    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    [message] = [message for message in report.published if message.source == "Warehouse"]
+    assert message.attributes["item_ids"] == ["item-a", "item-c"]
+
+
+def test_fan_in_flattens_list_type_ids_in_member_and_list_order(tmp_path):
+    publish = {"fan_in": 3, "attributes": [{"orders": "order_id"}, {"item_ids": "item"}]}
+    warehouse = _warehouse(tmp_path, {"item": {}}, publish, received=("item",))
+    items = {"order-1": ["item-c", "item-a"], "order-2": [], "order-3": ["item-b", "item-a"]}
+    [message], _ = _published(warehouse, [(order, {"item": ids}) for order, ids in items.items()])
+
+    orders = message.attributes["orders"]
+    assert sorted(orders) == sorted(items)
+    assert message.attributes["item_ids"] == [item for order in orders for item in items[order]]
