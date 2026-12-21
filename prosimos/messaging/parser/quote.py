@@ -4,13 +4,13 @@ from collections import Counter
 from prosimos.messaging.model import QuoteSettings
 from prosimos.messaging.parser.common import PERIODS, check_keys, fail, read_multiplicity, read_period
 
-QUOTE_KEYS = {"quantity", "within", "accepted", "declined", "cancel", "modify"}
+QUOTE_KEYS = {"quantity", "within", "accepted", "declined", "cancel", "modify", "request"}
 PORTION_SIZE = "portion_size"
 NEEDED = ("quantity", "accepted", "declined", "cancel")
 TYPES = ("accepted", "declined", "cancel", "modify")
 
 
-def read_quote(entry, where, declared):
+def read_quote(entry, where, declared, single_types=()):
     if "quote" not in entry:
         return None
     for key in ("fan_out", "fan_in"):
@@ -28,6 +28,9 @@ def read_quote(entry, where, declared):
         fail(f"{where}: a quote's lines can't carry {PORTION_SIZE}, which is reserved: an item claims its line with "
              f"the number of items in its supplier's portion under that name")
     check_keys(in_quote, quote, QUOTE_KEYS)
+    request = quote.get("request")
+    if "request" in quote and (not isinstance(request, str) or request not in single_types):
+        fail(f"{in_quote}.request must name a single object type in the process's objects section, got {request!r}")
     missing = [key for key in NEEDED if key not in quote]
     if missing:
         fail(f"{where}: 'quote' needs quantity, accepted, declined, and cancel; it has no {', '.join(missing)}")
@@ -41,7 +44,8 @@ def read_quote(entry, where, declared):
         fail(f"{where}: {', '.join(map(repr, repeated))} is used more than once among the entry's type and the "
              f"quote's accepted, declined, cancel, and modify: each needs a type of its own")
     return QuoteSettings(quote["accepted"], quote["declined"], quote["cancel"], quote.get("modify"),
-                         *read_multiplicity(quote, in_quote, declared, "quantity"), *_within(quote, in_quote, declared))
+                         *read_multiplicity(quote, in_quote, declared, "quantity"), *_within(quote, in_quote, declared),
+                         request=request)
 
 
 def _within(quote, in_quote, declared):

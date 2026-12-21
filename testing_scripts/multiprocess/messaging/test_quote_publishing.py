@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
+from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.protocol import QuoteKind
@@ -21,7 +22,6 @@ FLOW = [("startEvent", "Start", None), ("task", "Place_Order", None), ("intermed
         ("intermediateCatchEvent", "Catch_Accepted", "m"), ("intermediateThrowEvent", "Throw_Modify", "m"),
         ("intermediateCatchEvent", "Catch_Modified", "m"), ("intermediateThrowEvent", "Throw_Cancel", "m"),
         ("endEvent", "End", None)]
-BY_REQUEST = [[{"attribute": "request", "comparison": "=", "object_attribute": "object_id"}]]
 QUOTE = {"quantity": {"list": "products", "as": "product"}, "within": {"days": 3}, "accepted": "QuoteAccepted",
          "declined": "QuoteDeclined", "cancel": "QuoteCanceled", "modify": "QuoteModified"}
 
@@ -41,7 +41,9 @@ def _model(tmp_path):
     return str(path)
 
 
-def _settings(tmp_path, quote, drawn=()):
+def _settings(tmp_path, quote, drawn=(), objects=None):
+    order = "object_id" if objects is None else "order"
+    condition = [[{"attribute": "request", "comparison": "=", "object_attribute": order}]]
     always = [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]
     settings = {
         "resource_profiles": [{"id": "Clerks", "name": "Clerks", "resource_list": [
@@ -55,22 +57,24 @@ def _settings(tmp_path, quote, drawn=()):
         "object_attributes": [{"name": name, "type": "continuous", "values": {
             "distribution_name": "fix", "distribution_params": [{"value": value}]}} for name, value in drawn],
         "messages": {
-            "publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["object_id"], "quote": quote},
+            "publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": [order], "quote": quote},
                         {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["object_id"]},
                         {"event_id": "Throw_Cancel", "type": "QuoteCanceled", "attributes": ["object_id"]}],
-            "consume": [{"event_id": event, "type": "QuoteAccepted", "condition": BY_REQUEST}
+            "consume": [{"event_id": event, "type": "QuoteAccepted", "condition": condition}
                         for event in ("Catch_Accepted", "Catch_Modified")]}}
+    if objects is not None:
+        settings["objects"] = objects
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(settings))
     return str(path)
 
 
-def _run(tmp_path, quote=QUOTE, drawn=()):
+def _run(tmp_path, quote=QUOTE, drawn=(), objects=None):
     """One order, whose two products are picked from an iPhone and an iPad, against a warehouse that has three of
     each, one, two, and three hours after it is asked. The report and the warehouse."""
     products = Reference("products", "product", pick="uniform", quantity=2)
-    sales = ProcessSpec("Sales", _model(tmp_path), _settings(tmp_path, quote, drawn), 1, "order",
-                        references=(products,))
+    sales = ProcessSpec("Sales", _model(tmp_path), _settings(tmp_path, quote, drawn, objects), 1,
+                        "order" if objects is None else None, references=(products,) if objects is None else ())
     shop = Organization("Shop", [sales], {"product": [CatalogueObject("iPhone"), CatalogueObject("iPad")]})
     warehouse = ScriptedEngine("Warehouse")
     warehouse.slots("ItemQuote", lambda line, now: [now + timedelta(hours=hours) for hours in (1, 2, 3)])
@@ -81,6 +85,31 @@ def _run(tmp_path, quote=QUOTE, drawn=()):
 def _picked(report):
     order = next(case for process, case in report.objects if process == "Sales")
     return next(value for name, value, _ in order.attributes if name == "products")
+
+
+def test_quote_replies_modify_cancel_and_portion_use_the_single_objects_id(tmp_path):
+    report, warehouse = _run(tmp_path, {**QUOTE, "quantity": 1, "request": "order"},
+                             objects={"order": {"single": True, "created_by": "Place_Order"}})
+    ask, accepted, modify, modified, cancel = report.published
+    order = ask.attributes["order"]
+    assert order.startswith("order-")
+    assert [message.quote.request for message in (ask, modify, cancel)] == [order] * 3
+    assert [reply.attributes["request"] for reply in (accepted, modified)] == [order, order]
+    assert [message_id for message_id, process, _ in report.claims if process == "Sales"] == [accepted.id, modified.id]
+    assert warehouse.reserved == warehouse.released == [(ask, ["l1"], ask.time)]
+
+
+@pytest.mark.parametrize("request_type", ["order", "unknown", "", None, ["order"]])
+def test_quote_request_must_name_a_declared_single_type(tmp_path, request_type):
+    with pytest.raises(InvalidSimScenarioException, match=r"messages.publish\[0\].quote.request must name a single"):
+        _run(tmp_path, {**QUOTE, "quantity": 1, "request": request_type},
+             objects={"order": {"created_by": "Place_Order"}})
+
+
+def test_quote_requires_the_case_to_hold_its_named_request_object(tmp_path):
+    with pytest.raises(ValueError, match="Case 0 at Throw_Quote holds no 'order'"):
+        _run(tmp_path, {**QUOTE, "quantity": 1, "request": "order"},
+             objects={"order": {"single": True, "created_by": "Throw_Cancel"}})
 
 
 def test_a_quote_carries_one_line_per_list_entry_and_its_limit(tmp_path):

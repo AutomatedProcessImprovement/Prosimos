@@ -837,6 +837,7 @@ order's own patience, and may later change or cancel the quote:
 
 | Key        | Required | Meaning                                                                                                                                                                                                                                       |
 |------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `request`  | no       | the single object type whose ID identifies the quote. Defaults to the case's `object_id` |
 | `quantity` | yes      | the lines, read from the case when it passes the event, as for `fan_out`: a whole number of at least 1 of identical lines, `{"object_attribute": ...}`, or `{"list": ..., "as": ...}`, one line per entry of the list, carrying it under `as` |
 | `within`   | no       | the limit: `{"weeks" \| "days" \| "hours": n}`, or the unit with a case attribute for n, `{"days": {"object_attribute": "patience"}}`; without it, there is no limit (a backorder)                                                            |
 | `accepted` | yes      | the type of the reply when the quote is accepted                                                                                                                                                                                              |
@@ -844,6 +845,9 @@ order's own patience, and may later change or cancel the quote:
 | `cancel`   | yes      | the type of the message that cancels it                                                                                                                                                                                                       |
 | `modify`   | no       | the type of the message that changes its list                                                                                                                                                                                                 |
 
+- With `"request": "order"`, the case must hold its single `order` when it asks the quote. Replies, modifications,
+  cancellations, and supplier portions use that order's ID. To catch the reply, compare its `request` with the
+  case's `order` using `{"attribute": "request", "comparison": "=", "object_attribute": "order"}`.
 - **Lines.** A quote is a shopping list: each line carries the entry's `attributes`, read when the case passes the
   event, and over a list its entry under `as`; with Sales's products `["iPhone", "iPad", "iPad"]`, three lines
   `{object_id: order-7, product: iPhone}`, `{..., product: iPad}` twice. All or nothing over the lines: the quote
@@ -855,8 +859,8 @@ order's own patience, and may later change or cancel the quote:
   case passing one publishes a message of that type, which the orchestrator handles for the case's quote. A modify
   carries the lines read again from the quote entry's `quantity` now, e.g. after a task added an item to
   `products`.
-- **The replies** are messages from the orchestrator: the accepted type with `request` (the requester's
-  `object_id`), `ready_by`, and `portions`, how many members hold lines; the declined type with `request` and
+- **The replies** are messages from the orchestrator: the accepted type with `request` (the requesting object's
+  ID), `ready_by`, and `portions`, how many members hold lines; the declined type with `request` and
   `earliest` (`None` when some line can't be served at all). A modify gets the same replies. The requester catches
   them like any message, usually in a race, with a condition on `request`; `copy` can keep `portions`, e.g. to
   collect that many shipments.

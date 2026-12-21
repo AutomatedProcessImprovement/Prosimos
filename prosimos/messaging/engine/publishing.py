@@ -15,7 +15,15 @@ class Publishing:
         kind, quoted = ("quote", point) if point.quote is not None else self._quote_kinds.get(point.type, (None, None))
         if kind is None:
             return None
-        asked = {"kind": kind, "quote_type": quoted.type, "request": self.object_id(p_case)}
+        request_type = quoted.quote.request
+        if request_type is None:
+            request = self.object_id(p_case)
+        else:
+            request = self.sim_setup.bpmn_graph.get_all_attributes(p_case).get(request_type)
+            if request is None:
+                raise ValueError(f"Case {p_case} at {point.event_id} holds no {request_type!r} for the "
+                                 f"{quoted.type} quote's request")
+        asked = {"kind": kind, "quote_type": quoted.type, "request": request}
         if kind != "cancel":
             asked.update(lines=self._quote_lines(quoted, p_case, point.event_id), accepted=quoted.quote.accepted,
                          declined=quoted.quote.declined)

@@ -17,7 +17,8 @@ def _rejected(bpmn, message, messages=None, **quote):
 
 
 def test_an_unknown_key(bpmn):
-    _rejected(bpmn, r"\.quote: unknown key 'withn'; allowed: accepted, cancel, declined, modify, quantity, within$",
+    _rejected(bpmn, r"\.quote: unknown key 'withn'; allowed: accepted, cancel, declined, modify, "
+                    r"quantity, request, within$",
               **QUOTE, withn={"days": 3})
 
 

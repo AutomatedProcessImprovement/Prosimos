@@ -65,7 +65,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         translated = Path(folder) / Path(json_path).name
         translated.write_text(json.dumps(settings))
         setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals",
-                             tuple(obj.name for obj in objects or ()))
+                             tuple(obj.name for obj in objects or ()),
+                             tuple(obj.name for obj in objects or () if obj.single))
     check_published_object_attributes(objects or (), setup.messaging, process)
     if references is None:
         processes = organization.processes if organization else ()

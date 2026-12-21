@@ -16,11 +16,11 @@ from prosimos.simulation_properties_parser import parse_json_sim_parameters, par
 
 class SimDiffSetup:
     def __init__(self, bpmn_path, json_path, is_event_added_to_log, total_cases, start_datetime,
-                 extra_case_attributes=(), total_cases_name="total_cases", object_types=()):
+                 extra_case_attributes=(), total_cases_name="total_cases", object_types=(), single_types=()):
         """extra_case_attributes: case attributes given from outside the JSON settings, drawn with the declared
         ones when a case is created (anything with a name and get_next_value(), like CaseAttribute).
         total_cases_name: what errors call the number of cases, as the caller's settings name it.
-        object_types: the names of the process's object types, whose ids its messages may send."""
+        object_types names the types whose IDs its messages may send. A quote may name one of single_types."""
         self.process_name = ntpath.basename(bpmn_path).split(".")[0]
 
         (
@@ -45,7 +45,8 @@ class SimDiffSetup:
 
         self.bpmn_graph = parse_simulation_model(bpmn_path)
         self.messaging = parse_messages_file(json_path, bpmn_path,
-                                             [attribute.name for attribute in extra_case_attributes], object_types)
+                                             [attribute.name for attribute in extra_case_attributes],
+                                             object_types, single_types)
         for event_id in sorted({point.event_id for point in self.messaging.consume}):
             if event_id in self.event_distibution:
                 warning_logger.add_warning(f"duration of {event_id} is ignored: it waits for a message")

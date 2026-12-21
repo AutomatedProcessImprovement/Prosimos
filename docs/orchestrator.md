@@ -483,7 +483,7 @@ orders the offers of ordinary messages only.
 
 | Reply                          | Attributes                                                                                  |
 |--------------------------------|---------------------------------------------------------------------------------------------|
-| accepted, e.g. `QuoteAccepted` | `request`, the requester's `object_id`; `ready_by`; `portions`, how many members hold lines |
+| accepted, e.g. `QuoteAccepted` | `request`, `ready_by`, and `portions` (how many members hold lines) |
 | declined, e.g. `QuoteDeclined` | `request`; `earliest`, when every line could be ready, or `None` when some line has no slot |
 
 Replies are ordinary messages, published by the orchestrator: their source is `orchestrator`, and they are routed
@@ -491,6 +491,8 @@ like any message, in the same step; the requester catches them with a condition 
 `orchestrator` is therefore a load error (`A process can't be named orchestrator: the replies to quotes come from
 the orchestrator under that name`). A quote without lines is accepted at once, ready by its own time, with
 `portions` 0 and a warning (`ItemQuote m1 from Sales has no lines`).
+
+The reply's `request` is the ID of the quote's named single object, or the case's `object_id` by default.
 
 **The book.** The orchestrator keeps each quote by its requesting process, the requester's object, and the quote
 type: its state, its limit date, and which member holds each line, booked by which message. It never learns that

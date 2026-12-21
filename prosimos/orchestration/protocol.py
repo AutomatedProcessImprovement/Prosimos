@@ -31,9 +31,8 @@ class QuoteKind(Enum):
 
 @dataclass
 class Quote:
-    """What a quote, modify, or cancel message asks of the members that supply its lines. request: the requester's
-    object_id; limit: the quote's within, None for no limit; accepted and declined: the types of the replies the
-    orchestrator publishes to a quote or modify."""
+    """A quote, modify or cancel for the members that supply its lines. request: the id of the quote's request
+    object (object_id without one); limit: None for no limit; accepted, declined: the reply types."""
 
     kind: QuoteKind
     quote_type: str

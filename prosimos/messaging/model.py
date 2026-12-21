@@ -34,6 +34,7 @@ class QuoteSettings:
     within: Optional[timedelta] = None  # None, and no within_attribute: no limit
     within_attribute: Optional[str] = None  # the case attribute holding the limit, a number of within_unit
     within_unit: Optional[str] = None  # weeks, days or hours
+    request: Optional[str] = None  # single object type whose ID identifies the quote
 
 
 @dataclass(frozen=True)

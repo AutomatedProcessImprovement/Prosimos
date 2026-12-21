@@ -23,14 +23,15 @@ CONSUME_KEYS = {"event_id", "type", "condition", "copy", "append", "aggregate", 
                 "qualifier", "o2o", "carry", "objects", "object_attributes"}
 
 
-def parse_messages_file(json_path, bpmn_path, also_declared=(), object_types=()) -> MessagingModel:
+def parse_messages_file(json_path, bpmn_path, also_declared=(), object_types=(), single_types=()) -> MessagingModel:
     """Reads the 'messages' section of json_path, in Prosimos's names (case_attributes), as load_process hands
     them over. also_declared: attributes given from outside the settings, e.g. picked, which messages may use too.
-    object_types: the names of the process's object types, whose ids a publish entry may send."""
+    object_types names the types whose IDs a publish entry may send. A quote may name one of single_types."""
     with open(json_path) as json_file:
         settings = json.load(json_file)
     return parse_messages(settings.get("messages"), bpmn_path, declared_attributes(settings) | set(also_declared),
-                          {attribute["name"] for attribute in settings.get("case_attributes", [])}, object_types)
+                          {attribute["name"] for attribute in settings.get("case_attributes", [])},
+                          object_types, single_types)
 
 
 def declared_attributes(settings):
@@ -48,10 +49,10 @@ def declared_attributes(settings):
 
 
 def parse_messages(messages_json, bpmn_path, declared_attributes, case_attributes=(),
-                   object_types=()) -> MessagingModel:
+                   object_types=(), single_types=()) -> MessagingModel:
     """Checks the 'messages' section against the BPMN model and the declared attributes; None gives an empty
     model. case_attributes: the attributes the process draws, which append can't add to. object_types: the names of
-    the process's object types, whose ids a publish entry may send."""
+    the process's object types, whose IDs a publish entry may send. A quote may name one of single_types."""
     if messages_json is None:
         return MessagingModel()
     if not isinstance(messages_json, dict):
@@ -99,7 +100,7 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
     for where, entry in _entries(messages_json, "publish", PUBLISH_KEYS, events, PUBLISHING_EVENTS):
         links = _name(entry, "qualifier", where), _name(entry, "o2o", where), read_carry(entry, where, *activities)
         object_attributes = read_object_attributes(entry, where)
-        quote = read_quote(entry, where, declared_attributes)
+        quote = read_quote(entry, where, declared_attributes, single_types)
         if "fan_in" in entry:
             publish.append((where, read_fan_in(entry, where, declared_attributes, links, object_attributes,
                                                object_types)))
