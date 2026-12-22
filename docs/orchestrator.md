@@ -166,7 +166,7 @@ identify a task or a message event with a `publish` or `consume` entry in the pr
 An empty list specifies no event links. The optional `qualifier` names the event-to-object link role. Use a
 non-empty string for one role, or use `{"default": "order", "by_activity": {"Pay_Order": "paid order"}}` for
 overrides keyed by the same eligible IDs. The object form requires `by_activity`. Without a `default`, unlisted
-activities use the type's name.
+activities use the type's name, as does every link of a type without a `qualifier` (see "Output").
 
 The optional `o2o` setting maps each target object type to a link definition. For example, on an item,
 `"o2o": {"order": {"qualifier": "part of"}}` describes a link from the item to the order. Each definition
@@ -254,7 +254,9 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Events in a process with an `objects` section.** Such a process writes its events even without an
   `object_type`, and has no case objects. Each task completion and each message event with a qualified entry links
   the objects its case holds. Links begin at the event where an object was created, received, or picked. An earlier
-  event at the same clock time does not link it. Each link uses the object's type name as its qualifier. A type's
+  event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the
+  string, the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or
+  without a `default` at an element `by_activity` doesn't list, the type's name. A type's
   `link_events` limits its links to those element IDs. With `[]`, the event still appears and has no link to that
   type. A catalogue object that joins a case is written like the catalogue objects references link.
 - **Case objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the

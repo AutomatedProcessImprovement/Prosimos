@@ -68,6 +68,9 @@ class ObjectCreation:
         self.tracks_objects = True
         self.object_joins = []  # every object joining a case, created, received or picked, in order
         self.link_events = {obj.name: obj.link_events for obj in types}  # type -> its link_events, None for all
+        # type -> (the qualifier of its event links, element -> the qualifier there instead): the type's name by default
+        self.link_qualifiers = {obj.name: (obj.name, {}) if obj.qualifier is None else
+                                (obj.qualifier.default, dict(obj.qualifier.by_activity)) for obj in types}
         # the pass order of each log row's event, and of each (case, element, time) a message end or a join is at:
         # an event links the objects joined at its time only if they joined at its pass or before
         self.row_orders = []

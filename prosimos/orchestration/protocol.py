@@ -163,6 +163,8 @@ class EngineReport:
     joined_objects: List[JoinedObject] = field(default_factory=list)
     logged_orders: List[int] = field(default_factory=list)
     link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
+    # with an objects section, each object type's qualifiers of its event links: (default, element id -> qualifier)
+    link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

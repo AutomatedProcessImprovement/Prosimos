@@ -58,9 +58,10 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     if ocel_out_path is not None:
         processes = {}
         for spec in config.processes:
-            joined, orders, link_events = report.object_links.get(spec.name, ((), (), None))
+            joined, orders, link_events, qualifiers = report.object_links.get(spec.name, ((), (), None, {}))
             processes[spec.name] = OcelProcess(spec.object_type, spec.qualifier, dict(spec.qualifier_by_activity),
-                                               spec.ocel_attributes, link_events, tuple(joined), tuple(orders))
+                                               spec.ocel_attributes, link_events, tuple(joined), tuple(orders),
+                                               qualifiers)
         events = message_events(report.message_records, processes)
         static_objects, reference_object_links, reference_event_links = reference_links(
             config, catalogue, processes, report.objects, merged_log.rows, report.logged_elements,

@@ -33,7 +33,9 @@ def created_objects_ocel(tmp_path_factory):
     return _orders_and_items_ocel(tmp_path_factory.mktemp("created_objects"), "Pick_Item")
 
 
-def _orders_and_items_ocel(folder, create_items_at):
+def _orders_and_items_ocel(folder, create_items_at, qualifiers=None):
+    """Sales places one order, whose ItemOrdered starts a Warehouse case, which receives the order and creates two
+    items at create_items_at; qualifiers: Warehouse object type -> its qualifier setting."""
     assets = Path("testing_scripts/assets/messaging")
     sales = json.loads((assets / "sales.json").read_text())
     sales["objects"] = {"order": {"created_by": "Start", "single": True,
@@ -46,6 +48,8 @@ def _orders_and_items_ocel(folder, create_items_at):
         "city": {"link_events": []},
         "item": {"created_by": create_items_at, "quantity": 2,
                  "attributes": {"weight": {"copy": "weight"}}}}
+    for object_type, qualifier in (qualifiers or {}).items():
+        warehouse["objects"][object_type]["qualifier"] = qualifier
     warehouse["messages"] = {
         "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "objects": ["order", "city"],
                      "qualifier": "receives", "object_attributes": {"order": ["destination"]}}],
@@ -79,6 +83,34 @@ def test_events_link_objects_from_creation_and_receipt_with_the_type_as_qualifie
     assert {event["type"]: event["relationships"] for event in ocel["events"]} == {
         "Take order": [order], "Item ordered": [order], "Pick item": items,
         "Order picked": items, "Put on shelf": [order, *items]}
+
+
+def _relationships(ocel, ordered, ready):
+    """Activity -> (object, qualifier) of each of its event's links, objects named order, item 1 and item 2."""
+    names = {ordered.attributes["order"]: "order", **{item: f"item {number}"
+                                                      for number, item in enumerate(ready.attributes["item"], 1)}}
+    return {event["type"]: [(names[link["objectId"]], link["qualifier"]) for link in event["relationships"]]
+            for event in ocel["events"]}
+
+
+def test_a_type_s_qualifier_string_names_all_its_event_links(tmp_path):
+    links = _relationships(*_orders_and_items_ocel(tmp_path, "Pick_Item", {"item": "picked item"}))
+
+    assert links["Pick item"] == [("item 1", "picked item"), ("item 2", "picked item")]
+    assert links["Put on shelf"] == [("order", "order"), ("item 1", "picked item"), ("item 2", "picked item")]
+
+
+def test_a_type_s_default_and_by_activity_qualify_its_links_per_element(tmp_path):
+    qualifiers = {"order": {"default": "for order", "by_activity": {"Put_On_Shelf": "shelved order"}},
+                  "item": {"by_activity": {"Throw_OrderPicked": "ready item"}}}
+    links = _relationships(*_orders_and_items_ocel(tmp_path, "Pick_Item", qualifiers))
+
+    # the Sales order keeps its type's name; by_activity alone keeps the type's name elsewhere, message events too
+    assert links["Take order"] == [("order", "order")]
+    assert links["Item ordered"] == [("order", "for order")]
+    assert links["Pick item"] == [("item 1", "item"), ("item 2", "item")]
+    assert links["Order picked"] == [("item 1", "ready item"), ("item 2", "ready item")]
+    assert links["Put on shelf"] == [("order", "shelved order"), ("item 1", "item"), ("item 2", "item")]
 
 
 def test_task_preceding_a_creating_throw_at_the_same_time_has_no_link(tmp_path):

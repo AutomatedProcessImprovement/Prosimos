@@ -41,9 +41,9 @@ class RunReport:
     broken_promises: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
     # process -> what its engine reports to link its events to the objects its cases hold, with an objects section:
-    # (joined objects, the order of each log row's event, each type's link_events)
-    object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]]]] = field(
-        default_factory=dict)
+    # (joined objects, the order of each log row's event, each type's link_events, each type's link qualifiers)
+    object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]],
+                                  Dict[str, Tuple[str, Dict[str, str]]]]] = field(default_factory=dict)
 
     @property
     def discarded_counts(self) -> Dict[Tuple[str, str], int]:
@@ -256,7 +256,7 @@ def orchestrate(
         report.created_objects.extend(engine_report.created_objects)
         if engine_report.link_events is not None:
             report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
-                                         engine_report.link_events)
+                                         engine_report.link_events, engine_report.link_qualifiers)
         report.logged_elements[name] = engine_report.logged_elements
         moved.update(((name, message_id), at) for message_id, at in engine_report.moved.items())
         for side in engine_report.published:

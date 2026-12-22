@@ -30,6 +30,9 @@ class OcelProcess:
     link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
     joins: Tuple[JoinedObject, ...] = ()  # with an objects section, every object joining one of its cases
     row_orders: Tuple[int, ...] = ()  # with an objects section, the order of each of its log rows' events
+    # with an objects section, each object type's qualifiers of its event links: (default, element id -> qualifier);
+    # a type not listed uses its name
+    link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
 
     @property
     def writes_events(self):
@@ -112,16 +115,21 @@ def write_ocel(path, processes, objects, rows, logged_elements=None, message_eve
     def own_qualifier(settings, element_id):
         return settings.qualifier_by_activity.get(element_id, settings.qualifier or settings.object_type)
 
-    # in a process with an objects section, an event links each object its case holds then, with its type as the
-    # qualifier: those that joined the case before it, or at its time and its order or earlier
+    # in a process with an objects section, an event links each object its case holds then, with its type's qualifier
+    # at the event: those that joined the case before it, or at its time and its order or earlier
     joins = defaultdict(list)
     for process, settings in processes.items():
         for join in settings.joins:
             joins[process, join.case].append(join)
 
     def held(process, case, element_id, at, order):
-        link_events = processes[process].link_events
-        return [(join.object_id, join.object_type) for join in joins[process, case]
+        link_events, qualifiers = processes[process].link_events, processes[process].link_qualifiers
+
+        def qualifier(object_type):
+            default, by_element = qualifiers.get(object_type, (object_type, {}))
+            return by_element.get(element_id, default)
+
+        return [(join.object_id, qualifier(join.object_type)) for join in joins[process, case]
                 if (join.at, join.order) <= (at, order)
                 and (link_events.get(join.object_type) is None or element_id in link_events[join.object_type])]
 
