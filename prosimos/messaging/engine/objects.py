@@ -79,6 +79,10 @@ class ObjectCreation:
         self._reference_picks = tuple(getattr(self.sim_setup, "reference_picks", ()))
         self._catalogue_types = frozenset(getattr(self.sim_setup, "catalogue_types", ()))
         self._warned_receipts = set()
+        self._o2o = {obj.name: (obj.o2o, obj.quantity) for obj in types if obj.o2o}
+        # (source id, target id, qualifier) of each object-to-object link, once, in the order they were made
+        self.o2o_links = []
+        self._o2o_made = set()
         self._creators = defaultdict(list)
         for obj in types:
             if obj.created_by is not None:
@@ -107,8 +111,9 @@ class ObjectCreation:
         self._object_catalogues = dict(catalogues)
 
     def create_objects_at(self, case_id, element_id, due, order):
-        """Creates the objects of every type the element creates, then computes their 'of' values, so that they see
-        the objects created here too."""
+        """Creates the objects of every type the element creates, then computes their 'of' values and makes their o2o
+        links, so that they see the objects created here too."""
+        joined = len(self.object_joins)
         created = []
         for obj in self._creators.get(element_id, ()):
             values = self.sim_setup.bpmn_graph.all_attributes[case_id]
@@ -139,6 +144,7 @@ class ObjectCreation:
         for obj, object_id in created:
             if any(isinstance(source, ComputedAttribute) for _, source in obj.attributes):
                 self._compute_of(obj, object_id, case_id, element_id, due)
+        self._link_joined(self.sim_setup.bpmn_graph.all_attributes[case_id], joined)
 
     def _receive_objects(self, point, message_values, message_objects, case_id, case_values, element_id, now):
         """The objects a claimed message names in the entry's objects join the case at now: each value named like a
@@ -146,7 +152,8 @@ class ObjectCreation:
         the value: nothing joins, one warning per entry and type. Each received object is known from then on, and
         keeps the values the entry's object_attributes names that its group in message_objects has, set at now: a value
         an earlier message brought stays, and the later one is current. A value equal to the current one adds
-        nothing."""
+        nothing. Once all have joined, they make their o2o links."""
+        joined = len(self.object_joins)
         kept_attributes = dict(point.object_attributes)
         for name in point.objects:
             value = message_values.get(name)
@@ -171,12 +178,14 @@ class ObjectCreation:
                     self.objects[object_id] = KnownObject(name, object_id, kept)
                 elif kept:
                     self.objects[object_id] = dataclasses.replace(row, attributes=[*row.attributes, *kept])
+        self._link_joined(case_values, joined)
 
     def _join_picked(self, case_id, case_values, element_id, when):
         """The objects the case's references picked join it at its start, once their 'with' values are worked out
         from each reference's own picks: Prosimos drew each reference's picks into a slot of its own, which they
         leave in reference order for the catalogue type's list, or a single type's plain id. An as name keeps a copy
-        of the reference's own picks in the same shape."""
+        of the reference's own picks in the same shape. Once all have joined, they make their o2o links."""
+        joined = len(self.object_joins)
         self.pass_orders[case_id, element_id, when] = next(self._pass_order)
         for slot, catalogue, as_name in self._reference_picks:
             value = case_values.pop(slot, None)
@@ -184,6 +193,28 @@ class ObjectCreation:
             if as_name is not None:
                 case_values[as_name] = (ids[0] if ids else None) if catalogue in self.single_type_names else ids
             self._join_objects(case_id, case_values, catalogue, ids, element_id, when, "picked")
+        self._link_joined(case_values, joined)
+
+    def _link_joined(self, held, since):
+        """The o2o links of the objects that joined the case, whose values are held, from object_joins[since] on: each
+        o2o line of an object's type links it to every object of the target type the case holds now, reverse from that
+        object to it. An object created from an entry of the target type's list links only to its own entry. A link
+        already made isn't made again."""
+        for join in self.object_joins[since:]:
+            links, quantity = self._o2o.get(join.object_type, ((), None))
+            for link in links:
+                if join.how == "created" and isinstance(quantity, ListQuantity) and \
+                        quantity.list_name == link.target_type:
+                    entry = self.objects[join.id].entry
+                    targets = [] if entry is None else [entry]
+                else:
+                    targets = held.get(link.target_type)
+                    targets = [] if targets is None else [targets] if isinstance(targets, str) else targets
+                for target in dict.fromkeys(targets):
+                    made = (target, join.id) if link.reverse else (join.id, target)
+                    if target != join.id and (*made, link.qualifier) not in self._o2o_made:
+                        self._o2o_made.add((*made, link.qualifier))
+                        self.o2o_links.append((*made, link.qualifier))
 
     def _join_objects(self, case_id, case_values, object_type, ids, element_id, when, how):
         """ids join the case at when, received or picked: appended to the type's list, or as a single type's plain

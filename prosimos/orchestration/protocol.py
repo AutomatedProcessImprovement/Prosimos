@@ -165,6 +165,8 @@ class EngineReport:
     link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
     # with an objects section, each object type's qualifiers of its event links: (default, element id -> qualifier)
     link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
+    # with an objects section, (source object id, target object id, qualifier) of each o2o link its objects made
+    o2o_links: List[Tuple[str, str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

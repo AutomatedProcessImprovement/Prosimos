@@ -173,6 +173,14 @@ The optional `o2o` setting maps each target object type to a link definition. Fo
 requires a non-empty `qualifier`. The optional boolean `reverse` defaults to `false`. With `"reverse": true`,
 the link points from the target object to the object declaring it.
 
+Links are made when an object joins a case: created, received, or picked. Each `o2o` line of its type then links
+it to every object of the target type the case holds at that moment, including objects that joined at the same
+element. A received object can link to an object the case created earlier, e.g. with
+`"item": {"o2o": {"package": {"qualifier": "contains", "reverse": true}}}` the package created at packing links each
+item received later. An object created from an entry of a list (`quantity` with `list`) links only to its own entry
+when the target type is that list's type. An object never links to itself, and a link already made, e.g. declared
+on both types, isn't made again.
+
 A case holds a type if the process creates it, receives it through a consume entry's `objects`, or has a reference
 that picks from the catalogue of that name. Each declared type, computed attribute's `of` type, and `o2o` target
 must be held. A process may pick or receive objects of a type named after one of its organization's catalogues.
@@ -287,8 +295,9 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   (...)`). Its
   relationships are its links to other objects, from the `o2o` keys of message entries
   ([messaging.md](messaging.md)): e.g. an order comprises each item its ItemOrdered messages started. Without `o2o`
-  keys, objects have no relationships. The catalogue's objects are written too, with all their attributes (see
-  [catalogue.md](catalogue.md)).
+  keys, objects have no relationships. The `o2o` links of an `objects` section's types (see above) go to the
+  source object's relationships, whichever process or catalogue writes that object. The catalogue's objects are
+  written too, with all their attributes (see [catalogue.md](catalogue.md)).
 - **Events:** one per task, i.e. per row of the merged log, with the activity as event type, the task's
   completion as time, `resource`, `start_time` and `enable_time` as attributes, a link to its case's object and
   to the catalogue objects its references name; and one per case, element and moment a message end with a

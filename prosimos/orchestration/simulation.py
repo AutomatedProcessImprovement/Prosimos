@@ -70,6 +70,12 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
         object_links = message_object_links(report.message_records, processes)
         for source, links in reference_object_links.items():
             object_links.setdefault(source, []).extend(links)
+        # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both
+        # made is written once
+        for source, target, qualifier in report.o2o_links:
+            links = object_links.setdefault(source, [])
+            if (target, qualifier) not in links:
+                links.append((target, qualifier))
         write_ocel(ocel_out_path, processes, report.objects, merged_log.rows, report.logged_elements,
                    events, object_links, static_objects,
                    reference_event_links, tag_along(config, catalogue, report.objects),

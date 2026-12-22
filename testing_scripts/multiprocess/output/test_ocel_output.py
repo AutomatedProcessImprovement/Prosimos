@@ -33,9 +33,9 @@ def created_objects_ocel(tmp_path_factory):
     return _orders_and_items_ocel(tmp_path_factory.mktemp("created_objects"), "Pick_Item")
 
 
-def _orders_and_items_ocel(folder, create_items_at, qualifiers=None):
+def _orders_and_items_ocel(folder, create_items_at, qualifiers=None, o2o=None):
     """Sales places one order, whose ItemOrdered starts a Warehouse case, which receives the order and creates two
-    items at create_items_at; qualifiers: Warehouse object type -> its qualifier setting."""
+    items at create_items_at; qualifiers and o2o: Warehouse object type -> its qualifier or o2o setting."""
     assets = Path("testing_scripts/assets/messaging")
     sales = json.loads((assets / "sales.json").read_text())
     sales["objects"] = {"order": {"created_by": "Start", "single": True,
@@ -50,6 +50,8 @@ def _orders_and_items_ocel(folder, create_items_at, qualifiers=None):
                  "attributes": {"weight": {"copy": "weight"}}}}
     for object_type, qualifier in (qualifiers or {}).items():
         warehouse["objects"][object_type]["qualifier"] = qualifier
+    for object_type, links in (o2o or {}).items():
+        warehouse["objects"][object_type]["o2o"] = links
     warehouse["messages"] = {
         "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "objects": ["order", "city"],
                      "qualifier": "receives", "object_attributes": {"order": ["destination"]}}],
@@ -111,6 +113,71 @@ def test_a_type_s_default_and_by_activity_qualify_its_links_per_element(tmp_path
     assert links["Pick item"] == [("item 1", "item"), ("item 2", "item")]
     assert links["Order picked"] == [("item 1", "ready item"), ("item 2", "ready item")]
     assert links["Put on shelf"] == [("order", "shelved order"), ("item 1", "item"), ("item 2", "item")]
+
+
+def test_o2o_links_go_to_the_source_object_s_row_written_by_its_creator_in_another_process(tmp_path):
+    o2o = {"item": {"order": {"qualifier": "part of"}, "city": {"qualifier": "sent to"}},
+           "order": {"item": {"qualifier": "contains"}}}
+    ocel, ordered, ready = _orders_and_items_ocel(tmp_path, "Pick_Item", o2o=o2o)
+
+    order = ordered.attributes["order"]
+    relationships = {obj["id"]: obj["relationships"] for obj in ocel["objects"]}
+    for item in ready.attributes["item"]:
+        # the city a message brought is no object of the file, but the link is the item's
+        assert relationships[item] == [{"objectId": order, "qualifier": "part of"},
+                                       {"objectId": ordered.attributes["city"], "qualifier": "sent to"}]
+    # the order joined the Warehouse case before its items, so its own line links nothing; Sales writes its row
+    assert relationships[order] == []
+
+
+def test_a_reverse_o2o_link_goes_to_the_row_of_the_order_another_process_created(tmp_path):
+    o2o = {"item": {"order": {"qualifier": "contains", "reverse": True}}}
+    ocel, ordered, ready = _orders_and_items_ocel(tmp_path, "Pick_Item", o2o=o2o)
+
+    [order] = [obj for obj in ocel["objects"] if obj["id"] == ordered.attributes["order"]]
+    assert order["relationships"] == [{"objectId": item, "qualifier": "contains"} for item in ready.attributes["item"]]
+
+
+def test_a_picked_catalogue_object_s_row_gets_the_o2o_links_to_it_made_by_reverse(tmp_path):
+    assets = Path("testing_scripts/assets/messaging")
+    sales = json.loads((assets / "sales.json").read_text())
+    sales["objects"] = {"order": {"created_by": "Start", "single": True,
+                                  "o2o": {"customer": {"qualifier": "places", "reverse": True}}}, "customer": {}}
+    sales["messages"]["publish"][0]["attributes"] = ["order"]
+    path = tmp_path / "sales.json"
+    path.write_text(json.dumps(sales))
+    picks = (Reference(None, "customer", pick="uniform"),)
+    spec = ProcessSpec("Sales", str(assets / "sales.bpmn"), str(path), 2, references=picks)
+    config = SimulationConfig(one_organization([spec], {"customer": CataloguePool(1)}), START, seed=1)
+    path = tmp_path / "ocel.json"
+    report = run_multiprocess_simulation(config, ocel_out_path=path)
+
+    [customer] = [obj for obj in json.loads(path.read_text())["objects"] if obj["id"] == "customer-1"]
+    # in the order the orders were created, not published
+    assert sorted(link["objectId"] for link in customer["relationships"]) == sorted(
+        message.attributes["order"] for message in report.published)
+    assert {link["qualifier"] for link in customer["relationships"]} == {"places"}
+
+
+def test_a_link_two_processes_both_make_is_written_once(tmp_path):
+    assets = Path("testing_scripts/assets/messaging")
+    sales = json.loads((assets / "sales.json").read_text())
+    sales["objects"] = {"customer": {"single": True},
+                        "product": {"single": True, "o2o": {"customer": {"qualifier": "bought by"}}}}
+    sales["messages"]["publish"][0]["attributes"] = ["customer", "product"]
+    path = tmp_path / "sales.json"
+    path.write_text(json.dumps(sales))
+    picks = (Reference(None, "customer", pick="uniform"), Reference(None, "product", pick="uniform"))
+    specs = [ProcessSpec(name, str(assets / "sales.bpmn"), str(path), 1, references=picks)
+             for name in ("Shop", "Webshop")]
+    catalogues = {"customer": CataloguePool(1), "product": CataloguePool(1)}
+    config = SimulationConfig(one_organization(specs, catalogues), START, seed=1)
+    path = tmp_path / "ocel.json"
+    report = run_multiprocess_simulation(config, ocel_out_path=path)
+
+    assert report.o2o_links == [("product-1", "customer-1", "bought by")] * 2
+    [product] = [obj for obj in json.loads(path.read_text())["objects"] if obj["id"] == "product-1"]
+    assert product["relationships"] == [{"objectId": "customer-1", "qualifier": "bought by"}]
 
 
 def test_task_preceding_a_creating_throw_at_the_same_time_has_no_link(tmp_path):

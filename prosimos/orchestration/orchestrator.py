@@ -44,6 +44,8 @@ class RunReport:
     # (joined objects, the order of each log row's event, each type's link_events, each type's link qualifiers)
     object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]],
                                   Dict[str, Tuple[str, Dict[str, str]]]]] = field(default_factory=dict)
+    # (source object id, target object id, qualifier) of each o2o link the engines' objects made
+    o2o_links: List[Tuple[str, str, str]] = field(default_factory=list)
 
     @property
     def discarded_counts(self) -> Dict[Tuple[str, str], int]:
@@ -257,6 +259,7 @@ def orchestrate(
         if engine_report.link_events is not None:
             report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
                                          engine_report.link_events, engine_report.link_qualifiers)
+        report.o2o_links.extend(engine_report.o2o_links)
         report.logged_elements[name] = engine_report.logged_elements
         moved.update(((name, message_id), at) for message_id, at in engine_report.moved.items())
         for side in engine_report.published:

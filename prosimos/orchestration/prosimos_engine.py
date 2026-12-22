@@ -248,7 +248,7 @@ class ProsimosEngine(SimulationEngine):
         joined = [JoinedObject(env.object_id(join.case_id), join.object_type, join.id, join.element_id, join.at,
                                join.order) for join in env.object_joins]
         return {"joined_objects": joined, "logged_orders": list(env.row_orders), "link_events": dict(env.link_events),
-                "link_qualifiers": dict(env.link_qualifiers)}
+                "link_qualifiers": dict(env.link_qualifiers), "o2o_links": list(env.o2o_links)}
 
     def _attached_records(self):
         """The publish and claim records; an end with a qualifier, of a process with an object type or an objects
