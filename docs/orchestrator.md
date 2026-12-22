@@ -83,11 +83,17 @@ Extra engines (see "Configuration") can only be passed from Python.
 | Field             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 |-------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `organizations`   | one entry per organization, a business: a unique `name`, its `processes` and, optionally, its `catalogues`, objects with no events of their own that its processes share, its `catalogue_changes`, which change their attributes on the clock, and its `catalogue_access`, which of its processes may use a catalogue ([catalogue.md](catalogue.md)). Every process belongs to exactly one organization; a business with one process is an organization with one process (see "Organizations" below)                                                                                                                                                                                                                                  |
-| `processes`       | in an organization, one entry per process: a unique `name`, `bpmn_path`, `json_path`, and `arrivals`, how many cases arrive, <br/>unless the process is started by messages ([messaging.md](messaging.md)); optionally `object_type`, the type of the objects its cases are, one kind of thing, named in the singular (without one, the process is left out of the OCEL output; several processes may share one, e.g. two warehouses that both make shipments), `qualifier` and `qualifier_by_activity` for its OCEL links and `ocel_attributes`, the attributes written to its objects (see "Output"), and `references`, which of its attributes hold the ids of its organization's catalogue objects ([catalogue.md](catalogue.md)) |
+| `processes`       | the organization's process models, arrivals, OCEL settings, and catalogue references |
 | `start_time`      | the simulation's start, shared by all processes; a time without a time zone is taken as UTC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `seed`            | optional; the same seed gives the same run. Each Prosimos engine gets its own random generators, seeded from the seed and its process name, so adding or changing one process doesn't change the others' draws. Without a seed, every run draws different random values                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `consumer_groups` | optional; group name → processes in it. Without it, every process is its own group (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `load_balancing`  | optional; group name → its policy, the order its members are offered a message: `{"weighted": {member: weight}}` or `{"preferred": [members]}`. A group without one is offered in random order (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
+For case-based output, `object_type` names the type in the singular. Several processes may share it, such as two
+warehouses that both make shipments. `qualifier` and `qualifier_by_activity` label its OCEL links, and
+`ocel_attributes` selects its case attributes. For objects created with `created_by`, see "Output" below.
+A process's `references` identify attributes that hold catalogue object IDs ([catalogue.md](catalogue.md)).
 
 File paths are relative to the configuration file's folder. A configuration is rejected if organization or process
 names repeat, a process is named `orchestrator` (see "Quotes"), a process is in no group or in more than one, a
@@ -242,13 +248,16 @@ doesn't produce. Extra engines get no log writer, so their events aren't in the 
 written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readable with
 `pm4py.read_ocel2_json`:
 
-- **Objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the
+- **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
+  links it. The creating process supplies its type, its original ID, and each attribute value with the time it
+  was set. Receiving the object in another case or process adds no row.
+- **Case objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the
   id `<object type>-<number>`, numbered from 0 per object type across all its processes, in the order the objects
   were created (objects created at the
   same moment go by the order of their processes in the configuration, and those of one process by its own case
   number), e.g. `order-7`, the eighth order. In messages and the run report, a case is named by its object type and
   its number in its own process (`object_id`, see [messaging.md](messaging.md); `Sales-7` for a process without an
-  object type, which writes no objects). A process numbers its cases in the order it creates them, so for an object
+  object type). A process numbers its cases in the order it creates them, so for an object
   type only one process has, that is also the id in the OCEL output. Processes sharing an object type each number
   from 0, so the Tartu and the Tallinn warehouse both have a `shipment-0`; the OCEL output names them apart, e.g.
   `shipment-0` and `shipment-1`, and every link uses those ids. Its attributes are those its process lists in
@@ -290,7 +299,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   only task event types declare `resource`.
 - `objectTypes` and `eventTypes` list each type with its attributes; an attribute's type is inferred
   from its values.
-- A process without an `object_type` writes no objects and no events. Extra engines write neither.
+- A process without either `objects` or `object_type` writes no objects and no events.
 
 A case that has no task in the log yet, e.g. an order still collecting its items when the run ends, may still
 have events of its own, its message events, and be linked from other cases' message events: the
@@ -602,8 +611,9 @@ its items take in order, and returns a freed line's item to the shelf ([messagin
 event. It returns an `EngineReport` with the engine's stalled cases, the warnings it raised during the
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
 the message id, object id, element id, and the end's `qualifier`, `activity`, `at`, `enabled`, `o2o`, and `carry`),
-its cases as objects, the element id of each row of its log (`logged_elements`), and when each quote's portion
-held here moved on (`moved`, by the id of the message that reserved it). The orchestrator adds the stalled cases
+its cases as objects, the objects it created (`created_objects`), the element id of each log row (`logged_elements`),
+and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).
+The orchestrator adds the stalled cases
 and warnings to the run report, tagged with the process name, joins the records into `message_records`, uses the
 objects and rows for the OCEL output, and the moves for the broken promises.
 

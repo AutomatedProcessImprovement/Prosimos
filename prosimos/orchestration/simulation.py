@@ -68,6 +68,7 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
             object_links.setdefault(source, []).extend(links)
         write_ocel(ocel_out_path, processes, report.objects, merged_log.rows, report.logged_elements,
                    events, object_links, static_objects,
-                   reference_event_links, tag_along(config, catalogue, report.objects))
+                   reference_event_links, tag_along(config, catalogue, report.objects),
+                   created_objects=report.created_objects)
 
     return report

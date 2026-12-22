@@ -25,7 +25,7 @@ class ProcessSpec:
     bpmn_path: str
     json_path: str
     arrivals: Optional[int] = None  # how many cases arrive; None for a process started by messages
-    # the OCEL object type of its cases, in the singular; without one, the process writes nothing to the OCEL file
+    # the OCEL type for processes that represent each case as one object
     object_type: Optional[str] = None
     # of each event's link to its case's object (None: the object type); qualifier_by_activity overrides it per task
     qualifier: Optional[str] = None

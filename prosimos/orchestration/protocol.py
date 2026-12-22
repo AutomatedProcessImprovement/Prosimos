@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
 
 
 ORCHESTRATOR = "orchestrator"  # the source of the replies to quotes, so no process may have this name
@@ -120,6 +120,14 @@ class CaseObject:
     only_started: Tuple[str, ...] = ()
 
 
+class CreatedObject(NamedTuple):
+    """An object reported by its creator, with each attribute value and the time it was set."""
+
+    object_type: str
+    id: str
+    attributes: List[Tuple[str, Any, datetime]]
+
+
 @dataclass
 class EngineReport:
     """What one engine has to report when the run is over."""
@@ -133,6 +141,7 @@ class EngineReport:
     logged_elements: List[str] = field(default_factory=list)  # the element id of each row of its log, in order
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)
+    created_objects: List[CreatedObject] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

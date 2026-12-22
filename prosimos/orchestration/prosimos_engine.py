@@ -16,8 +16,8 @@ from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import (Brought, Pick, Received, object_catalogue_values,
                                                     object_catalogues)
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.protocol import (CaseObject, EngineReport, Line, Message, MessageSide, Quote, QuoteKind,
-                                           SimulationEngine, Slots, StalledCase, Verdict)
+from prosimos.orchestration.protocol import (CaseObject, CreatedObject, EngineReport, Line, Message, MessageSide, Quote,
+                                            QuoteKind, SimulationEngine, Slots, StalledCase, Verdict)
 from prosimos.orchestration.random_generators import engine_random_states, generators
 from prosimos.simulation_engine import SimBPMEnv
 from prosimos.simulation_setup import SimDiffSetup
@@ -226,11 +226,17 @@ class ProsimosEngine(SimulationEngine):
             created, only_started = self._env.case_creation_times(), self._env.only_started_values()
             objects = [CaseObject(self._env.object_id(p_case), created[p_case], history, only_started[p_case])
                        for p_case, history in sorted(self._env.case_attribute_history().items())]
+            created_objects = []
+            if self._env.object_type_names:
+                for join in self._env.object_joins:
+                    if join.how == "created":
+                        obj = self._env.objects[join.id]
+                        created_objects.append(CreatedObject(obj.object_type, obj.id, list(obj.attributes)))
             self._claimed.extend(self._env.line_claims)  # an item that took a line claimed its quote or modify
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
         return EngineReport(stalled, list(self._warnings), published, claimed, objects, logged_elements,
-                            dict(self._env._moved_quotes))
+                            dict(self._env._moved_quotes), created_objects=created_objects)
 
     def _attached_records(self):
         """The publish and claim records; an end with a qualifier, of a process with an object type, also says when

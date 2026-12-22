@@ -11,8 +11,8 @@ from prosimos.orchestration.config import check_no_orchestrator, checked_consume
 from prosimos.orchestration.load_balancing import offer_order
 from prosimos.orchestration.quotes import OUTCOMES, QuoteBook, broken_promises
 from prosimos.orchestration.output import plain
-from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CaseObject, EngineReport, Message,
-                                           MessageRecord, QuoteKind, SimulationEngine, StalledCase, Verdict)
+from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CaseObject, CreatedObject, EngineReport,
+                                            Message, MessageRecord, QuoteKind, SimulationEngine, StalledCase, Verdict)
 from prosimos.orchestration.random_generators import generators
 
 
@@ -38,6 +38,7 @@ class RunReport:
     # quote type -> how many portions moved on after their quote's ready_by, and how late on average and at most; and
     # how many hadn't moved on by the end of the run past their ready_by, and the longest overdue then (a lower bound)
     broken_promises: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    created_objects: List[CreatedObject] = field(default_factory=list)
 
     @property
     def discarded_counts(self) -> Dict[Tuple[str, str], int]:
@@ -247,6 +248,7 @@ def orchestrate(
         report.stalled.extend((name, case) for case in engine_report.stalled)
         report.engine_warnings.extend((name, warning) for warning in engine_report.warnings)
         report.objects.extend((name, case_object) for case_object in engine_report.objects)
+        report.created_objects.extend(engine_report.created_objects)
         report.logged_elements[name] = engine_report.logged_elements
         moved.update(((name, message_id), at) for message_id, at in engine_report.moved.items())
         for side in engine_report.published:

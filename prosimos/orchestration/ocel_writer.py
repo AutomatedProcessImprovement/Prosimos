@@ -1,13 +1,14 @@
 """
 Writes a multi-process run as an OCEL 2.0 JSON file (docs/orchestrator.md, "Output"). A case's object is written
-only when an event refers to it, as pm4py would leave it out on reading; catalogue objects always are. Engines
-number their cases on their own, so the writer names the objects <object type>-<number> per object type across its
-processes (object_ids).
+only when an event refers to it, as pm4py would leave it out on reading. Objects created with created_by keep
+their IDs and timed values even without an event. Engines number their cases on their own, so the writer names
+case objects <object type>-<number> per object type across its processes (object_ids).
 """
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import chain
 from typing import Dict, List, Optional, Tuple, Union
 
 import pytz
@@ -19,7 +20,7 @@ OCEL_TYPES = {bool: "boolean", int: "integer", float: "float", datetime: "time",
 class OcelProcess:
     """How one process appears in the OCEL output."""
 
-    object_type: Optional[str]  # of its cases; None leaves the process out
+    object_type: Optional[str]  # None when the process's cases have no OCEL object of their own
     qualifier: Optional[str] = None  # of each event's link to its own case's object; None means object_type
     qualifier_by_activity: Dict[str, str] = field(default_factory=dict)  # task id -> qualifier, overriding it
     attributes: Tuple[str, ...] = ()  # the attributes written to its objects; the others are left out
@@ -54,7 +55,7 @@ def object_ids(processes, objects):
 
 
 def write_ocel(path, processes, objects, rows, logged_elements=None, message_events=None, object_links=None,
-               static_objects=None, reference_links=None, tag_along=None):
+               static_objects=None, reference_links=None, tag_along=None, created_objects=()):
     """Writes the OCEL file: an event per row, and one per MessageEvent. processes: process -> OcelProcess, or its
     object type, in the configuration's order; objects, rows and logged_elements as the run report and the merged
     log hold them; the message events, the links and the catalogue objects (static_objects) as output.py builds
@@ -84,7 +85,7 @@ def write_ocel(path, processes, objects, rows, logged_elements=None, message_eve
                     for process, case_object in objects
                     if process in processes and processes[process].object_type is not None]
     ocel_objects, attribute_values = [], {}
-    for object_type, object_id, object_attributes in case_objects + list(static_objects or []):
+    for object_type, object_id, object_attributes in chain(case_objects, static_objects or (), created_objects):
         attributes = [{"name": name, "value": _json_value(value), "time": _time(time)}
                       for name, value, time in object_attributes]
         for attribute in attributes:

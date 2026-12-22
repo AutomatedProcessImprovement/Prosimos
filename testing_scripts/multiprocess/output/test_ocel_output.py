@@ -7,6 +7,7 @@ import dataclasses
 import json
 from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -24,6 +25,57 @@ from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 ONE_MICROSECOND = timedelta(microseconds=1)
+
+
+@pytest.fixture(scope="module")
+def created_objects_ocel(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("created_objects")
+    assets = Path("testing_scripts/assets/messaging")
+    sales = json.loads((assets / "sales.json").read_text())
+    sales["objects"] = {"order": {"created_by": "Start", "single": True,
+                                   "attributes": {"destination": {"copy": "city"}}}}
+    sales["messages"]["publish"] = [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered",
+                                     "attributes": ["order", "city"], "object_attributes": {"order": ["destination"]}}]
+    warehouse = json.loads((assets / "picked_items.json").read_text())
+    warehouse["objects"] = {"order": {"single": True}, "city": {}, "item": {
+        "created_by": "Pick_Item", "quantity": 2, "attributes": {"weight": {"copy": "weight"}}}}
+    warehouse["messages"] = {
+        "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "objects": ["order", "city"],
+                     "object_attributes": {"order": ["destination"]}}],
+        "publish": [{"event_id": "Throw_OrderPicked", "type": "ItemsReady", "attributes": ["item", "weight"]}]}
+    processes = []
+    for name, model, settings, arrivals in (("Sales", "sales", sales, 1),
+                                            ("Warehouse", "picked_items", warehouse, None)):
+        path = folder / f"{name}.json"
+        path.write_text(json.dumps(settings))
+        processes.append(ProcessSpec(name, str(assets / f"{model}.bpmn"), str(path), arrivals))
+    config = SimulationConfig(one_organization(processes), START, seed=1)
+    path = folder / "ocel.json"
+    report = run_multiprocess_simulation(config, ocel_out_path=path)
+    ordered, ready = report.published
+    return json.loads(path.read_text()), ordered, ready
+
+
+def test_ocel_writes_created_ids_once_and_omits_received_copies(created_objects_ocel):
+    ocel, ordered, ready = created_objects_ocel
+    first, second = ready.attributes["item"]
+    assert first != second
+    assert sorted((obj["type"], obj["id"]) for obj in ocel["objects"]) == sorted([
+        ("order", ordered.attributes["order"]), ("item", first), ("item", second)])
+
+
+def test_ocel_declares_created_object_attributes_and_writes_the_creators_timed_values(created_objects_ocel):
+    ocel, ordered, ready = created_objects_ocel
+    assert ocel["objectTypes"] == [
+        {"name": "item", "attributes": [{"name": "weight", "type": "float"}]},
+        {"name": "order", "attributes": [{"name": "destination", "type": "string"}]}]
+    attributes = {obj["id"]: obj["attributes"] for obj in ocel["objects"]}
+    assert START < ordered.time < ready.time
+    assert attributes[ordered.attributes["order"]] == [
+        {"name": "destination", "value": ordered.attributes["city"], "time": "2024-01-01T09:00:00.000000Z"}]
+    for item in ready.attributes["item"]:
+        assert attributes[item] == [{"name": "weight", "value": ready.attributes["weight"],
+                                     "time": ready.time.strftime("%Y-%m-%dT%H:%M:%S.%fZ")}]
 
 
 @pytest.fixture(scope="module")
