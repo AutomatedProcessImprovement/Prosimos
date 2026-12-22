@@ -474,6 +474,11 @@ class SimBPMEnv(EngineMessaging):
         self.log_writer.add_csv_row(self.get_csv_row_data(full_event))
         self.logged_rows.append((full_event.p_case, full_event.task_id,
                                  full_event.enabled_datetime, full_event.completed_datetime))
+        if self.tracks_objects:
+            if full_event.task_id in self.sim_setup.bpmn_graph.watched_elements:
+                key = (full_event.p_case, full_event.task_id, full_event.completed_datetime)
+                self._rows_at_passes[key] = len(self.row_orders)
+            self.row_orders.append(next(self._pass_order))
 
     def get_csv_row_data(self, full_event: TaskEvent):
         """

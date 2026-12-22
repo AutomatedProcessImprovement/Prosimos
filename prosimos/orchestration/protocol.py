@@ -98,6 +98,8 @@ class _Side:
     o2o: Optional[str] = None  # qualifier of the OCEL link from its case's object to the other end's, if any
     # the later events of its case that also link the other end's object: True for all, or the activities named
     carry: Union[bool, Tuple[str, ...]] = False
+    # with at, in a process with an objects section: its place among its engine's events at that time (see JoinedObject)
+    order: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +130,20 @@ class CreatedObject(NamedTuple):
     attributes: List[Tuple[str, Any, datetime]]
 
 
+@dataclass(frozen=True)
+class JoinedObject:
+    """An object joining one of the engine's cases (its object's id, as in messages) at an element, at time at:
+    created, received, or picked. order places it among the engine's events at the same time: an event at that time
+    holds the object if its own order isn't lower."""
+
+    case: str
+    object_type: str
+    object_id: str
+    element_id: str
+    at: datetime
+    order: int
+
+
 @dataclass
 class EngineReport:
     """What one engine has to report when the run is over."""
@@ -142,6 +158,11 @@ class EngineReport:
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
+    # with an objects section: every object joining one of its cases, in order, the order of each log row's event
+    # (see JoinedObject), and each object type's link_events (None: every event); without one, link_events is None
+    joined_objects: List[JoinedObject] = field(default_factory=list)
+    logged_orders: List[int] = field(default_factory=list)
+    link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
 
 
 @dataclass(frozen=True)

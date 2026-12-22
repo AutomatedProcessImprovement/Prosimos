@@ -12,7 +12,8 @@ from prosimos.orchestration.load_balancing import offer_order
 from prosimos.orchestration.quotes import OUTCOMES, QuoteBook, broken_promises
 from prosimos.orchestration.output import plain
 from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CaseObject, CreatedObject, EngineReport,
-                                            Message, MessageRecord, QuoteKind, SimulationEngine, StalledCase, Verdict)
+                                            JoinedObject, Message, MessageRecord, QuoteKind, SimulationEngine,
+                                            StalledCase, Verdict)
 from prosimos.orchestration.random_generators import generators
 
 
@@ -39,6 +40,10 @@ class RunReport:
     # how many hadn't moved on by the end of the run past their ready_by, and the longest overdue then (a lower bound)
     broken_promises: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
+    # process -> what its engine reports to link its events to the objects its cases hold, with an objects section:
+    # (joined objects, the order of each log row's event, each type's link_events)
+    object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]]]] = field(
+        default_factory=dict)
 
     @property
     def discarded_counts(self) -> Dict[Tuple[str, str], int]:
@@ -249,6 +254,9 @@ def orchestrate(
         report.engine_warnings.extend((name, warning) for warning in engine_report.warnings)
         report.objects.extend((name, case_object) for case_object in engine_report.objects)
         report.created_objects.extend(engine_report.created_objects)
+        if engine_report.link_events is not None:
+            report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
+                                         engine_report.link_events)
         report.logged_elements[name] = engine_report.logged_elements
         moved.update(((name, message_id), at) for message_id, at in engine_report.moved.items())
         for side in engine_report.published:

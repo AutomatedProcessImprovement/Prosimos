@@ -41,7 +41,7 @@ class KnownObject:
 @dataclass(frozen=True)
 class ObjectJoin:
     """An object joining a case: created at the element, received there in a message, or picked by a reference at
-    the case's start event."""
+    the case's start event. order places it among the engine's passes, which orders what happens at the same time."""
 
     case_id: int
     object_type: str
@@ -49,9 +49,11 @@ class ObjectJoin:
     element_id: str
     at: datetime
     how: str  # "created", "received" or "picked"
+    order: int = field(default=0, compare=False)
 
 
 class ObjectCreation:
+    tracks_objects = False  # whether the process has an objects section, whose events link the objects they hold
     object_type_names = ()
     _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
     single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
@@ -63,7 +65,14 @@ class ObjectCreation:
         self.single_type_names = frozenset(obj.name for obj in types if obj.single)
         self._objects_process = process
         self.objects = {}  # object id -> its KnownObject
+        self.tracks_objects = True
         self.object_joins = []  # every object joining a case, created, received or picked, in order
+        self.link_events = {obj.name: obj.link_events for obj in types}  # type -> its link_events, None for all
+        # the pass order of each log row's event, and of each (case, element, time) a message end or a join is at:
+        # an event links the objects joined at its time only if they joined at its pass or before
+        self.row_orders = []
+        self.pass_orders = {}
+        self._rows_at_passes = {}  # (case, task, completion) -> its log row, whose order its pass gives
         self._reference_picks = tuple(getattr(self.sim_setup, "reference_picks", ()))
         self._catalogue_types = frozenset(getattr(self.sim_setup, "catalogue_types", ()))
         self._warned_receipts = set()
@@ -94,7 +103,7 @@ class ObjectCreation:
         attribute -> its values, whose at(id, when) is an object's value then)."""
         self._object_catalogues = dict(catalogues)
 
-    def create_objects_at(self, case_id, element_id, due):
+    def create_objects_at(self, case_id, element_id, due, order):
         """Creates the objects of every type the element creates, then computes their 'of' values, so that they see
         the objects created here too."""
         created = []
@@ -121,7 +130,7 @@ class ObjectCreation:
                 ids.append(object_id)
             if ids:
                 values[obj.name] = ids[0] if obj.single else values[obj.name] + ids
-            self.object_joins.extend(ObjectJoin(case_id, obj.name, object_id, element_id, due, "created")
+            self.object_joins.extend(ObjectJoin(case_id, obj.name, object_id, element_id, due, "created", order)
                                      for object_id in ids)
             created.extend((obj, object_id) for object_id in ids)
         for obj, object_id in created:
@@ -165,6 +174,7 @@ class ObjectCreation:
         from each reference's own picks: Prosimos drew each reference's picks into a slot of its own, which they
         leave in reference order for the catalogue type's list, or a single type's plain id. An as name keeps a copy
         of the reference's own picks in the same shape."""
+        self.pass_orders[case_id, element_id, when] = next(self._pass_order)
         for slot, catalogue, as_name in self._reference_picks:
             value = case_values.pop(slot, None)
             ids = [] if value is None else list(value) if isinstance(value, (list, tuple)) else [value]
@@ -176,6 +186,7 @@ class ObjectCreation:
         """ids join the case at when, received or picked: appended to the type's list, or as a single type's plain
         id. An object joins once. A catalogue type's list keeps every id, since a repeat is one unit more of the
         object; another type's list ignores an object it holds. Another one of a single type stops the run."""
+        order = self.pass_orders[case_id, element_id, when]
         if object_type in self.single_type_names:
             for object_id in ids:
                 held = case_values.get(object_type)
@@ -186,7 +197,7 @@ class ObjectCreation:
                                      f"{'receives' if how == 'received' else 'picks'} a second {object_type}, which "
                                      f"is single: the case already holds {held}")
                 case_values[object_type] = object_id
-                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
+                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how, order))
             return
         held = case_values.get(object_type)
         held = [] if held is None else list(held) if isinstance(held, (list, tuple)) else [held]
@@ -195,7 +206,7 @@ class ObjectCreation:
             if joining or object_type in self._catalogue_types:
                 held.append(object_id)
             if joining:
-                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how))
+                self.object_joins.append(ObjectJoin(case_id, object_type, object_id, element_id, when, how, order))
         case_values[object_type] = held
 
     def _compute_of(self, obj, object_id, case_id, element_id, when):

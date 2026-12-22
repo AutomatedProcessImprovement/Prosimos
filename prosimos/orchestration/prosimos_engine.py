@@ -16,8 +16,9 @@ from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import (Brought, Pick, Received, object_catalogue_values,
                                                     object_catalogues)
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.protocol import (CaseObject, CreatedObject, EngineReport, Line, Message, MessageSide, Quote,
-                                            QuoteKind, SimulationEngine, Slots, StalledCase, Verdict)
+from prosimos.orchestration.protocol import (CaseObject, CreatedObject, EngineReport, JoinedObject, Line, Message,
+                                            MessageSide, Quote, QuoteKind, SimulationEngine, Slots, StalledCase,
+                                            Verdict)
 from prosimos.orchestration.random_generators import engine_random_states, generators
 from prosimos.simulation_engine import SimBPMEnv
 from prosimos.simulation_setup import SimDiffSetup
@@ -236,23 +237,40 @@ class ProsimosEngine(SimulationEngine):
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
         return EngineReport(stalled, list(self._warnings), published, claimed, objects, logged_elements,
-                            dict(self._env._moved_quotes), created_objects=created_objects)
+                            dict(self._env._moved_quotes), created_objects=created_objects, **self._object_links())
+
+    def _object_links(self):
+        """What the OCEL output needs to link each event to the objects its case holds then: none without an objects
+        section."""
+        env = self._env
+        if not env.tracks_objects:
+            return {}
+        joined = [JoinedObject(env.object_id(join.case_id), join.object_type, join.id, join.element_id, join.at,
+                               join.order) for join in env.object_joins]
+        return {"joined_objects": joined, "logged_orders": list(env.row_orders), "link_events": dict(env.link_events)}
 
     def _attached_records(self):
-        """The publish and claim records; an end with a qualifier, of a process with an object type, also says when
-        its OCEL event happened and when its case reached the element (see MessageSide)."""
-        attach = self._spec.object_type is not None
-        graph = self._env.sim_setup.bpmn_graph
+        """The publish and claim records; an end with a qualifier, of a process with an object type or an objects
+        section, also says when its OCEL event happened and when its case reached the element, and with an objects
+        section its place among the engine's events then (see MessageSide)."""
+        env = self._env
+        attach = self._spec.object_type is not None or env.tracks_objects
+        graph = env.sim_setup.bpmn_graph
 
         def event(element_id, point, at, enabled):
             if not attach or not point.qualifier:
                 return None, None, None
             return graph.element_info[element_id].name, at, enabled
 
-        published = [MessageSide(self._env.object_id(p_case), element_id, point.qualifier or "",
-                                 *event(element_id, point, when, when), point.o2o, point.carry, message_id=message.id)
+        def order(p_case, element_id, point, at):
+            return env.pass_orders[p_case, element_id, at] if env.tracks_objects and point.qualifier else None
+
+        published = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
+                                 *event(element_id, point, when, when), point.o2o, point.carry,
+                                 order(p_case, element_id, point, when), message_id=message.id)
                      for message, p_case, element_id, point, when in self._published]
-        claimed = [MessageSide(self._env.object_id(p_case), element_id, point.qualifier or "",
-                               *event(element_id, point, when, enabled), point.o2o, point.carry, message_id=message_id)
+        claimed = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
+                               *event(element_id, point, when, enabled), point.o2o, point.carry,
+                               order(p_case, element_id, point, when), message_id=message_id)
                    for message_id, p_case, element_id, point, when, enabled in self._claimed]
         return published, claimed

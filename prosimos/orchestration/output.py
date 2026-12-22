@@ -76,8 +76,10 @@ class _ProcessLogWriter:
 
 
 def plain(element: CaseElement) -> Dict[str, Any]:
-    """The element as the report writes it: the process first, then its other fields, times as ISO strings."""
+    """The element as the report writes it: the process first, then its other fields, times as ISO strings, without
+    its order, which only places its OCEL event among those at the same time."""
     values = asdict(element)
+    del values["order"]
     return {"process": values.pop("process"), **values, "at": _iso(element.at), "enabled": _iso(element.enabled)}
 
 
@@ -86,9 +88,9 @@ def _iso(moment):
 
 
 def message_events(records: List[MessageRecord], processes: Dict[str, OcelProcess]) -> List[MessageEvent]:
-    """The OCEL events of the ends with a qualifier, in a process with an object type: one per case, element and
-    moment, linked to the objects at the other end of every message it sent or took then, e.g. one for all the
-    messages of a fan-out, or for those a collect took at once."""
+    """The OCEL events of the ends with a qualifier, in a process with an object type or an objects section: one per
+    case, element and moment, linked to the objects at the other end of every message it sent or took then when both
+    processes have an object type, e.g. one for all the messages of a fan-out, or for those a collect took at once."""
     def has_object(element):
         return element.process in processes and processes[element.process].object_type is not None
 
@@ -96,11 +98,12 @@ def message_events(records: List[MessageRecord], processes: Dict[str, OcelProces
     for record in records:
         for end, others in [*((publisher, record.claimers) for publisher in record.publishers),
                             *((claimer, record.publishers) for claimer in record.claimers)]:
-            if end.at is not None and has_object(end):
+            if end.at is not None and end.process in processes and processes[end.process].writes_events:
                 event = events.setdefault((end.process, end.object_id, end.element_id, end.at), MessageEvent(
-                    end.process, end.object_id, end.element_id, end.activity, end.at, end.enabled))
-                event.links.extend(((other.process, other.object_id), end.qualifier, end.carry)
-                                   for other in others if has_object(other))
+                    end.process, end.object_id, end.element_id, end.activity, end.at, end.enabled, order=end.order))
+                if has_object(end):
+                    event.links.extend(((other.process, other.object_id), end.qualifier, end.carry)
+                                       for other in others if has_object(other))
     return list(events.values())
 
 
@@ -138,6 +141,13 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
     history = {(process, case_object.object_id): case_object.attributes for process, case_object in objects}
     object_links, event_links, warned, referred = defaultdict(list), defaultdict(list), set(), set()
     first_taken = {}  # (catalogue name, id) -> when the first case took it
+    # a catalogue object that joined a case of a process with an objects section is written too
+    for settings in processes.values():
+        for join in settings.joins:
+            if join.object_id in ids_of.get(join.object_type, ()):
+                key = (join.object_type, join.object_id)
+                referred.add(key)
+                first_taken[key] = min(join.at, first_taken.get(key, join.at))
     events_of = defaultdict(list)  # process -> its message events, each with its place in message_events
     for place, event in enumerate(message_events):
         events_of[event.process].append((place, event))

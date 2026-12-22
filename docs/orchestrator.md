@@ -251,6 +251,12 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
   links it. The creating process supplies its type, its original ID, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
+- **Events in a process with an `objects` section.** Such a process writes its events even without an
+  `object_type`, and has no case objects. Each task completion and each message event with a qualified entry links
+  the objects its case holds. Links begin at the event where an object was created, received, or picked. An earlier
+  event at the same clock time does not link it. Each link uses the object's type name as its qualifier. A type's
+  `link_events` limits its links to those element IDs. With `[]`, the event still appears and has no link to that
+  type. A catalogue object that joins a case is written like the catalogue objects references link.
 - **Case objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the
   id `<object type>-<number>`, numbered from 0 per object type across all its processes, in the order the objects
   were created (objects created at the
@@ -335,9 +341,10 @@ message may link from both ends, one, or neither:
   it took then, all enabled when the package began waiting. A message taken on a race branch that later lost the
   race is still written. With `capacity`, each resumed case writes its own event.
 
-An end without a qualifier, or of a process without an object type, writes no event and no links; links to a
-process without an object type aren't written. The CSV log stays a log of tasks: message events are only in the
-OCEL file.
+An end without a qualifier writes no event and no links, as does an end of a process with neither an object type nor
+an `objects` section; links to the case object of a process without an object type aren't written. In a process
+with an `objects` section, a message event links the objects its case holds instead of a case object, as described
+above. The CSV log stays a log of tasks: message events are only in the OCEL file.
 
 Three settings shape the links:
 
@@ -611,7 +618,9 @@ its items take in order, and returns a freed line's item to the shelf ([messagin
 event. It returns an `EngineReport` with the engine's stalled cases, the warnings it raised during the
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
 the message id, object id, element id, and the end's `qualifier`, `activity`, `at`, `enabled`, `o2o`, and `carry`),
-its cases as objects, the objects it created (`created_objects`), the element id of each log row (`logged_elements`),
+its cases as objects, the objects it created (`created_objects`), the element id of each log row
+(`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
+of each log row's event among the events at its time (`logged_orders`), and each type's `link_events`,
 and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).
 The orchestrator adds the stalled cases
 and warnings to the run report, tagged with the process name, joins the records into `message_records`, uses the

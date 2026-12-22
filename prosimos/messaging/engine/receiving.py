@@ -51,6 +51,8 @@ class Receiving:
                        key=lambda point: self._consume_order[id(point)], default=None)
         if starting is not None:
             def start_values(p_case, case_values):
+                if self.tracks_objects:
+                    self.pass_orders[p_case, starting.event_id, now] = next(self._pass_order)
                 self._apply_copy(starting, values, case_values)
                 self._apply_append(starting, values, case_values)
                 self._apply_aggregate(starting, values, p_case, case_values)
@@ -68,6 +70,8 @@ class Receiving:
     def _claim(self, parked_event, point, values, objects, now):
         """A waiting case claims one message, and is resumed once it has collected what it needs."""
         key = (parked_event.p_case, parked_event.task_id)
+        if self.tracks_objects:
+            self.pass_orders[parked_event.p_case, parked_event.task_id, now] = next(self._pass_order)
         case_values = self.sim_setup.bpmn_graph.all_attributes[parked_event.p_case]
         self._apply_copy(point, values, case_values)
         self._apply_append(point, values, case_values)

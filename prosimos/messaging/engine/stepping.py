@@ -71,7 +71,15 @@ class Stepping:
     def _hold_passed_elements(self):
         passed = self.sim_setup.bpmn_graph.passed_watched_elements
         for p_case, element_id, passed_at in passed:
-            heappush(self._held, (passed_at.datetime, p_case, next(self._pass_order), element_id))
+            order = next(self._pass_order)
+            if self.tracks_objects:
+                key = (p_case, element_id, passed_at.datetime)
+                row = self._rows_at_passes.pop(key, None)
+                if row is not None:  # a task's row is logged when it starts, its objects created when it completes
+                    self.row_orders[row] = order
+                else:
+                    self.pass_orders[key] = order
+            heappush(self._held, (passed_at.datetime, p_case, order, element_id))
         passed.clear()
         # a terminate end event ends its case at its time, which may still be ahead: held until then (element None)
         for p_case, when in self.sim_setup.bpmn_graph.terminated.items():
@@ -81,7 +89,7 @@ class Stepping:
 
     def _release_held(self, due):
         while self._held and self._held[0][0] == due:
-            _, p_case, _, element_id = heappop(self._held)
+            _, p_case, order, element_id = heappop(self._held)
             if isinstance(element_id, Pile):  # its deadline
                 self._deadline_passed(element_id)
                 continue
@@ -94,7 +102,7 @@ class Stepping:
                 ended = self.sim_setup.bpmn_graph.terminated.get(p_case)
                 # The pass that reaches a terminate end (and the end itself) still happens at that instant.
                 if ended is None or due <= ended:
-                    self.create_objects_at(p_case, element_id, due)
+                    self.create_objects_at(p_case, element_id, due, order)
             if self.sim_setup.bpmn_graph.terminated_by(p_case, due):
                 continue
             for point in self._publish_points.get(element_id, []):
