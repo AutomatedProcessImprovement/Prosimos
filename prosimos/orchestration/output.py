@@ -88,9 +88,10 @@ def _iso(moment):
 
 
 def message_events(records: List[MessageRecord], processes: Dict[str, OcelProcess]) -> List[MessageEvent]:
-    """The OCEL events of the ends with a qualifier, in a process with an object type or an objects section: one per
-    case, element and moment, linked to the objects at the other end of every message it sent or took then when both
-    processes have an object type, e.g. one for all the messages of a fan-out, or for those a collect took at once."""
+    """The OCEL events of the ends that say when their event happened (every end of a process with an objects
+    section, those with a qualifier of a process with an object type): one per case, element and moment, linked to the
+    objects at the other end of every message it sent or took then when both processes have an object type, e.g. one
+    for all the messages of a fan-out, or for those a collect took at once."""
     def has_object(element):
         return element.process in processes and processes[element.process].object_type is not None
 

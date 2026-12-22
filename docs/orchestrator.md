@@ -259,14 +259,14 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
   links it. The creating process supplies its type, its original ID, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
-- **Events in a process with an `objects` section.** Such a process writes its events even without an
-  `object_type`, and has no case objects. Each task completion and each message event with a qualified entry links
+- **Events in a process with an `objects` section.** Such a process writes its events even without an `object_type`, and
+  has no case objects. Each task completion and each message event, whether or not its entry has a `qualifier`, links
   the objects its case holds. Links begin at the event where an object was created, received, or picked. An earlier
-  event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the
-  string, the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or
-  without a `default` at an element `by_activity` doesn't list, the type's name. A type's
-  `link_events` limits its links to those element IDs. With `[]`, the event still appears and has no link to that
-  type. A catalogue object that joins a case is written like the catalogue objects references link.
+  event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the string,
+  the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or without a `default`
+  at an element `by_activity` doesn't list, the type's name. A type's `link_events` limits its links to those element
+  IDs. With `[]`, the event still appears and has no link to that type. A catalogue object that joins a case is written
+  like the catalogue objects references link.
 - **Case objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the
   id `<object type>-<number>`, numbered from 0 per object type across all its processes, in the order the objects
   were created (objects created at the
@@ -337,11 +337,11 @@ The catalogue's objects are written with the catalogue name as type. All keys, w
 Management configuration as a worked example, and every error and warning are in
 [catalogue.md](catalogue.md).
 
-**One event linked to many objects.** Messages pass at events, which aren't in the log of tasks. A message end
-(a throw, catch, start or end event) whose entry has a `qualifier` (see below) writes an OCEL event of its own
-per case, element and moment it sends or takes messages, named after the event's BPMN name (its id without one),
-and that event links the objects of the cases at the other end of every message it sent or took then. So a
-message may link from both ends, one, or neither:
+**One event linked to many objects.** Messages pass at events, which aren't in the log of tasks. A message end (a throw,
+catch, start or end event) whose entry has a `qualifier` (see below), and every message end of a process with an
+`objects` section, writes an OCEL event of its own per case, element and moment it sends or takes messages, named after
+the event's BPMN name (its id without one), and that event links the objects of the cases at the other end of every
+message it sent or took then. So a message may link from both ends, one, or neither:
 
 - **Publishing** (throw or end event): one event for the messages a case sends at once. In Order Management,
   place order sends ItemOrdered ×3, so it writes one event, linked to the 3 items the messages started. With
@@ -352,10 +352,10 @@ message may link from both ends, one, or neither:
   it took then, all enabled when the package began waiting. A message taken on a race branch that later lost the
   race is still written. With `capacity`, each resumed case writes its own event.
 
-An end without a qualifier writes no event and no links, as does an end of a process with neither an object type nor
-an `objects` section; links to the case object of a process without an object type aren't written. In a process
-with an `objects` section, a message event links the objects its case holds instead of a case object, as described
-above. The CSV log stays a log of tasks: message events are only in the OCEL file.
+In a process with an object type, an end without a qualifier writes no event and no links, as does an end of a process
+with neither an object type nor an `objects` section; links to the case object of a process without an object type
+aren't written. In a process with an `objects` section, a message event links the objects its case holds instead of a
+case object, as described above. The CSV log stays a log of tasks: message events are only in the OCEL file.
 
 Three settings shape the links:
 

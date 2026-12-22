@@ -251,20 +251,19 @@ class ProsimosEngine(SimulationEngine):
                 "link_qualifiers": dict(env.link_qualifiers), "o2o_links": list(env.o2o_links)}
 
     def _attached_records(self):
-        """The publish and claim records; an end with a qualifier, of a process with an object type or an objects
-        section, also says when its OCEL event happened and when its case reached the element, and with an objects
-        section its place among the engine's events then (see MessageSide)."""
+        """The publish and claim records; every end of a process with an objects section, and an end with a qualifier
+        of a process with an object type, also says when its OCEL event happened and when its case reached the
+        element, and with an objects section its place among the engine's events then (see MessageSide)."""
         env = self._env
-        attach = self._spec.object_type is not None or env.tracks_objects
         graph = env.sim_setup.bpmn_graph
 
         def event(element_id, point, at, enabled):
-            if not attach or not point.qualifier:
+            if not (env.tracks_objects or self._spec.object_type is not None and point.qualifier):
                 return None, None, None
             return graph.element_info[element_id].name, at, enabled
 
         def order(p_case, element_id, point, at):
-            return env.pass_orders[p_case, element_id, at] if env.tracks_objects and point.qualifier else None
+            return env.pass_orders[p_case, element_id, at] if env.tracks_objects else None
 
         published = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
                                  *event(element_id, point, when, when), point.o2o, point.carry,

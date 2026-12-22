@@ -83,7 +83,7 @@ def test_events_link_objects_from_creation_and_receipt_with_the_type_as_qualifie
     order = {"objectId": ordered.attributes["order"], "qualifier": "order"}
     items = [{"objectId": item, "qualifier": "item"} for item in ready.attributes["item"]]
     assert {event["type"]: event["relationships"] for event in ocel["events"]} == {
-        "Take order": [order], "Item ordered": [order], "Pick item": items,
+        "Take order": [order], "Order placed": [order], "Item ordered": [order], "Pick item": items,
         "Order picked": items, "Put on shelf": [order, *items]}
 
 
@@ -180,6 +180,51 @@ def test_a_link_two_processes_both_make_is_written_once(tmp_path):
     assert product["relationships"] == [{"objectId": "customer-1", "qualifier": "bought by"}]
 
 
+def test_a_message_entry_with_only_a_type_writes_its_throw_and_start_events(tmp_path):
+    assets = Path("testing_scripts/assets/messaging")
+    sales = json.loads((assets / "sales.json").read_text())
+    sales["objects"] = {"order": {"created_by": "Start", "single": True}}
+    sales["messages"] = {"publish": [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered"}],
+                         "consume": [{"event_id": "Catch_Shipment", "type": "Shipment"}]}
+    warehouse = json.loads((assets / "picked_items.json").read_text())
+    warehouse["objects"] = {"item": {"created_by": "Start_Item"}}
+    warehouse["messages"] = {"consume": [{"event_id": "Start_Item", "type": "ItemOrdered"}]}
+    processes = []
+    for name, model, settings, arrivals in (("Sales", "sales", sales, 1),
+                                            ("Warehouse", "picked_items", warehouse, None)):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(settings))
+        processes.append(ProcessSpec(name, str(assets / f"{model}.bpmn"), str(path), arrivals))
+    path = tmp_path / "ocel.json"
+    run_multiprocess_simulation(SimulationConfig(one_organization(processes), START, seed=1), ocel_out_path=path)
+
+    events = {event["type"]: event for event in json.loads(path.read_text())["events"]}
+    [order] = [link["objectId"] for link in events["Order placed"]["relationships"]]
+    [item] = [link["objectId"] for link in events["Item ordered"]["relationships"]]
+    assert (order.split("-")[0], item.split("-")[0]) == ("order", "item")
+    # a throw writes when it sends, a start event when it takes the message
+    assert events["Item ordered"]["time"] >= events["Order placed"]["time"]
+
+
+def test_a_fan_out_without_a_qualifier_writes_one_event_for_its_messages(tmp_path):
+    assets = Path("testing_scripts/assets/messaging")
+    sales = json.loads((assets / "sales.json").read_text())
+    sales["objects"] = {"item": {"created_by": "Start", "quantity": 3}}
+    sales["messages"]["publish"] = [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered",
+                                     "fan_out": {"list": "item", "as": "item_id"}}]
+    path = tmp_path / "sales.json"
+    path.write_text(json.dumps(sales))
+    spec = ProcessSpec("Sales", str(assets / "sales.bpmn"), str(path), 1)
+    ocel_path = tmp_path / "ocel.json"
+    report = run_multiprocess_simulation(SimulationConfig(one_organization([spec]), START, seed=1),
+                                         ocel_out_path=ocel_path)
+
+    assert len(report.published) == 3
+    [placed] = [event for event in json.loads(ocel_path.read_text())["events"] if event["type"] == "Order placed"]
+    assert [link["objectId"] for link in placed["relationships"]] == [
+        message.attributes["item_id"] for message in report.published]
+
+
 def test_task_preceding_a_creating_throw_at_the_same_time_has_no_link(tmp_path):
     ocel, _, ready = _orders_and_items_ocel(tmp_path, "Throw_OrderPicked")
     events = {event["type"]: event for event in ocel["events"]}
@@ -198,8 +243,8 @@ def test_empty_objects_section_writes_the_task_without_relationships(tmp_path):
     spec = ProcessSpec("Sales", str(assets / "sales.bpmn"), str(path), 1)
     ocel_path = tmp_path / "ocel.json"
     run_multiprocess_simulation(SimulationConfig(one_organization([spec]), START, seed=1), ocel_out_path=ocel_path)
-    [task] = json.loads(ocel_path.read_text())["events"]
-    assert (task["type"], task["relationships"]) == ("Take order", [])
+    events = json.loads(ocel_path.read_text())["events"]
+    assert [(event["type"], event["relationships"]) for event in events] == [("Take order", []), ("Order placed", [])]
 
 
 def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path):
@@ -215,12 +260,14 @@ def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path)
     path = tmp_path / "ocel.json"
     report = run_multiprocess_simulation(config, ocel_out_path=path)
     ocel = json.loads(path.read_text())
-    assert len(report.published) == len(ocel["events"]) == 2
     assert ("customer", "customer-1") in [(obj["type"], obj["id"]) for obj in ocel["objects"]]
-    for event, message in zip(ocel["events"], report.published):
-        assert message.attributes["customer"] == ["customer-1", "customer-1"]
-        assert event["relationships"] == [{"objectId": "customer-1", "qualifier": "customer"},
-                                          {"objectId": message.attributes["order"], "qualifier": "order"}]
+    for activity in ("Take order", "Order placed"):
+        events = [event for event in ocel["events"] if event["type"] == activity]
+        assert len(report.published) == len(events) == 2
+        for event, message in zip(events, report.published):
+            assert message.attributes["customer"] == ["customer-1", "customer-1"]
+            assert event["relationships"] == [{"objectId": "customer-1", "qualifier": "customer"},
+                                              {"objectId": message.attributes["order"], "qualifier": "order"}]
 
 
 def test_ocel_declares_created_object_attributes_and_writes_the_creators_timed_values(created_objects_ocel):
