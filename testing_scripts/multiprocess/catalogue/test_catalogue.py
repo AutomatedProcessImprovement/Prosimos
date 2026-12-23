@@ -18,7 +18,8 @@ from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess, write_
 from prosimos.orchestration.output import reference_links, tag_along
 from prosimos.orchestration.protocol import CaseObject
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.order_management_old_form import CONFIG, order_management_config
+from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
+from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, at, settings_with
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -41,8 +42,9 @@ def _of_type(ocel, object_type):
 
 def _customers_of_orders(report):
     """Order id -> its customer, from the run report: the OCEL file doesn't write the attribute."""
-    return {case_object.object_id: value for process, case_object in report.objects if process == "Sales"
-            for attribute, value, _ in case_object.attributes if attribute == "customer"}
+    joins = report.object_links["Sales"][0]
+    customers = {join.case: join.object_id for join in joins if join.object_type == "customer"}
+    return {join.object_id: customers[join.case] for join in joins if join.object_type == "order"}
 
 
 def test_the_run_writes_every_customer_of_the_catalogue(order_management):
@@ -101,7 +103,7 @@ def test_pm4py_reads_the_customers(order_management):
 
 # the join on its own, with one process P, the Sales model, whose cases are objects of type p
 
-SALES = str(Path(CONFIG).parent / "sales.bpmn")
+SALES = str(Path(OLD_CONFIG).parent / "sales.bpmn")
 SETTINGS = None  # the path of P's JSON settings, {}: the configuration's checks read them, nothing runs them
 
 
@@ -385,19 +387,29 @@ def test_with_tag_along_an_event_links_each_id_of_the_list_the_object_held_once(
 # organizations: the processes of one organization share its catalogues
 
 def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path):
-    model = ("testing_scripts/assets/messaging/sales.bpmn", "testing_scripts/assets/messaging/sales.json")
-    picking = Reference("customer", "customer", o2o="placed by", pick="uniform")
-    shop = Organization("Shop", [ProcessSpec(name, *model, 10, object_type, references=(picking,))
-                                 for name, object_type in (("Sales", "order"), ("Returns", "return"))],
+    folder = Path("testing_scripts/assets/messaging")
+    settings = json.loads((folder / "sales.json").read_text())
+    processes = []
+    for name, kind in (("Sales", "order"), ("Returns", "return")):
+        settings["objects"] = {
+            kind: {"created_by": "Start", "single": True, "o2o": {"customer": {"qualifier": "placed by"}}},
+            "customer": {"single": True},
+        }
+        settings["messages"]["publish"][0]["attributes"] = [kind, "city"]
+        settings["messages"]["consume"][0]["condition"][0][0]["case_attribute"] = kind
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(settings))
+        processes.append(ProcessSpec(name, str(folder / "sales.bpmn"), str(path), 10,
+                                     references=(Reference(None, "customer", pick="uniform"),)))
+    shop = Organization("Shop", processes,
                         {"customer": [CatalogueObject(customer) for customer in ("c1", "c2", "c3")]})
     report = run_multiprocess_simulation(SimulationConfig([shop], START, 1), None,
                                          ocel_out_path=tmp_path / "log.json")
     with open(tmp_path / "log.json") as file:
         ocel = json.load(file)
 
-    picked = {"Sales": set(), "Returns": set()}
-    for process, case in report.objects:
-        picked[process].update(value for name, value, _ in case.attributes if name == "customer")
+    picked = {name: {join.object_id for join in report.object_links[name][0] if join.object_type == "customer"}
+              for name in ("Sales", "Returns")}
     assert all(values and values <= {"c1", "c2", "c3"} for values in picked.values())
     # each customer is written once, linked from the objects of both processes
     assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "customer") == ["c1", "c2", "c3"]
@@ -408,24 +420,29 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
 # load errors
 
 def config_with(tmp_path, catalogues=None, references=None, **changes):
-    """The Order Management configuration with the given top-level changes. catalogues ({name: objects}), when given,
-    replace those of its organization, Shop, and references ({process: [reference, ...]}) those of every process: a
-    process they don't name has none. Given catalogues also leave out Shop's catalogue_changes, which change the
-    committed products, and given references every process's ocel_attributes, which name attributes the committed
-    references bring."""
-    with open(CONFIG) as file:
-        data = json.load(file)
+    """Old-form configuration for tests of removed keys and growing catalogues."""
+    return _configured(tmp_path, OLD_CONFIG, catalogues, references, changes)
+
+
+def management(tmp_path, catalogues=None, references=None, **changes):
+    """Order Management with optional replacements for Shop's catalogues and process references."""
+    return _configured(tmp_path, CONFIG, catalogues, references, changes)
+
+
+def _configured(tmp_path, config, catalogues, references, changes):
+    source = Path(config).resolve()
+    data = json.loads(source.read_text())
     data.update(changes)
     if catalogues is not None:
         data["organizations"][0]["catalogues"] = catalogues
         data["organizations"][0].pop("catalogue_changes", None)
     for process in data["organizations"][0]["processes"]:  # the paths are relative to the configuration's folder
-        process["bpmn_path"], process["json_path"] = (str(Path(CONFIG).resolve().parent / process[key]) for key in ("bpmn_path", "json_path"))
+        process["bpmn_path"], process["json_path"] = (str(source.parent / process[key]) for key in ("bpmn_path", "json_path"))
         if references is not None:
             process.pop("references", None)
             if process["name"] in references:
                 process["references"] = references[process["name"]]
-        if references is not None:
+        if references is not None and config == OLD_CONFIG:
             process.pop("ocel_attributes", None)  # they name attributes the references bring
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps(data))
@@ -433,7 +450,7 @@ def config_with(tmp_path, catalogues=None, references=None, **changes):
 
 
 def test_a_reference_to_an_unknown_catalogue_is_rejected(tmp_path):
-    path = config_with(tmp_path, references={"Sales": [{"object_attribute": "customer", "catalogue": "clients"}]})
+    path = management(tmp_path, references={"Sales": [{"catalogue": "clients", "pick": "uniform"}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] names unknown catalogue 'clients'"):
         SimulationConfig.from_json(path)
@@ -453,7 +470,8 @@ def with_partner(path, process, catalogues=None):
 
 def test_a_reference_to_another_organizations_catalogue_is_rejected(tmp_path):
     # the Warehouse, now a partner's, picks from Shop's products; between organizations only messages pass
-    path = with_partner(config_with(tmp_path), "Warehouse")
+    path = management(tmp_path, references={"Warehouse": [{"catalogue": "product", "pick": "uniform"}]})
+    with_partner(path, "Warehouse")
 
     with pytest.raises(ValueError, match=r"organizations\[1\].processes\[0\].references\[0\] names catalogue "
                                          r"'product' of organization Shop; a reference names a catalogue of its own "
@@ -463,7 +481,7 @@ def test_a_reference_to_another_organizations_catalogue_is_rejected(tmp_path):
 
 def test_a_catalogue_declared_by_two_organizations_is_rejected(tmp_path):
     # its name is an object type of the OCEL output
-    path = with_partner(config_with(tmp_path, catalogues={"customer": [{"id": "c1"}]}, references={}), "Warehouse",
+    path = with_partner(management(tmp_path, catalogues={"customer": [{"id": "c1"}]}, references={}), "Warehouse",
                          {"customer": [{"id": "c2"}]})
 
     with pytest.raises(ValueError, match=r"catalogue 'customer' is declared by more than one organization: Shop, "
@@ -472,7 +490,7 @@ def test_a_catalogue_declared_by_two_organizations_is_rejected(tmp_path):
 
 
 def test_duplicate_ids_are_rejected_across_all_catalogues(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": [{"id": "c1"}, {"id": "x"}], "product": [{"id": "x"}]},
+    path = management(tmp_path, catalogues={"customer": [{"id": "c1"}, {"id": "x"}], "product": [{"id": "x"}]},
                        references={})
 
     with pytest.raises(ValueError, match=r"catalogue ids are repeated: \['x'\]"):
@@ -480,7 +498,7 @@ def test_duplicate_ids_are_rejected_across_all_catalogues(tmp_path):
 
 
 def test_a_catalogue_object_without_an_id_is_rejected(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": [{"attributes": {"segment": "retail"}}]}, references={})
+    path = management(tmp_path, catalogues={"customer": [{"attributes": {"segment": "retail"}}]}, references={})
 
     with pytest.raises(ValueError, match=r"organizations\[0\].catalogues.customer\[0\]: 'id' must be a non-empty "
                                          r"string"):
@@ -510,12 +528,14 @@ def _with_access(tmp_path, access, packaging_links_customers=False):
     """The Order Management configuration with Shop's catalogue_access; Sales picks customers and products, and the
     Warehouse brings its product's weight and price ('with' only). packaging_links_customers gives Packaging a
     reference that only links its customer."""
-    path = config_with(tmp_path)
+    path = management(tmp_path)
     data = json.loads(path.read_text())
-    data["organizations"][0]["catalogue_access"] = access
+    shop = data["organizations"][0]
+    shop["catalogue_access"] = access
+    _, warehouse, packaging = shop["processes"]
+    warehouse["references"] = [{"catalogue": "product", "with": {"weight": "weight", "price": "price"}}]
     if packaging_links_customers:
-        packaging = next(spec for spec in data["organizations"][0]["processes"] if spec["name"] == "Packaging")
-        packaging["references"] = [{"object_attribute": "customer", "catalogue": "customer"}]
+        packaging["references"] = [{"catalogue": "customer"}]
     path.write_text(json.dumps(data))
     return path
 

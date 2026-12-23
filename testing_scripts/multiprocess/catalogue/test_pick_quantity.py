@@ -13,33 +13,38 @@ from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Pick
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
-from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMERS, PICKING, PRODUCTS_LIST
-from testing_scripts.multiprocess.order_management_old_form import CONFIG
+from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management
+from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PICKING, PRODUCTS_LIST
+from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
-PRODUCTS = {"object_attribute": "products", "catalogue": "product", "pick": "uniform"}
+PRODUCT_PICK = {"catalogue": "product", "pick": "uniform", "as": "products"}
 SALES = r"processes\[0\].references\[1\]"
 
 
 def sales_picking(tmp_path, products, orders=100):
-    """Order Management's Sales alone, with 100 orders: it picks its customer and, with the reference products, its
-    products from the 20. Without the Warehouse, ItemOrdered finds no recipient; it is published once per item, as
-    many as items says, so that a run without the reference products publishes the same messages."""
-    path = config_with(tmp_path, catalogues={"customer": CUSTOMERS, "product": PRODUCTS_LIST},
-                       references={"Sales": [{**PICKING, "pick": "uniform"}, *([products] if products else [])]})
+    """Sales alone. Fan out by item count so the run without a product pick sends as many messages."""
+    path = management(tmp_path, catalogues={"customer": CUSTOMERS, "product": PRODUCTS_LIST},
+                      references={"Sales": [{**CUSTOMER, "pick": "uniform"}, *([products] if products else [])]})
     with open(CONFIG.replace("simulation.json", "sales.json")) as file:
         sales = json.load(file)
-    sales["messages"]["publish"][0]["fan_out"] = {"case_attribute": "items"}
+    sales["messages"]["publish"][0]["fan_out"] = {"case_attribute": "item_count"}
+    order = sales["objects"]["order"]
+    order.pop("attributes")
+    if products:
+        order["o2o"]["product"] = {"qualifier": "contains"}
+        sales["objects"]["product"] = {"qualifier": "products"}
+    else:
+        del sales["objects"]["product"]
     (tmp_path / "sales.json").write_text(json.dumps(sales))
     data = json.loads(path.read_text())
     next(process for process in data["organizations"][0]["processes"] if process["name"] == "Sales")["json_path"] = \
         str(tmp_path / "sales.json")
     path.write_text(json.dumps(data))
     config = SimulationConfig.from_json(path)
-    return dataclasses.replace(config, organizations=one_organization([
-        dataclasses.replace(spec, arrivals=orders if spec.name == "Sales" else spec.arrivals)
-         for spec in config.processes if spec.name == "Sales"], config.catalogue), consumer_groups=None)
+    [sales_spec] = [spec for spec in config.processes if spec.name == "Sales"]
+    shop = one_organization([dataclasses.replace(sales_spec, arrivals=orders)], config.catalogue)
+    return dataclasses.replace(config, organizations=shop, consumer_groups=None)
 
 
 def _run(tmp_path, products, name="log"):
@@ -50,7 +55,7 @@ def _run(tmp_path, products, name="log"):
 
 
 def at_creation(report, process, attribute):
-    """Object id -> the value its attribute was created with."""
+    """Case id -> the value its attribute was created with."""
     return {case_object.object_id: next(value for name, value, _ in case_object.attributes if name == attribute)
             for name, case_object in report.objects if name == process}
 
@@ -123,18 +128,17 @@ def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(
     assert warnings == ["items is 2.5, no whole number of at least 0; the pick of products picks one"]
 
 
-# in a run: Sales picks one product per item, the quantity read from items, which sales.json draws
+# in a run: Sales picks one product per item, the quantity read from item_count, which sales.json draws
 
 @pytest.fixture(scope="module")
 def picking_run(tmp_path_factory):
-    return _run(tmp_path_factory.mktemp("pick_quantity"), {**PRODUCTS, "quantity": {"case_attribute": "items"},
-                                                        "o2o": "contains"})
+    return _run(tmp_path_factory.mktemp("pick_quantity"), {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
 
 
 def test_every_order_picks_as_many_products_as_it_has_items(picking_run):
     report, _, _ = picking_run
 
-    items, products = at_creation(report, "Sales", "items"), at_creation(report, "Sales", "products")
+    items, products = at_creation(report, "Sales", "item_count"), at_creation(report, "Sales", "products")
 
     assert len(products) == 100
     ids = {product["id"] for product in PRODUCTS_LIST}
@@ -143,13 +147,16 @@ def test_every_order_picks_as_many_products_as_it_has_items(picking_run):
 
 def test_an_order_links_each_product_it_picked(picking_run):
     report, _, ocel = picking_run
-    products = at_creation(report, "Sales", "products")
+    by_case = at_creation(report, "Sales", "products")
+    products = {join.object_id: by_case[join.case] for join in report.object_links["Sales"][0]
+                if join.object_type == "order"}
+    assert len(products) == 100
 
     for order in (obj for obj in ocel["objects"] if obj["type"] == "order"):
         assert [link["objectId"] for link in order["relationships"] if link["qualifier"] == "contains"] == list(
             dict.fromkeys(products[order["id"]]))  # a product it picked twice once
     place_order = next(event for event in ocel["events"] if event["type"] == "place order")
-    order = place_order["relationships"][0]["objectId"]
+    [order] = [link["objectId"] for link in place_order["relationships"] if link["qualifier"] == "order"]
     assert [link["objectId"] for link in place_order["relationships"] if link["qualifier"] == "products"] == list(
         dict.fromkeys(products[order]))
 
@@ -159,7 +166,9 @@ def test_the_list_is_a_column_of_the_log(picking_run):
 
     sales = log[log["process"] == "Sales"].groupby("case_id").first()
 
-    assert all(json.loads(value) == at_creation(report, "Sales", "products")[f"order-{case}"]
+    products = {int(case.rsplit("-", 1)[1]): picked
+                for case, picked in at_creation(report, "Sales", "products").items()}
+    assert all(json.loads(value) == products[case]
                for case, value in sales["products"].items())
 
 
@@ -173,20 +182,23 @@ def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run
 # load errors
 
 @pytest.mark.parametrize("products, problem", [
-    ({"object_attribute": "products", "catalogue": "product", "quantity": 3},
+    ({"catalogue": "product", "quantity": 3},
      "has quantity but no pick; quantity says how many objects the pick chooses"),
-    ({**PRODUCTS, "quantity": -1}, r'quantity must be a whole number of at least 0 or \{"case_attribute": <case '
+    ({**PRODUCT_PICK, "quantity": -1}, r'quantity must be a whole number of at least 0 or \{"case_attribute": <case '
                                 r"attribute>\}, got -1"),
-    ({**PRODUCTS, "quantity": 2.5}, "quantity must be a whole number of at least 0"),
-    ({**PRODUCTS, "quantity": "3"}, "quantity must be a whole number of at least 0"),
-    ({**PRODUCTS, "quantity": True}, "quantity must be a whole number of at least 0"),
-    ({**PRODUCTS, "quantity": {"case_attribute": "lines"}},
+    ({**PRODUCT_PICK, "quantity": 2.5}, "quantity must be a whole number of at least 0"),
+    ({**PRODUCT_PICK, "quantity": "3"}, "quantity must be a whole number of at least 0"),
+    ({**PRODUCT_PICK, "quantity": True}, "quantity must be a whole number of at least 0"),
+    ({**PRODUCT_PICK, "quantity": {"case_attribute": "lines"}},
      "quantity reads 'lines', which process Sales doesn't draw in its case_attributes; the quantity is read when the "
      "case is created"),
 ])
 def test_an_invalid_quantity_is_rejected(tmp_path, products, problem):
     with pytest.raises(ValueError, match=rf"{SALES} {problem}"):
         sales_picking(tmp_path, products)
+
+
+PRODUCTS = {"object_attribute": "products", "catalogue": "product", "pick": "uniform"}
 
 
 @pytest.mark.parametrize("pick", ["new", {"new_share": 0.5}])
@@ -203,4 +215,4 @@ def test_quantity_on_a_growing_catalogue_is_rejected(tmp_path, pick):
 def test_a_quantity_object_with_another_key_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'attribute'; allowed: "
                                          r"case_attribute$"):
-        sales_picking(tmp_path, {**PRODUCTS, "quantity": {"attribute": "items"}})
+        sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"attribute": "items"}})

@@ -9,15 +9,17 @@ import json
 
 import pytest
 
+from prosimos.messaging.parser.objects import parse_objects
 from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, Reference
 from prosimos.orchestration.catalogue.picks import Brought, Pick
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
-from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMERS, PICKING, POOL, PRODUCTS_LIST, RATED,
-                                                              loans_config, run, starting_values)
-from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, SALES, at_creation, sales_picking
-from testing_scripts.multiprocess.order_management_old_form import CONFIG
+from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management
+from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMER, CUSTOMERS, POOL, PRODUCTS_LIST, RATED,
+                                                              picking_loans, run, starting_values)
+from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, SALES, at_creation, sales_picking
+from testing_scripts.multiprocess.examples.test_order_management import CONFIG
+from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -39,7 +41,7 @@ def _brought(pick, catalogue, with_attributes):
 # copy
 
 def test_a_plain_name_copies_the_attribute_and_may_rename_it(tmp_path):
-    config = loans_config(200, RATED, "uniform")
+    config = picking_loans(tmp_path, 200, RATED, "uniform")
     [loans] = config.processes
     reference = dataclasses.replace(loans.references[0], with_attributes=(("segment", "segment"), ("credit", "limit")))
     config = dataclasses.replace(config,
@@ -51,8 +53,8 @@ def test_a_plain_name_copies_the_attribute_and_may_rename_it(tmp_path):
     rated = {obj.id: dict(obj.attributes) for obj in RATED}
     values = starting_values(report, "Loans").values()
     assert len(values) == 200
-    assert all(case["segment"] == rated[case["customer"]]["segment"]
-               and case["credit"] == rated[case["customer"]]["limit"] and "limit" not in case for case in values)
+    assert all(case["segment"] == rated[case["buyer"]]["segment"]
+               and case["credit"] == rated[case["buyer"]]["limit"] and "limit" not in case for case in values)
 
 
 # functions
@@ -107,7 +109,7 @@ def test_a_function_on_a_single_pick_works_over_the_one_object():
 @pytest.fixture(scope="module")
 def priced_run(tmp_path_factory):
     path = tmp_path_factory.mktemp("with")
-    return run(sales_picking(path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
+    return run(sales_picking(path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"},
                                     "with": {"price": {"sum": "price"}, "dearest": {"max": "price"}}}), path)
 
 
@@ -123,12 +125,13 @@ def test_every_order_starts_with_the_sum_of_its_products_prices(priced_run):
                and dearest[order] == max(PRICE[product] for product in products[order]) for order in products)
     # a normal case value from then on: a column of the log
     sales = log[log["process"] == "Sales"].groupby("case_id").first()
-    assert all(value == pytest.approx(prices[f"order-{case}"]) for case, value in sales["price"].items())
+    prices_by_number = {int(case.rsplit("-", 1)[1]): price for case, price in prices.items()}
+    assert all(value == pytest.approx(prices_by_number[case]) for case, value in sales["price"].items())
 
 
 def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path, priced_run):
     _, priced, _ = priced_run
-    _, plain, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"}}), tmp_path,
+    _, plain, _ = run(sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}}), tmp_path,
                       "plain")
 
     assert priced.drop(columns=["price", "dearest"]).equals(plain)
@@ -137,8 +140,11 @@ def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path
 def test_order_management_spells_its_with_as_an_object():
     [warehouse] = [spec for spec in SimulationConfig.from_json(CONFIG).processes if spec.name == "Warehouse"]
 
-    assert [reference.with_attributes for reference in warehouse.references] == [(("weight", "weight"),
-                                                                                   ("price", "price"))]
+    with open(warehouse.json_path) as file:
+        settings = json.load(file)
+    objects = parse_objects(settings["objects"], warehouse.bpmn_path, warehouse.name, messages=settings["messages"])
+    [item] = [obj for obj in objects if obj.name == "item"]
+    assert dict(item.attributes)["product"].with_attributes == (("weight", "weight"), ("price", "price"))
 
 
 # load errors
@@ -146,7 +152,7 @@ def test_order_management_spells_its_with_as_an_object():
 def test_a_plain_copy_on_a_list_pick_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=rf"{SALES} copies \['price'\] on a pick with quantity; a list pick needs a "
                                          r'function over the picked objects, e.g. \{"sum": "price"\}'):
-        sales_picking(tmp_path, {**PRODUCTS, "quantity": 3, "with": {"price": "price", "total": {"sum": "price"}}})
+        sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": 3, "with": {"price": "price", "total": {"sum": "price"}}})
 
 
 @pytest.mark.parametrize("function", ["sum", "min", "max"])
@@ -154,9 +160,9 @@ def test_a_sum_min_or_max_of_an_attribute_that_isnt_a_number_is_rejected(tmp_pat
     products = json.loads(json.dumps(PRODUCTS_LIST))
     products[2]["attributes"]["price"] = "39.99"  # text, not a number
 
-    path = config_with(tmp_path, catalogues={"customer": CUSTOMERS, "product": products},
-                       references={"Sales": [{**PICKING, "pick": "uniform"},
-                                              {**PRODUCTS, "quantity": 3, "with": {"price": {function: "price"}}}]})
+    path = management(tmp_path, catalogues={"customer": CUSTOMERS, "product": products},
+                       references={"Sales": [{**CUSTOMER, "pick": "uniform"},
+                                              {**PRODUCT_PICK, "quantity": 3, "with": {"price": {function: "price"}}}]})
 
     with pytest.raises(ValueError, match=rf"{SALES} with sums, or takes the min or max of, \['price'\], which not "
                                          r"every object of catalogue 'product' has as a number"):
@@ -166,8 +172,8 @@ def test_a_sum_min_or_max_of_an_attribute_that_isnt_a_number_is_rejected(tmp_pat
 def test_a_count_of_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
     # count only needs the attribute to be there
     customers = [{"id": customer["id"], "attributes": {"region": "north"}} for customer in CUSTOMERS]
-    path = config_with(tmp_path, catalogues={"customer": customers},
-                       references={"Sales": [{**PICKING, "pick": "uniform", "with": {"regions": {"count": "region"}}}]})
+    path = management(tmp_path, catalogues={"customer": customers},
+                       references={"Sales": [{**CUSTOMER, "pick": "uniform", "with": {"regions": {"count": "region"}}}]})
 
     SimulationConfig.from_json(path)
 
@@ -178,8 +184,8 @@ POOL_OF_TEXT = {"size": 10, "attributes": [{"name": "segment", "type": "discrete
 
 
 def test_a_sum_of_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": POOL_OF_TEXT},
-                       references={"Sales": [{**PICKING, "pick": "uniform", "with": {"segments": {"max": "segment"}}}]})
+    path = management(tmp_path, catalogues={"customer": POOL_OF_TEXT},
+                       references={"Sales": [{**CUSTOMER, "pick": "uniform", "with": {"segments": {"max": "segment"}}}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] with sums, or takes the min or max of, "
                                          r"\['segment'\], which not every object of catalogue 'customer' has as a number"):
@@ -187,8 +193,8 @@ def test_a_sum_of_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
 
 
 def test_a_sum_of_a_pool_attribute_that_draws_numbers_is_allowed(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": {"size": 10, "attributes": list(POOL.attributes)}},
-                       references={"Sales": [{**PICKING, "pick": "uniform",
+    path = management(tmp_path, catalogues={"customer": {"size": 10, "attributes": list(POOL.attributes)}},
+                       references={"Sales": [{**CUSTOMER, "pick": "uniform",
                                               "with": {"limit": {"sum": "credit_limit"}}}]})
 
     SimulationConfig.from_json(path)
@@ -211,7 +217,7 @@ def warehouse_receiving(tmp_path, sent, changes=()):
     """Picking sends one ItemOrdered per product of sent, from 09:00, ten minutes apart; the Warehouse copies product
     from it, and its reference, without a pick, brings that product's weight and price into the item, as 'changes'
     change them. The report."""
-    folder = CONFIG.replace("simulation.json", "")
+    folder = OLD_CONFIG.replace("simulation.json", "")
     with open(folder + "warehouse.json") as file:
         warehouse = json.load(file)
     warehouse["messages"]["consume"][0]["copy"]["product"] = "product"
@@ -229,11 +235,32 @@ def warehouse_receiving(tmp_path, sent, changes=()):
                                        tmp_path / "log.csv", {"Picking": picking}, ocel_out_path=tmp_path / "log.json")
 
 
+def product_orders(tmp_path, sent, changes=()):
+    """Send one product per order to the example Warehouse, ten minutes apart."""
+    config = SimulationConfig.from_json(CONFIG)
+    [warehouse] = [spec for spec in config.processes if spec.name == "Warehouse"]
+    shop = Organization("Shop", [warehouse], {"product": PRODUCT_OBJECTS}, tuple(changes))
+    picking = ScriptedEngine("Picking")
+    for number, product in enumerate(sent):
+        picking.publish_at(at(f"09:{10 * number:02}"), "ProductOrdered", order=picking.create("order", number),
+                           customer="c1", product=product)
+    return run_multiprocess_simulation(SimulationConfig([shop], START, 1, extra_processes=["Picking"]),
+                                       tmp_path / "log.csv", {"Picking": picking}, ocel_out_path=tmp_path / "log.json")
+
+
+def created(report, kind):
+    """Values on each object at creation and the time it joined the case."""
+    joined = {join.object_id: join.at for joins, *_ in report.object_links.values()
+              for join in joins if join.object_type == kind}
+    return {obj.id: ({name: value for name, value, time in obj.attributes if time == joined[obj.id]}, joined[obj.id])
+            for obj in report.created_objects if obj.object_type == kind}
+
+
 def test_an_item_started_by_a_message_naming_its_product_gets_its_weight_and_price_at_creation(tmp_path):
     sent = ["Kindle", "iPad", "Kindle", "Echo Dot"]
-    report = warehouse_receiving(tmp_path, sent)
+    report = product_orders(tmp_path, sent)
 
-    items = received(report, "Warehouse")
+    items = created(report, "item")
     assert sorted(values["product"] for values, _ in items.values()) == sorted(sent)
     assert all(values["weight"] == WEIGHT[values["product"]] and values["price"] == PRICE[values["product"]]
                for values, _ in items.values())
@@ -241,22 +268,28 @@ def test_an_item_started_by_a_message_naming_its_product_gets_its_weight_and_pri
         objects = {obj["id"]: obj for obj in json.load(file)["objects"] if obj["type"] == "item"}
     # written on the item, at its creation
     assert all({(value["name"], value["value"]) for value in objects[item]["attributes"]} ==
-               {("weight", WEIGHT[values["product"]]), ("price", PRICE[values["product"]])} for item, (values, _) in
-               items.items())
+               {("product", values["product"]), ("weight", WEIGHT[values["product"]]), ("price", PRICE[values["product"]])}
+               for item, (values, _) in items.items())
 
 
 def test_a_drawn_value_brings_its_object_attributes_at_creation(tmp_path):
     # Sales draws each order's city in its case_attributes; a city catalogue gives the order its city's region
     regions = {"Tartu": "south", "Tallinn": "north", "Tapa": "north", "Pärnu": "west"}
     cities = [CatalogueObject(city, (("region", region),)) for city, region in regions.items()]
-    reference = Reference("city", "city", with_attributes=(("region", "region"),))
-    shop = Organization("Shop", [ProcessSpec("Sales", "testing_scripts/assets/messaging/sales.bpmn",
-                                             "testing_scripts/assets/messaging/sales.json", 20, "order",
-                                             references=(reference,))], {"city": cities})
+    with open("testing_scripts/assets/messaging/sales.json") as file:
+        settings = json.load(file)
+    settings["objects"] = {"order": {"created_by": "Start", "single": True, "attributes": {
+        "city": {"copy": "city", "catalogue": "city", "with": {"region": "region"}}}}}
+    settings["messages"]["publish"][0]["attributes"] = ["order", "city"]
+    settings["messages"]["consume"][0]["condition"][0][0]["case_attribute"] = "order"
+    path = tmp_path / "sales.json"
+    path.write_text(json.dumps(settings))
+    sales = ProcessSpec("Sales", "testing_scripts/assets/messaging/sales.bpmn", str(path), 20)
+    shop = Organization("Shop", [sales], {"city": cities})
 
     report = run_multiprocess_simulation(SimulationConfig([shop], START, 1), tmp_path / "log.csv")
 
-    orders = [values for values, _ in received(report, "Sales").values()]
+    orders = [values for values, _ in created(report, "order").values()]
     assert len(orders) == 20 and len({order["city"] for order in orders}) > 1
     assert all(order["region"] == regions[order["city"]] for order in orders)
 

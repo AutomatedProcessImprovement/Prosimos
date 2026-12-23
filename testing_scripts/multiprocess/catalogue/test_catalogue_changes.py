@@ -16,10 +16,10 @@ from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, Ca
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, with_partner
+from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management, with_partner
 from testing_scripts.multiprocess.catalogue.test_pick import PICKING, START as LOANS_START, loans_config, run
-from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, at_creation, sales_picking
-from testing_scripts.multiprocess.catalogue.test_with import PRICE, received, warehouse_receiving
+from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
+from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -142,7 +142,7 @@ def price_rise(tmp_path_factory):
     """Order Management's Sales alone, 100 orders, each picking one product per item and starting with their total
     price; every product's price rises by 10% every three days."""
     path = tmp_path_factory.mktemp("price_rise")
-    config = sales_picking(path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
+    config = sales_picking(path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"},
                                   "with": {"price": {"sum": "price"}}})
     rise = CatalogueChange("product", "price", "multiply", 1.1, every=3 * DAY)
     return run(_with_changes(config, rise), path) + (config.start_datetime,)
@@ -175,7 +175,7 @@ def test_a_value_already_given_to_a_case_doesnt_change(price_rise):
 
 def test_a_drawn_change_gives_the_same_prices_with_the_same_seed_and_changes_no_other_draw(tmp_path, price_rise):
     _, unchanged, _, _ = price_rise
-    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
+    config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"},
                                       "with": {"price": {"sum": "price"}}})
     drawn = dataclasses.replace(RISE, every=3 * DAY)
 
@@ -188,7 +188,7 @@ def test_a_drawn_change_gives_the_same_prices_with_the_same_seed_and_changes_no_
 
 def test_the_rest_of_the_run_is_as_without_the_changes(tmp_path, price_rise):
     _, changed, _, _ = price_rise
-    _, unchanged, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
+    _, unchanged, _ = run(sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"},
                                                    "with": {"price": {"sum": "price"}}}), tmp_path, "unchanged")
 
     assert changed.drop(columns="price").equals(unchanged.drop(columns="price"))
@@ -197,10 +197,10 @@ def test_the_rest_of_the_run_is_as_without_the_changes(tmp_path, price_rise):
 def test_a_received_value_brings_the_values_valid_when_the_case_is_created(tmp_path):
     # items created at 09:00, 09:10, 09:20 and 09:30; from 09:10 on, a Kindle costs 100
     sent = ["Kindle", "Kindle", "iPad", "Kindle"]
-    report = warehouse_receiving(tmp_path, sent, [CatalogueChange("product", "price", "set", 100, at=at("09:10"),
+    report = product_orders(tmp_path, sent, [CatalogueChange("product", "price", "set", 100, at=at("09:10"),
                                                                   objects=("Kindle",))])
 
-    items = sorted(received(report, "Warehouse").values(), key=lambda item: item[1])
+    items = sorted(created(report, "item").values(), key=lambda item: item[1])
     assert [(values["product"], values["price"], created.strftime("%H:%M")) for values, created in items] == [
         ("Kindle", PRICE["Kindle"], "09:00"), ("Kindle", 100, "09:10"), ("iPad", PRICE["iPad"], "09:20"),
         ("Kindle", 100, "09:30")]
@@ -290,7 +290,7 @@ def test_a_new_object_gets_the_changes_after_its_creation(growing_run):
 
 
 def test_changes_at_one_moment_give_one_timed_value_and_changes_after_the_run_none(tmp_path):
-    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"}})
+    config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
     start = config.start_datetime
     _, _, ocel = run(_with_changes(config, *(CatalogueChange("product", "price", operation, value, at=at,
                                                              objects=("Kindle",)) for operation, value, at in (
@@ -309,7 +309,9 @@ WHERE = r"organizations\[0\].catalogue_changes\[0\]"
 
 
 def _rejected(tmp_path, change, message, partner=None, catalogues=None, references=None):
-    path = config_with(tmp_path, catalogues=catalogues, references=references)
+    configure = config_with if references and any(ref.get("pick") == "new" for refs in references.values()
+                                                  for ref in refs) else management
+    path = configure(tmp_path, catalogues=catalogues, references=references)
     if partner is not None:
         path = with_partner(path, "Warehouse", partner)
     data = json.loads(path.read_text())
@@ -320,7 +322,7 @@ def _rejected(tmp_path, change, message, partner=None, catalogues=None, referenc
 
 
 def test_an_amount_between_two_numbers_is_read_as_a_range(tmp_path):
-    path = config_with(tmp_path)
+    path = management(tmp_path)
     data = json.loads(path.read_text())
     data["organizations"][0]["catalogue_changes"] = [{**CHANGE, "multiply": {"between": [1.03, 1.07]}, "round": 2}]
     path.write_text(json.dumps(data))
@@ -404,7 +406,7 @@ def test_multiply_on_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
 
 
 def test_set_on_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": [{"id": "c1", "attributes": {"segment": "retail"}}]},
+    path = management(tmp_path, catalogues={"customer": [{"id": "c1", "attributes": {"segment": "retail"}}]},
                        references={})
     data = json.loads(path.read_text())
     data["organizations"][0]["catalogue_changes"] = [{"catalogue": "customer", "attribute": "segment",
