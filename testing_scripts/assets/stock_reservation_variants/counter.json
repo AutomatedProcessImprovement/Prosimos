@@ -82,7 +82,7 @@
         "event_id": "Throw_Ask",
         "type": "ItemAsked",
         "attributes": [
-          "object_id",
+          "purchase",
           "product",
           "portion_size"
         ]
@@ -95,13 +95,22 @@
         "condition": [
           [
             {
-              "attribute": "order_id",
+              "attribute": "purchase",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "purchase"
             }
           ]
         ]
       }
     ]
+  },
+  "objects": {
+    "purchase": {
+      "created_by": "Start",
+      "single": true
+    },
+    "product": {
+      "single": true
+    }
   }
 }

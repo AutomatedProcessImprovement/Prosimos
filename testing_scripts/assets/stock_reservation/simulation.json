@@ -21,12 +21,9 @@
           "bpmn_path": "sales.bpmn",
           "json_path": "sales.json",
           "arrivals": 20,
-          "object_type": "order",
           "references": [
             {
-              "object_attribute": "products",
               "catalogue": "product",
-              "link_events": [],
               "pick": {
                 "weights": {
                   "iPhone": 2,
@@ -35,19 +32,19 @@
                 }
               },
               "quantity": {
-                "object_attribute": "items"
-              }
+                "object_attribute": "item_count"
+              },
+              "as": "products"
             },
             {
-              "object_attribute": "addition",
               "catalogue": "product",
-              "link_events": [],
               "pick": {
                 "weights": {
                   "MacBook": 1
                 }
               },
-              "quantity": 1
+              "quantity": 1,
+              "as": "addition"
             }
           ]
         },
@@ -56,10 +53,8 @@
           "bpmn_path": "warehouse.bpmn",
           "json_path": "tartu_warehouse.json",
           "arrivals": 30,
-          "object_type": "item",
           "references": [
             {
-              "object_attribute": "product",
               "catalogue": "product",
               "pick": {
                 "weights": {
@@ -76,10 +71,8 @@
           "bpmn_path": "warehouse.bpmn",
           "json_path": "tallinn_warehouse.json",
           "arrivals": 20,
-          "object_type": "item",
           "references": [
             {
-              "object_attribute": "product",
               "catalogue": "product",
               "pick": {
                 "weights": {

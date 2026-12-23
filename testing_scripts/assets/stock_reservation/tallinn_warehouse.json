@@ -132,10 +132,11 @@
           ]
         ],
         "copy": {
-          "order_id": "object_id",
           "portion_size": "portion_size"
         },
-        "qualifier": "reserved for"
+        "objects": [
+          "order"
+        ]
       }
     ],
     "publish": [
@@ -146,16 +147,43 @@
           "object_attribute": "portion_size"
         },
         "same": [
-          "order_id"
+          "order"
         ],
         "attributes": [
-          "order_id",
+          "order",
           {
-            "item_ids": "object_id"
+            "item": "item"
           }
-        ],
-        "qualifier": "shipped in"
+        ]
       }
     ]
+  },
+  "objects": {
+    "item": {
+      "created_by": "Make_Item",
+      "single": true,
+      "o2o": {
+        "product": {
+          "qualifier": "is a"
+        }
+      }
+    },
+    "product": {
+      "single": true
+    },
+    "order": {
+      "single": true,
+      "o2o": {
+        "item": {
+          "qualifier": "contains"
+        }
+      },
+      "qualifier": {
+        "default": "reserved for",
+        "by_activity": {
+          "Throw_Shipment": "shipped in"
+        }
+      }
+    }
   }
 }

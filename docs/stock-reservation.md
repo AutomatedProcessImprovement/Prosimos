@@ -4,7 +4,8 @@ An example of quotes: Sales asks for the products of each order, and the orchest
 two warehouses have on the shelf or are making, within the order's own patience, or declines. The warehouses hold
 the items they promised and ship each order's portion as one message. The models are in
 `testing_scripts/assets/stock_reservation/`; the test of the base run is
-`testing_scripts/multiprocess/examples/test_stock_reservation.py`.
+`testing_scripts/multiprocess/examples/test_stock_reservation.py`, and the scenarios and variants, each a few settings
+changed, are in `test_stock_reservation_scenarios.py` and `test_stock_reservation_variants.py` next to it.
 
 The other examples are the [Order Routing example](order-routing.md), with orders, invoices and shipments, and the
 [Order Management example](order-management.md), with orders, items and packages.
@@ -14,28 +15,28 @@ The other examples are the [Order Routing example](order-routing.md), with order
 ![Process models of the Stock Reservation example](stock-reservation-processes.svg)
 
 ```
-Sales (order)        arrivals: about one every 2 h, around the clock, 20 orders
-                     object attributes: items (1, 2 or 3), patience (1 to 5 days), products (picked from the
-                     catalogue, one per item: iPhone 2 : iPad 2 : MacBook 1), addition (one MacBook)
-                     Place order (clerk, 10 min)
-                     -> throw Quote asked: ItemQuote, a line per product, within patience days
+Sales                arrivals: about one every 2 h, around the clock, 20 orders
+                     object attributes: item_count (1, 2 or 3), patience (1 to 5 days)
+                     picks products (from the catalogue, one per item: iPhone 2 : iPad 2 : MacBook 1, kept as the
+                     list products) and an addition (one MacBook, kept as the list addition)
+                     Place order (clerk, 10 min): creates the order
+                     -> throw Quote asked: ItemQuote{order}, a line per product, within patience days
                      -> race: Quote accepted (copy portions)
                             | Quote declined -> Tell the customer (clerk, 5 min) -> end
                      -> XOR: 90% straight on | 10% Add a MacBook (clerk, 5 min; products = products + addition)
-                            -> throw Change asked: QuoteModified
+                            -> throw Change asked: QuoteModified{order}
                             -> race: Change accepted (copy portions) | Change declined
-                     -> race: Shipments received (collect as many Shipments as portions)
+                     -> race: Shipments received (collect as many Shipments as portions, receiving their items)
                               -> Close order (clerk, 5 min) -> end
-                            | timer 7 days: Gave up -> throw Order canceled: QuoteCanceled -> end
-TartuWarehouse       arrivals: one every 2 h, 30 items; product picked when the item is created
-(item)               (iPhone 3 : iPad 2 : MacBook 1)
-                     Make item (maker, 1 h)
+                            | timer 7 days: Gave up -> throw Order canceled: QuoteCanceled{order} -> end
+TartuWarehouse       arrivals: one every 2 h, 30 items; product picked when the case starts
+                     (iPhone 3 : iPad 2 : MacBook 1)
+                     Make item (maker, 1 h): creates the item, which is a product
                      -> XOR: 10% Scrap item (picker, 10 min) -> end
-                           | 90% catch On the shelf: a line of an ItemQuote for its product (copy order_id,
-                             portion_size) -> Pick item (picker, 15 min)
-                             -> throw Shipment sent: Shipment{order_id, item_ids}, fan_in by portion_size -> end
+                           | 90% catch On the shelf: a line of an ItemQuote for its product (receives the order,
+                             copy portion_size) -> Pick item (picker, 15 min)
+                             -> throw Shipment sent: Shipment{order, item}, fan_in by portion_size -> end
 TallinnWarehouse     the same model, one item every 3 h, 20 items (iPhone 1 : iPad 2 : MacBook 2)
-(item)
 ```
 
 Sales has two clerks; each warehouse has one maker and two pickers. Everyone works around the clock, and every
@@ -61,7 +62,7 @@ flowchart LR
     Sales -->|"ItemQuote, QuoteModified,<br/>QuoteCanceled"| Orchestrator
     Orchestrator -->|"QuoteAccepted{ready_by, portions}<br/>or QuoteDeclined{earliest}"| Sales
     Orchestrator -->|"the lines it reserved"| WH
-    WH -->|"Shipment{order_id, item_ids}<br/>(one per portion)"| Sales
+    WH -->|"Shipment{order, item}<br/>(one per portion)"| Sales
 ```
 
 ## How a quote is answered
@@ -90,20 +91,22 @@ to free.
 
 ## The base run
 
-With seed 1, 16 of the 20 orders are accepted and 4 declined; of the two changes, one is accepted and one declined.
-The run already tells these stories, which the test checks with their times:
+With seed 1, 14 of the 20 orders are accepted and 6 declined; of the two changes, one is accepted and one declined.
+The run tells these stories, and the first seed that tells the last one, seed 2, tells it; the test checks them with
+their times. Orders are named after the Sales case that created them, items after the warehouse case that made them:
 
-| Story                             | Order    | What happens                                                                                                                                                                                            |
-|-----------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| a quote split over two warehouses | order-0  | asks two MacBooks and an iPad at 09:10; accepted at once, ready by 19:00, in 2 portions: Tartu ships the iPad at 10:15, Tallinn both MacBooks in one Shipment at 13:15; Sales closes the order at 13:20 |
-| declined with an earliest         | order-8  | patient for 1 day, asks two MacBooks and an iPad at 01:36 on day 2; they could be ready at 14:00 the next day, past its limit: declined, and the customer is told                                       |
-| declined without an earliest      | order-13 | and orders 14 and 18: every item of one of their products that the warehouses will make is promised already                                                                                             |
-| a change accepted                 | order-6  | asks an iPad at 15:17, ready just after midnight; adds a MacBook, accepted for 12:00 on day 3; the iPad, on the shelf from 20:00, keeps its line and ships with the MacBook at 08:15 on day 3           |
-| a change declined                 | order-9  | its iPad is on the shelf when it asks, so it moves on at once; the MacBook it adds 5 minutes later is declined, since the quote is locked, and the iPad ships                                           |
-| an order that gives up, too late  | order-10 | accepted for a MacBook and an iPad, ready by 13:00 on day 3, split: Tartu's iPad moves on at once; Tallinn's MacBook is scrapped, and Tallinn makes no other; after 7 days the order cancels, too late  |
+| Story                             | Seed | Order    | What happens                                                                                                                                                                                                                                                             |
+|-----------------------------------|------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| a quote split over two warehouses | 1    | Sales-1  | asks two iPads and a MacBook at 09:26; accepted at once, ready by 22:00, in 2 portions: Tartu ships an iPad at 14:15, Tallinn the other iPad and the MacBook in one Shipment at 16:15; Sales closes the order at 16:20                                                   |
+| declined with an earliest         | 1    | Sales-8  | patient for 1 day, asks two iPhones and an iPad at 01:36 on day 2; they could be ready at 08:00 the next day, past its limit: declined, and the customer is told                                                                                                         |
+| declined without an earliest      | 1    | Sales-15 | and Sales-16 to Sales-19: every item of one of their products that the warehouses will make is promised already                                                                                                                                                          |
+| a change accepted                 | 1    | Sales-6  | asks an iPhone at 15:17, ready by 04:00 on day 3; adds a MacBook, accepted for the same time; the MacBook, on the shelf from 04:00 on day 2, takes the added line and waits for the iPhone, done at 02:00 on day 3; both ship at 02:15                                   |
+| a change declined                 | 1    | Sales-9  | its iPad is on the shelf when it asks, so it moves on at once; the MacBook it adds 5 minutes later is declined, since the quote is locked, and the iPad ships                                                                                                            |
+| an order that gives up, too late  | 2    | Sales-17 | accepted for two iPhones and an iPad, ready by 19:00 on day 3, split: Tartu's iPhones move on at 06:00; Tallinn's iPad for 16:00 is scrapped, so the one done at 19:00 takes Sales-16's older line, and Tallinn makes no other; after 7 days the order cancels, too late |
 
-order-10's Tallinn portion is the run's one broken promise: undelivered, overdue by 5 days and 15 hours when the run
-ends with the order's give-up. 10 items, made after the last order, are still on the shelves then.
+With seed 1 every promise is kept, and 14 items, made after the last order, are still on the shelves when the run
+ends. With seed 2, Sales-16's Tallinn portion ships 3 hours late, and Sales-17's is undelivered, overdue by 6 days
+and 5 hours when the run ends with the order's give-up.
 
 ## Running it
 
@@ -116,21 +119,36 @@ poetry run prosimos start-orchestration --config testing_scripts/assets/stock_re
 The run report counts the quotes' outcomes (`quotes`) and the broken promises (`broken_promises`), next to the
 messages and the stalled cases ([orchestrator.md](orchestrator.md), "Output").
 
-The object types are `order` (Sales), `item` (both warehouses: one numbering in the OCEL file, so Tartu's and
-Tallinn's items get ids of their own) and `product`, from Shop's catalogue. Five message ends have a qualifier, so
-they write events of their own ([orchestrator.md](orchestrator.md), "One event linked to many objects"):
+Each process declares its objects in the `objects` section of its JSON file ([orchestrator.md](orchestrator.md),
+"Objects"). Sales creates the `order` at Place order and picks the `product`s, and the warehouses create each
+`item` at Make item and pick its `product`. The quote's `"request": "order"` names the order the quote is for, and
+its messages carry the order's id. A warehouse case receives the order whose line its item took (On the shelf,
+`"objects": ["order"]`), and Sales receives the items of each Shipment (Shipments received, `"objects": ["item"]`).
+Created objects get ids such as `order-75b4a581eced879e`, the same in the messages, the run report and the OCEL
+file.
 
-| Event              | Linked to                                                                                               |
-|--------------------|---------------------------------------------------------------------------------------------------------|
-| Quote asked        | its order and the items that took its lines (`requests`)                                                |
-| Change asked       | its order and the items that took the lines it added (`requests`); one that is declined, its order only |
-| On the shelf       | its item, its product, and the order whose line it took (`reserved for`)                                |
-| Shipment sent      | its item, its product, and its order (`shipped in`), one per item                                       |
-| Shipments received | its order and the items of the Shipments it took then (`received shipment`), one per moment             |
+A case holds an object from the event at which it was created, received or picked, and every event of the case
+from then on links it, and so does every message throw, catch, start and end event, each written once per case,
+element and moment ([orchestrator.md](orchestrator.md), "Output"):
 
-Each Shipment received is an event of its own, so an order that gives up after some of its Shipments still shows the
-ones it got, without a task for them. The replies and the cancel have no qualifier, so they write no events.
+| Event                                                                                                                 | Linked to                                                                     |
+|-----------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| Place order, Quote asked, the replies, Tell the customer, Order declined, Add a MacBook, Change asked, Order canceled | its order (`order`); the order's products link no event (`"link_events": []`) |
+| Shipments received, one per moment it took Shipments                                                                  | its order and every item it received so far (`received shipment`)             |
+| Close order, Order delivered                                                                                          | its order and the items it received                                           |
+| Make item, Scrap item                                                                                                 | its item (`item`) and its product (`product`)                                 |
+| On the shelf, Pick item                                                                                               | its item, its product, and the order whose line it took (`reserved for`)      |
+| Shipment sent                                                                                                         | its item, its product, and its order (`shipped in`)                           |
 
-Objects are linked to each other too: each order **contains** the items that took its lines, from its quote or from a
-change (`"o2o": "contains"` on both entries), so an order that gives up after some of its Shipments contains only the
-items it got.
+The warehouses' order type names its qualifiers:
+`{"default": "reserved for", "by_activity": {"Throw_Shipment": "shipped in"}}`, and Sales's item type
+`"received shipment"`. An order that ends without canceling cancels its quote automatically at its end event, so
+Order delivered and Order declined, plain end events, send a QuoteCanceled and are written too. Each Shipments
+received is an event of its own, so an order that gives up after some of its Shipments still shows the ones it got,
+without a task for them.
+
+Objects are linked to each other when they join a case: each item **is a** product (`"o2o": {"product":
+{"qualifier": "is a"}}` on the item, when Make item creates it), and each order **contains** the items that took
+its lines, from its quote or from a change (`"o2o": {"item": {"qualifier": "contains"}}` on the warehouses' order,
+when On the shelf receives it), so an order that gives up after some of its Shipments contains only the items that
+took its lines.

@@ -142,7 +142,7 @@
   ],
   "object_attributes": [
     {
-      "name": "items",
+      "name": "item_count",
       "type": "discrete",
       "values": [
         {
@@ -204,11 +204,10 @@
         "event_id": "Throw_Quote",
         "type": "ItemQuote",
         "attributes": [
-          "object_id"
+          "order"
         ],
-        "qualifier": "requests",
-        "o2o": "contains",
         "quote": {
+          "request": "order",
           "quantity": {
             "list": "products",
             "as": "product"
@@ -228,16 +227,14 @@
         "event_id": "Throw_Modify",
         "type": "QuoteModified",
         "attributes": [
-          "object_id"
-        ],
-        "qualifier": "requests",
-        "o2o": "contains"
+          "order"
+        ]
       },
       {
         "event_id": "Throw_Cancel",
         "type": "QuoteCanceled",
         "attributes": [
-          "object_id"
+          "order"
         ]
       }
     ],
@@ -250,7 +247,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "order"
             }
           ]
         ],
@@ -266,7 +263,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "order"
             }
           ]
         ]
@@ -279,7 +276,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "order"
             }
           ]
         ],
@@ -295,7 +292,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "order"
             }
           ]
         ]
@@ -309,14 +306,28 @@
         "condition": [
           [
             {
-              "attribute": "order_id",
+              "attribute": "order",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "object_attribute": "order"
             }
           ]
         ],
-        "qualifier": "received shipment"
+        "objects": [
+          "item"
+        ]
       }
     ]
+  },
+  "objects": {
+    "order": {
+      "created_by": "Place_Order",
+      "single": true
+    },
+    "product": {
+      "link_events": []
+    },
+    "item": {
+      "qualifier": "received shipment"
+    }
   }
 }

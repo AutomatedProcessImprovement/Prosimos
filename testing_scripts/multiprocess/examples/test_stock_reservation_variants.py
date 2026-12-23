@@ -11,8 +11,8 @@ from datetime import timedelta
 import pytest
 
 from testing_scripts.multiprocess.examples.stock_reservation_runs import (
-    AFTER_TIES, HOUR, MINUTE, ON_TIME, Model, always, at, ended, every, gives_up_after, makes, messages, orders,
-    outcomes, run, taken, takes)
+    AFTER_TIES, HOUR, MINUTE, ON_TIME, Model, always, at, created, ended, every, gives_up_after, item_cases, makes,
+    messages, orders, outcomes, run, taken, takes)
 
 VARIANTS = os.path.abspath("testing_scripts/assets/stock_reservation_variants")
 DAY = timedelta(days=1)
@@ -25,8 +25,8 @@ def _told_then_asks_again(model):
 
 def test_a_modify_after_a_decline_is_accepted_against_the_original_date(tmp_path):
     # orders every 30 minutes, patient for 3 hours, which give up after 40; the MacBooks are done at 10:00 and 13:00.
-    # order-1, asking at 09:40, is declined: the 13:00 MacBook is past its limit, 12:40. Told 15 minutes later, it
-    # asks again; order-0 gave up at 09:50, so the 10:00 MacBook is free, within the original limit
+    # Sales-1, asking at 09:40, is declined: the 13:00 MacBook is past its limit, 12:40. Told 15 minutes later, it
+    # asks again; Sales-0 gave up at 09:50, so the 10:00 MacBook is free, within the original limit
     def change(settings):
         orders(settings, 2, "MacBook")
         every(settings["sales"], 30 * MINUTE)
@@ -39,15 +39,15 @@ def test_a_modify_after_a_decline_is_accepted_against_the_original_date(tmp_path
 
     report, _ = run(tmp_path, change, model=_told_then_asks_again)
 
-    assert messages(report, "order-0")[2] == (at("09:50") + AFTER_TIES, "QuoteCanceled", None)
+    assert messages(report, "Sales-0")[2] == (at("09:50") + AFTER_TIES, "QuoteCanceled", None)
     limit = at("09:40") + 3 * HOUR
-    assert messages(report, "order-1")[:5] == [(at("09:40"), "ItemQuote", ["MacBook"]),
+    assert messages(report, "Sales-1")[:5] == [(at("09:40"), "ItemQuote", ["MacBook"]),
                                                (at("09:40"), "QuoteDeclined", at("13:00")),
                                                (at("09:55"), "QuoteModified", ["MacBook"]),
                                                (at("09:55"), "QuoteAccepted", at("10:00")),
-                                               (at("10:15"), "Shipment", ("TartuWarehouse", ["item-0"]))]
+                                               (at("10:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0"]))]
     assert at("13:00") > limit >= at("10:00")
-    assert taken(report) == [(at("10:00"), "TartuWarehouse", "item-0", "QuoteModified", "order-1")]
+    assert taken(report) == [(at("10:00"), "TartuWarehouse", "TartuWarehouse-0", "QuoteModified", "Sales-1")]
     assert outcomes(report, accepted=1, declined=1, canceled=1, modified_accepted=1)
 
 
@@ -74,14 +74,14 @@ def test_a_case_ended_by_a_terminate_end_event_cancels_its_quote_automatically(t
 
     report, _ = run(tmp_path, change, model=_withdraws)
 
-    assert messages(report, "order-0") == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
+    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
                                            (at("09:10"), "QuoteAccepted", at("20:00")),
                                            (at("11:00"), "QuoteCanceled", None)]
     [cancel] = [record for record in report.message_records if record.type == "QuoteCanceled"]
     assert [publisher.element_id for publisher in cancel.publishers] == ["Withdrawn"]
     assert taken(report) == []
     assert [(case.object_id, case.waiting_since) for process, case in report.stalled
-            if process == "TartuWarehouse"] == [("item-0", at("10:00")), ("item-1", at("20:00"))]
+            if process == "TartuWarehouse"] == [("TartuWarehouse-0", at("10:00")), ("TartuWarehouse-1", at("20:00"))]
     assert outcomes(report, accepted=1, canceled=1) and report.broken_promises == {"ItemQuote": ON_TIME}
 
 
@@ -95,9 +95,11 @@ def test_an_order_that_quotes_again_after_delivery_replaces_its_quote_and_the_fi
     # Tartu's MacBooks come every 30 minutes, but its one maker takes an hour each, so they queue. The order of two,
     # at 09:10, is promised for 10:30: the second MacBook isn't made yet, and no wait is known; it is made at 11:00,
     # 30 minutes late. Delivered, the order orders again, with a 30% chance, and places a second quote at 11:30, which
-    # replaces the first; the first's late portion stays in the report. Seed 2 is the first seed that gives this story
+    # replaces the first; the first's late portion stays in the report. Seed 2 is the first seed that gives this story.
+    # Placed again, the order is the same one: it is created when the case starts, not at each Place order
     def change(settings):
         orders(settings, 1, "MacBook", items=2)
+        settings["sales"]["objects"]["order"]["created_by"] = "Start"
         makes(settings, "TartuWarehouse", "MacBook", 6)
         every(settings["tartu_warehouse"], 30 * MINUTE)
         settings["sales"]["gateway_branching_probabilities"].append({"gateway_id": "Again", "probabilities": [
@@ -105,11 +107,12 @@ def test_an_order_that_quotes_again_after_delivery_replaces_its_quote_and_the_fi
 
     report, rows = run(tmp_path, change, seed=2, model=_orders_again)
 
-    assert messages(report, "order-0") == [
+    assert messages(report, "Sales-0") == [
         (at("09:10"), "ItemQuote", ["MacBook", "MacBook"]), (at("09:10"), "QuoteAccepted", at("10:30")),
-        (at("11:15"), "Shipment", ("TartuWarehouse", ["item-0", "item-1"])),
+        (at("11:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0", "TartuWarehouse-1"])),
         (at("11:30"), "ItemQuote", ["MacBook", "MacBook"]), (at("11:30"), "QuoteAccepted", at("13:00")),
-        (at("13:15"), "Shipment", ("TartuWarehouse", ["item-2", "item-3"])), (at("13:20"), "QuoteCanceled", None)]
+        (at("13:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-2", "TartuWarehouse-3"])),
+        (at("13:20"), "QuoteCanceled", None)]
     assert ended(rows, "TartuWarehouse", "1", "Make item") == at("11:00")
     assert outcomes(report, accepted=2)
     assert report.broken_promises == {"ItemQuote": {**ON_TIME, "count": 1, "average_late": 30 * MINUTE,
@@ -118,17 +121,21 @@ def test_an_order_that_quotes_again_after_delivery_replaces_its_quote_and_the_fi
 
 def _counter(settings, walk_ins):
     """walk_ins customers of the Counter process, one an hour from 09:00, each asking a MacBook without a quote after
-    browsing for 90 minutes; the warehouses' shelf takes their ItemAsked too, as a portion of one."""
+    browsing for 90 minutes; the warehouses' shelf takes their ItemAsked too, as a portion of one, receiving the
+    purchase, which the Shipment carries back."""
     settings["simulation"]["organizations"][0]["processes"].append({
         "name": "Counter", "bpmn_path": f"{VARIANTS}/counter.bpmn", "json_path": f"{VARIANTS}/counter.json",
-        "arrivals": walk_ins, "object_type": "purchase",
-        "references": [{"object_attribute": "product", "catalogue": "product", "pick": {"weights": {"MacBook": 1}}}]})
+        "arrivals": walk_ins, "references": [{"catalogue": "product", "pick": {"weights": {"MacBook": 1}}}]})
     settings["simulation"]["consumer_groups"]["Counter"] = ["Counter"]
     for warehouse in ("tartu_warehouse", "tallinn_warehouse"):
+        settings[warehouse]["objects"]["purchase"] = {"single": True}
         settings[warehouse]["messages"]["consume"].append({
-            "event_id": "Shelf", "type": "ItemAsked",
+            "event_id": "Shelf", "type": "ItemAsked", "objects": ["purchase"],
             "condition": [[{"attribute": "product", "comparison": "=", "object_attribute": "product"}]],
-            "copy": {"order_id": "object_id", "portion_size": "portion_size"}})
+            "copy": {"portion_size": "portion_size"}})
+        [shipment] = settings[warehouse]["messages"]["publish"]
+        shipment["same"] = ["order", "purchase"]
+        shipment["attributes"] = ["order", "purchase", {"item": "item"}]
 
 
 def test_ordinary_orders_wait_for_items_no_quote_holds(tmp_path):
@@ -143,27 +150,31 @@ def test_ordinary_orders_wait_for_items_no_quote_holds(tmp_path):
 
     report, rows = run(tmp_path, change)
 
-    assert messages(report, "order-0") == [(at("09:10"), "ItemQuote", ["MacBook"] * 3),
+    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook"] * 3),
                                            (at("09:10"), "QuoteAccepted", at("14:00")),
                                            (at("13:00") + AFTER_TIES, "QuoteCanceled", None)]
-    asked = {message.id: (message.attributes["object_id"], message.time) for message in report.published
+    case_of = {purchase: case for case, purchase in created(report, "Counter", "purchase").items()}
+    asked = {message.id: (case_of[message.attributes["purchase"]], message.time) for message in report.published
              if message.type == "ItemAsked"}
-    assert sorted(asked.values()) == [("purchase-0", at("10:30")), ("purchase-1", at("11:30"))]
+    assert sorted(asked.values()) == [("Counter-0", at("10:30")), ("Counter-1", at("11:30"))]
     assert ended(rows, "TartuWarehouse", "1", "Make item") == at("12:00")
     assert sorted((asked[record.message_id][0], claimer.object_id) for record in report.message_records
                   if record.message_id in asked for claimer in record.claimers) == [
-        ("purchase-0", "item-0"), ("purchase-1", "item-1")]
+        ("Counter-0", "TartuWarehouse-0"), ("Counter-1", "TartuWarehouse-1")]
     assert taken(report) == []
-    assert [(message.time, message.attributes["order_id"], message.attributes["item_ids"])
+    made_by = item_cases(report)
+    assert [(message.time, case_of[message.attributes["purchase"]],
+             [made_by[item] for item in message.attributes["item"]])
             for message in report.published if message.type == "Shipment"] == [
-        (at("13:15") + AFTER_TIES, "purchase-0", ["item-0"]), (at("13:15") + AFTER_TIES, "purchase-1", ["item-1"])]
+        (at("13:15") + AFTER_TIES, "Counter-0", ["TartuWarehouse-0"]),
+        (at("13:15") + AFTER_TIES, "Counter-1", ["TartuWarehouse-1"])]
     assert outcomes(report, accepted=1, canceled=1)
 
 
 @pytest.mark.parametrize("within", [True, False], ids=["within its patience", "backorder"])
 def test_a_quote_without_within_is_a_backorder_accepted_however_far_its_ready_by(tmp_path, within):
-    # orders an hour apart, patient for a day; Tartu makes a MacBook every two days. order-0 gets the first, at
-    # 10:00; order-1's is done on day 3 at 10:00: past its patience, declined, unless its quote has no within
+    # orders an hour apart, patient for a day; Tartu makes a MacBook every two days. Sales-0 gets the first, at
+    # 10:00; Sales-1's is done on day 3 at 10:00: past its patience, declined, unless its quote has no within
     def change(settings):
         orders(settings, 2, "MacBook")
         every(settings["sales"], HOUR)
@@ -176,7 +187,8 @@ def test_a_quote_without_within_is_a_backorder_accepted_however_far_its_ready_by
     report, _ = run(tmp_path, change)
 
     reply = "QuoteDeclined" if within else "QuoteAccepted"
-    assert messages(report, "order-1")[:2] == [(at("10:10"), "ItemQuote", ["MacBook"]),
+    assert messages(report, "Sales-1")[:2] == [(at("10:10"), "ItemQuote", ["MacBook"]),
                                                (at("10:10"), reply, at("10:00") + 2 * DAY)]
     if not within:
-        assert messages(report, "order-1")[2] == (at("10:15") + 2 * DAY, "Shipment", ("TartuWarehouse", ["item-1"]))
+        assert messages(report, "Sales-1")[2] == (at("10:15") + 2 * DAY, "Shipment",
+                                                  ("TartuWarehouse", ["TartuWarehouse-1"]))

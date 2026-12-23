@@ -66,7 +66,7 @@ def orders(settings, count, product, items=1):
     sales = _process(settings, "Sales")
     sales["arrivals"] = count
     sales["references"][0]["pick"] = {"weights": {product: 1}}
-    always(settings["sales"], "items", items)
+    always(settings["sales"], "item_count", items)
 
 
 def makes(settings, warehouse, product, count):
@@ -98,28 +98,43 @@ def gives_up_after(sales, delay):
     sales["event_distribution"][0]["distribution_params"] = [{"value": delay.total_seconds()}]
 
 
-def messages(report, order):
-    """The order's messages, in time order: (time, type, what): the products of a quote or modify, the ready_by or
-    earliest of a reply, the warehouse and items of a Shipment, nothing for a cancel."""
+def created(report, process, object_type):
+    """Case object id, e.g. Sales-0 -> the object of the type its case created, of the process."""
+    return {join.case: join.object_id for join in report.object_links[process][0] if join.object_type == object_type}
+
+
+def item_cases(report):
+    """Item id -> the warehouse case that made it, e.g. TartuWarehouse-0."""
+    return {item: case for warehouse in ("TartuWarehouse", "TallinnWarehouse")
+            for case, item in created(report, warehouse, "item").items()}
+
+
+def messages(report, case):
+    """The messages of the order of the Sales case, e.g. Sales-0, in time order: (time, type, what): the products of a
+    quote or modify, the ready_by or earliest of a reply, the warehouse and items (their cases) of a Shipment,
+    nothing for a cancel."""
+    order, made_by = created(report, "Sales", "order")[case], item_cases(report)
     story = []
     for message in report.published:
-        if message.type == "Shipment" and message.attributes["order_id"] == order:
-            story.append((message.time, "Shipment", (message.source, message.attributes["item_ids"])))
+        if message.type == "Shipment" and message.attributes["order"] == order:
+            items = [made_by[item] for item in message.attributes["item"]]
+            story.append((message.time, "Shipment", (message.source, items)))
         elif message.source == "orchestrator" and message.attributes["request"] == order:
             story.append((message.time, message.type,
                           message.attributes.get("ready_by", message.attributes.get("earliest"))))
-        elif message.source == "Sales" and message.attributes.get("object_id") == order:
+        elif message.source == "Sales" and message.attributes.get("order") == order:
             products = [line.attributes["product"] for line in message.quote.lines] if message.quote.lines else None
             story.append((message.time, message.type, products))
     return story
 
 
 def taken(report):
-    """Each line an item took: (time, warehouse, item, the quote or modify message's type, its order), in time
-    order."""
+    """Each line an item took: (time, warehouse, item's case, the quote or modify message's type, its order's Sales
+    case), in time order."""
     sent = {message.id: message for message in report.published}
+    case_of = {order: case for case, order in created(report, "Sales", "order").items()}
     return sorted(((claimer.at, claimer.process, claimer.object_id, sent[record.message_id].type,
-                    sent[record.message_id].attributes["object_id"])
+                    case_of[sent[record.message_id].attributes["order"]])
                    for record in report.message_records if sent[record.message_id].quote is not None
                    for claimer in record.claimers), key=lambda taken: taken[0])
 
