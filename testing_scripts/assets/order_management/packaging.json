@@ -208,18 +208,39 @@
         "copy": {
           "customer": "customer"
         },
-        "append": {
-          "item_ids": "object_id"
-        },
-        "aggregate": {
-          "weight": {
-            "sum": "weight"
-          }
-        },
-        "qualifier": "item",
-        "carry": true,
-        "o2o": "contains"
+        "objects": [
+          "item"
+        ],
+        "object_attributes": {
+          "item": [
+            "weight"
+          ]
+        }
       }
     ]
+  },
+  "objects": {
+    "package": {
+      "created_by": "Create_Package",
+      "single": true,
+      "attributes": {
+        "weight": {
+          "sum": "weight",
+          "of": "item"
+        }
+      },
+      "qualifier": {
+        "default": "shipped package",
+        "by_activity": {
+          "Create_Package": "creates"
+        }
+      },
+      "o2o": {
+        "item": {
+          "qualifier": "contains"
+        }
+      }
+    },
+    "item": {}
   }
 }

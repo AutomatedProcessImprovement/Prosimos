@@ -322,7 +322,7 @@ def test_invalid_consume_objects(bpmn, objects, reason):
 ])
 def test_consume_objects_conflicts_with_object_type(tmp_path, key, value):
     path = tmp_path / "settings.json"
-    warehouse = "testing_scripts/assets/order_management/warehouse"
+    warehouse = "testing_scripts/assets/order_management_old_form/warehouse"
     with open(f"{warehouse}.json") as file:
         settings = json.load(file)
     settings["messages"]["consume"][0][key] = value

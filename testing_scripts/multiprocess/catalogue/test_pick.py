@@ -18,7 +18,7 @@ from prosimos.orchestration.catalogue.picks import Pick, drawn_catalogues
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
-from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
+from testing_scripts.multiprocess.order_management_old_form import CONFIG, order_management_config
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 ASSETS = Path("testing_scripts/assets")
@@ -59,7 +59,7 @@ def customers_of_cases(report, process):
 # Order Management
 
 def test_order_management_picks_its_customer_and_sales_json_doesnt_draw_it(tmp_path):
-    with open(ASSETS / "order_management" / "sales.json") as file:
+    with open(ASSETS / "order_management_old_form" / "sales.json") as file:
         assert "customer" not in {attribute["name"] for attribute in json.load(file)["object_attributes"]}
     [sales] = [spec for spec in SimulationConfig.from_json(CONFIG).processes if spec.name == "Sales"]
     [customer] = [reference for reference in sales.references if reference.object_attribute == "customer"]

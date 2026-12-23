@@ -210,7 +210,7 @@ def test_fan_out_on_a_consume_entry_keeps_its_own_reason(bpmn):
 
 # a process's JSON settings
 
-SALES = "testing_scripts/assets/order_management/sales"
+SALES = "testing_scripts/assets/order_management_old_form/sales"
 
 
 def _settings_rejected(tmp_path, message, change):

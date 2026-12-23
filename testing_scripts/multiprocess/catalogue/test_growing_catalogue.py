@@ -13,7 +13,7 @@ from prosimos.orchestration.catalogue.picks import NewPick
 from prosimos.orchestration.config import SimulationConfig
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.catalogue.test_pick import PICKING, POOL, customers_of_cases, loans_config, run
-from testing_scripts.multiprocess.examples.test_order_management import order_management_config
+from testing_scripts.multiprocess.order_management_old_form import order_management_config
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 CUSTOMERS = GrowingCatalogue(POOL.attributes)  # segment and credit_limit

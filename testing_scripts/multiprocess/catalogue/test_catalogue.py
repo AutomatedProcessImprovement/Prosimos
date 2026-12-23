@@ -18,7 +18,7 @@ from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess, write_
 from prosimos.orchestration.output import reference_links, tag_along
 from prosimos.orchestration.protocol import CaseObject
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
+from testing_scripts.multiprocess.order_management_old_form import CONFIG, order_management_config
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, at, settings_with
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine

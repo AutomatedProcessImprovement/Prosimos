@@ -16,7 +16,7 @@ from prosimos.orchestration.output import message_object_links
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import CaseElement, MessageRecord
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.examples.test_order_management import order_management_config, package_items
+from testing_scripts.multiprocess.order_management_old_form import order_management_config, package_items
 from testing_scripts.multiprocess.output.test_ocel_links import item_ids, items_of_orders
 from testing_scripts.multiprocess.protocol.test_message_records import verdicts_run
 

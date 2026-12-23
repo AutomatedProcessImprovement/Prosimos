@@ -17,7 +17,7 @@ from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMERS, PICKING, POOL, PRODUCTS_LIST, RATED,
                                                               loans_config, run, starting_values)
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, SALES, at_creation, sales_picking
-from testing_scripts.multiprocess.examples.test_order_management import CONFIG
+from testing_scripts.multiprocess.order_management_old_form import CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -135,8 +135,7 @@ def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path
 
 
 def test_order_management_spells_its_with_as_an_object():
-    [warehouse] = [spec for spec in SimulationConfig.from_json("testing_scripts/assets/order_management/simulation.json")
-                   .processes if spec.name == "Warehouse"]
+    [warehouse] = [spec for spec in SimulationConfig.from_json(CONFIG).processes if spec.name == "Warehouse"]
 
     assert [reference.with_attributes for reference in warehouse.references] == [(("weight", "weight"),
                                                                                    ("price", "price"))]

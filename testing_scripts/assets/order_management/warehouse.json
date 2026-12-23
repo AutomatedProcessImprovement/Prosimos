@@ -102,28 +102,31 @@
     }
   ],
   "messages": {
+    "consume": [
+      {
+        "event_id": "Start_Item",
+        "type": "ProductOrdered",
+        "objects": [
+          "product",
+          "order"
+        ],
+        "copy": {
+          "customer": "customer"
+        }
+      }
+    ],
     "publish": [
       {
         "event_id": "End_Picked",
         "type": "ItemPicked",
         "attributes": [
-          "order_id",
-          "item_index",
-          "customer",
-          "object_id",
-          "weight"
-        ]
-      }
-    ],
-    "consume": [
-      {
-        "event_id": "Start_Item",
-        "type": "ItemOrdered",
-        "copy": {
-          "order_id": "object_id",
-          "item_index": "index",
-          "customer": "customer",
-          "product": "product"
+          "item",
+          "customer"
+        ],
+        "object_attributes": {
+          "item": [
+            "weight"
+          ]
         }
       }
     ]
@@ -141,5 +144,36 @@
         }
       ]
     }
-  ]
+  ],
+  "objects": {
+    "item": {
+      "created_by": "Start_Item",
+      "single": true,
+      "attributes": {
+        "product": {
+          "copy": "product",
+          "catalogue": "product",
+          "with": {
+            "weight": "weight",
+            "price": "price"
+          }
+        }
+      },
+      "o2o": {
+        "product": {
+          "qualifier": "is a"
+        },
+        "order": {
+          "qualifier": "part of"
+        }
+      }
+    },
+    "product": {
+      "single": true
+    },
+    "order": {
+      "single": true,
+      "link_events": []
+    }
+  }
 }

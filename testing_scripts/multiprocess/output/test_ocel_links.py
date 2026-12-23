@@ -18,7 +18,7 @@ from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess, write_
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import CaseObject
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.examples.test_order_management import order_management_config, package_items
+from testing_scripts.multiprocess.order_management_old_form import order_management_config, package_items
 from testing_scripts.multiprocess.messaging.test_append import run as _run_orders
 from testing_scripts.multiprocess.messaging.test_item_verdicts import PICKING, PICKING_JSON, SALES, SALES_JSON
 from testing_scripts.multiprocess.orchestrator_settings import one_organization, with_qualifiers

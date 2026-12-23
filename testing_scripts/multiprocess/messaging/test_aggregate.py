@@ -229,7 +229,7 @@ def test_an_aggregated_attribute_counts_as_declared_so_messages_can_publish_it()
 
 
 def test_picking_an_attribute_the_process_aggregates_into_is_rejected(tmp_path):
-    with open("testing_scripts/assets/order_management/packaging.json") as file:
+    with open("testing_scripts/assets/order_management_old_form/packaging.json") as file:
         settings = json.load(file)
     settings["messages"]["consume"][0]["aggregate"] = {"segment": {"max": "customer"}}
     packaging = tmp_path / "packaging.json"

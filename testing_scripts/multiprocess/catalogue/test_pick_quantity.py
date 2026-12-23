@@ -15,7 +15,7 @@ from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMERS, PICKING, PRODUCTS_LIST
-from testing_scripts.multiprocess.examples.test_order_management import CONFIG
+from testing_scripts.multiprocess.order_management_old_form import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 PRODUCTS = {"object_attribute": "products", "catalogue": "product", "pick": "uniform"}

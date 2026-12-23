@@ -1,0 +1,145 @@
+{
+  "resource_profiles": [
+    {
+      "id": "Warehousing_team",
+      "name": "Warehousing_team",
+      "resource_list": [
+        {
+          "id": "Warehouse worker",
+          "name": "Warehouse worker",
+          "cost_per_hour": 1,
+          "amount": 2,
+          "calendar": "Staff",
+          "assigned_tasks": [
+            "Item_Out_Of_Stock",
+            "Reorder_Item",
+            "Pick_Item"
+          ]
+        }
+      ]
+    }
+  ],
+  "gateway_branching_probabilities": [
+    {
+      "gateway_id": "Stock_Check",
+      "probabilities": [
+        {
+          "path_id": "Flow_Out_Of_Stock",
+          "value": 0.2
+        },
+        {
+          "path_id": "Flow_In_Stock",
+          "value": 0.8
+        }
+      ]
+    }
+  ],
+  "task_resource_distribution": [
+    {
+      "task_id": "Item_Out_Of_Stock",
+      "resources": [
+        {
+          "resource_id": "Warehouse worker",
+          "distribution_name": "uniform",
+          "distribution_params": [
+            {
+              "value": 60
+            },
+            {
+              "value": 180
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "Reorder_Item",
+      "resources": [
+        {
+          "resource_id": "Warehouse worker",
+          "distribution_name": "uniform",
+          "distribution_params": [
+            {
+              "value": 300
+            },
+            {
+              "value": 600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "Pick_Item",
+      "resources": [
+        {
+          "resource_id": "Warehouse worker",
+          "distribution_name": "uniform",
+          "distribution_params": [
+            {
+              "value": 180
+            },
+            {
+              "value": 600
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resource_calendars": [
+    {
+      "id": "Staff",
+      "name": "Staff",
+      "time_periods": [
+        {
+          "from": "MONDAY",
+          "to": "FRIDAY",
+          "beginTime": "09:00:00",
+          "endTime": "17:00:00"
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "publish": [
+      {
+        "event_id": "End_Picked",
+        "type": "ItemPicked",
+        "attributes": [
+          "order_id",
+          "item_index",
+          "customer",
+          "object_id",
+          "weight"
+        ]
+      }
+    ],
+    "consume": [
+      {
+        "event_id": "Start_Item",
+        "type": "ItemOrdered",
+        "copy": {
+          "order_id": "object_id",
+          "item_index": "index",
+          "customer": "customer",
+          "product": "product"
+        }
+      }
+    ]
+  },
+  "event_distribution": [
+    {
+      "event_id": "Item_Restocked",
+      "distribution_name": "uniform",
+      "distribution_params": [
+        {
+          "value": 259200
+        },
+        {
+          "value": 604800
+        }
+      ]
+    }
+  ]
+}

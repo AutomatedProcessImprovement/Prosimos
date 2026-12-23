@@ -63,9 +63,33 @@ def _packages(report):
 
 
 def package_items(report):
-    """Package case id -> the case ids of the items it took, in the order it claimed them."""
-    return {package: [message.attributes["object_id"] for message, _ in claimed]
+    """Package case id -> the ids of the items it took, in the order it claimed them."""
+    return {package: [message.attributes["item"] for message, _ in claimed]
             for package, claimed in _packages(report).items()}
+
+
+def _joined(report, process):
+    """Case object id, e.g. Sales-0 -> object type -> the ids of the objects that joined the case, in order."""
+    joined = defaultdict(lambda: defaultdict(list))
+    for join in report.object_links[process][0]:
+        joined[join.case][join.object_type].append(join.object_id)
+    return joined
+
+
+def _placed(report):
+    """Order id -> when it was placed: when place order created it and sent its ProductOrdered messages."""
+    return {message.attributes["order"]: message.time for message in report.published
+            if message.type == "ProductOrdered"}
+
+
+def _ocel(written):
+    """The OCEL file, given as its path or already read."""
+    return written if isinstance(written, dict) else json.loads(Path(written).read_text())
+
+
+def _attributes(obj):
+    """An object's latest value of each attribute."""
+    return {attribute["name"]: attribute["value"] for attribute in obj["attributes"]}
 
 
 def _rows(log, process, activity=None):
@@ -88,34 +112,56 @@ def _in_staff_hours(moment):
     return moment.weekday() < 5 and OPENS <= moment.time() <= CLOSES
 
 
-def _orders(log):
-    """Sales case -> (order id, items, customer)."""
-    first = _rows(log, "Sales").groupby("case_id").first()
-    return {case: (f"order-{case}", int(row["items"]), row["customer"]) for case, row in first.iterrows()}
+def _sales_cases(log):
+    return set(_rows(log, "Sales")["case_id"])
 
 
-def test_every_order_publishes_one_item_ordered_per_item(run):
+def _products(report):
+    """Order id -> its products, one per item, as its ProductOrdered messages name them: a product picked twice is
+    one object that joined the order's case once, and two entries of its list."""
+    products = defaultdict(list)
+    for message in report.published:
+        if message.type == "ProductOrdered":
+            products[message.attributes["order"]].append(message.attributes["product"])
+    return products
+
+
+def _orders(report):
+    """Order id -> (its Sales case number, its customer, its products)."""
+    orders = {}
+    for case, joined in _joined(report, "Sales").items():
+        [order], [customer] = joined["order"], joined["customer"]
+        orders[order] = (int(case.rsplit("-", 1)[1]), customer, _products(report)[order])
+    return orders
+
+
+def test_every_order_publishes_one_product_ordered_per_item_with_its_customer(run):
     report, log, _ = run
 
-    published = defaultdict(list)
-    for message in report.published:
-        if message.type == "ItemOrdered":
-            published[message.attributes["object_id"]].append(
-                (message.attributes["index"], message.attributes["customer"]))
-    orders = _orders(log)
-    assert len(orders) == ORDERS
-    assert all(published[order] == [(index, customer) for index in range(1, items + 1)]
-               for order, items, customer in orders.values())
+    item_counts = _rows(log, "Sales").groupby("case_id")["item_count"].first()
+    orders = _orders(report)
+    assert len(orders) == len(item_counts) == ORDERS
+    for order, (case, customer, products) in orders.items():
+        assert len(products) == item_counts[case]
+        # the products picked, each object once in the order they were picked
+        assert list(dict.fromkeys(products)) == _joined(report, "Sales")[f"Sales-{case}"]["product"]
+    customers = {order: customer for order, (_, customer, _) in orders.items()}
+    assert all(message.attributes["customer"] == customers[message.attributes["order"]]
+               for message in report.published if message.type == "ProductOrdered")
 
 
-def test_every_item_case_has_its_order_id_index_and_customer(run):
-    _, log, _ = run
+def test_every_item_case_receives_one_product_and_its_order_and_copies_the_customer(run):
+    report, log, _ = run
 
-    items = _rows(log, "Warehouse").groupby("case_id").first()
-    customers = {order: customer for order, _, customer in _orders(log).values()}
-    expected = sorted((order, index) for order, count, _ in _orders(log).values() for index in range(1, count + 1))
-    assert sorted(zip(items["order_id"], items["item_index"].astype(int))) == expected
-    assert all(customer == customers[order] for order, customer in zip(items["order_id"], items["customer"]))
+    ordered = sorted((order, product) for order, (_, _, products) in _orders(report).items() for product in products)
+    customers = {order: customer for order, (_, customer, _) in _orders(report).items()}
+    logged = _rows(log, "Warehouse").groupby("case_id")["customer"].first()
+    received = []
+    for case, joined in _joined(report, "Warehouse").items():
+        [order], [product] = joined["order"], joined["product"]
+        received.append((order, product))
+        assert logged[int(case.rsplit("-", 1)[1])] == customers[order]
+    assert sorted(received) == ordered
 
 
 def test_every_package_holds_all_of_one_customer_s_waiting_items_oldest_first(run):
@@ -141,18 +187,22 @@ def test_every_package_holds_all_of_one_customer_s_waiting_items_oldest_first(ru
 def test_an_item_weighs_what_its_product_weighs_and_a_package_the_sum_of_its_items(run):
     report, _, ocel_path = run
 
-    with open(ocel_path) as file:
-        objects = {obj["id"]: obj for obj in json.load(file)["objects"]}
-    attributes = lambda obj: {attribute["name"]: attribute["value"] for attribute in obj["attributes"]}
+    objects = {obj["id"]: obj for obj in _ocel(ocel_path)["objects"]}
     items = [obj for obj in objects.values() if obj["type"] == "item"]
     for item in items:
         [product] = [relation["objectId"] for relation in item["relationships"] if relation["qualifier"] == "is a"]
-        assert {key: attributes(item)[key] for key in ("weight", "price")} == attributes(objects[product])
-    weight = {item["id"]: attributes(item)["weight"] for item in items}
-    picked = [message.attributes for message in report.published if message.type == "ItemPicked"]
-    assert all(message["weight"] == weight[message["object_id"]] for message in picked)  # what ItemPicked carries
-    for package, contents in package_items(report).items():
-        assert attributes(objects[package])["weight"] == pytest.approx(sum(weight[item] for item in contents))
+        assert _attributes(item)["product"] == product
+        assert {key: _attributes(item)[key] for key in ("weight", "price")} == _attributes(objects[product])
+    weight = {item["id"]: _attributes(item)["weight"] for item in items}
+    picked = [message for message in report.published if message.type == "ItemPicked"]
+    # what ItemPicked carries in its objects part
+    assert all(message.objects == {message.attributes["item"]: {"weight": weight[message.attributes["item"]]}}
+               for message in picked)
+    packages = _joined(report, "Packaging")
+    for case, contents in package_items(report).items():
+        [package] = packages[case]["package"]
+        assert [link["objectId"] for link in objects[package]["relationships"]] == contents  # contains
+        assert _attributes(objects[package])["weight"] == pytest.approx(sum(weight[item] for item in contents))
 
 
 def test_product_weights_are_written_only_in_the_catalogue():
@@ -163,28 +213,32 @@ def test_product_weights_are_written_only_in_the_catalogue():
             assert not any(product in settings.read_text() for product in products), settings.name
 
 
-def test_every_event_that_links_an_item_links_its_product_and_only_its_order_s_events_link_a_customer(run):
-    # tag_along on the product reference; the customer reference has none, so pay order links no customer
-    _, _, ocel_path = run
+def test_only_warehouse_events_link_a_product_and_only_place_and_confirm_order_link_a_customer(run):
+    # the Warehouse's item case holds its one product; Sales' products have link_events [], Packaging holds none, and
+    # the customer's link_events name place order and confirm order
+    _, log, ocel_path = run
 
-    with open(ocel_path) as file:
-        ocel = json.load(file)
+    ocel = _ocel(ocel_path)
+    warehouse = set(_rows(log, "Warehouse")["activity"]) | {"item ordered", "item picked"}
     object_type = {obj["id"]: obj["type"] for obj in ocel["objects"]}
-    product_of = {obj["id"]: link["objectId"] for obj in ocel["objects"] if obj["type"] == "item"
-                  for link in obj["relationships"] if link["qualifier"] == "is a"}
+    product_of = {obj["id"]: _attributes(obj)["product"] for obj in ocel["objects"] if obj["type"] == "item"}
     with_customer = set()
     for event in ocel["events"]:
         linked = [(link["objectId"], link["qualifier"]) for link in event["relationships"]]
         items = {object_id for object_id, _ in linked if object_type[object_id] == "item"}
-        assert {(object_id, qualifier) for object_id, qualifier in linked if object_type[object_id] == "product"} == {
-            (product_of[item], "product") for item in items}
+        products = {(object_id, qualifier) for object_id, qualifier in linked if object_type[object_id] == "product"}
+        if event["type"] in warehouse:
+            [item] = items
+            assert products == {(product_of[item], "product")}
+        else:
+            assert products == set()
         if any(object_type[object_id] == "customer" for object_id, _ in linked):
             with_customer.add(event["type"])
     assert with_customer == {"place order", "confirm order"}
 
 
 # the order chooses its products: Sales picks one per item, prices the order, and names each product in its
-# ItemOrdered; the Warehouse copies it, and its reference, without a pick, brings the product's weight and price
+# ProductOrdered; the Warehouse's item copies it, with the product's weight and price from the catalogue
 
 PRODUCT_PRICE = {product["id"]: product["attributes"]["price"]
                  for product in json.loads(Path(CONFIG).read_text())["organizations"][0]["catalogues"]["product"]}
@@ -201,10 +255,10 @@ def _price_at(product, moment):
     return price
 
 
-def _order_products(log):
-    """Order id -> (its products, its price), as Sales logs them."""
-    first = _rows(log, "Sales").groupby("case_id").first()
-    return {f"order-{case}": (json.loads(row["products"]), row["price"]) for case, row in first.iterrows()}
+def _order_products(report, log):
+    """Order id -> (its products, its price as Sales logs it)."""
+    prices = _rows(log, "Sales").groupby("case_id")["price"].first()
+    return {order: (products, prices[case]) for order, (case, _, products) in _orders(report).items()}
 
 
 @pytest.fixture(scope="module")
@@ -220,12 +274,14 @@ def inflation_run(tmp_path_factory):
 
 @pytest.mark.parametrize("which, orders", [("run", ORDERS), ("inflation_run", 1000)])
 def test_every_order_costs_5_plus_its_items_prices_when_it_is_placed(request, which, orders):
-    report, log, _ = request.getfixturevalue(which)
+    report, log, written = request.getfixturevalue(which)
 
-    placed = {case.object_id: case.created for process, case in report.objects if process == "Sales"}
-    items = _rows(log, "Warehouse").groupby("case_id").first()
-    item_prices = items.groupby("order_id")["price"].sum()
-    prices = _order_products(log)
+    placed = _placed(report)
+    item_prices = defaultdict(float)
+    for item in (obj for obj in _ocel(written)["objects"] if obj["type"] == "item"):
+        [order] = [link["objectId"] for link in item["relationships"] if link["qualifier"] == "part of"]
+        item_prices[order] += _attributes(item)["price"]
+    prices = _order_products(report, log)
     assert len(prices) == orders
     assert all(price == pytest.approx(5.00 + sum(_price_at(product, placed[order]) for product in products))
                and price == pytest.approx(5.00 + item_prices[order]) for order, (products, price) in prices.items())
@@ -233,11 +289,11 @@ def test_every_order_costs_5_plus_its_items_prices_when_it_is_placed(request, wh
 
 def test_orders_for_the_same_product_placed_months_apart_have_different_prices(inflation_run):
     report, log, _ = inflation_run
-    placed = {case.object_id: case.created for process, case in report.objects if process == "Sales"}
+    placed = _placed(report)
 
     # orders of one item, by product: (rises before it was placed, its price)
     single = defaultdict(set)
-    for order, (products, price) in _order_products(log).items():
+    for order, (products, price) in _order_products(report, log).items():
         if len(products) == 1:
             single[products[0]].add(((placed[order] - START) // RISE_EVERY, price))
 
@@ -261,42 +317,37 @@ def test_the_ocel_file_shows_each_product_s_price_history(inflation_run):
             ("price", _price_at(product["id"], moment), moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")) for moment in moments]
 
 
-def test_each_item_s_product_is_one_of_its_order_s_products_as_often_as_the_list_holds_it(run):
-    _, log, _ = run
+def test_each_item_is_part_of_its_order_and_its_products_are_the_order_s_as_often_as_the_list_holds_them(run):
+    report, log, ocel_path = run
 
-    items = _rows(log, "Warehouse").groupby("case_id").first()
-    assert all(Counter(products) == Counter(items[items["order_id"] == order]["product"])
-               for order, (products, _) in _order_products(log).items())
+    products = defaultdict(list)
+    for item in (obj for obj in _ocel(ocel_path)["objects"] if obj["type"] == "item"):
+        [order] = [link["objectId"] for link in item["relationships"] if link["qualifier"] == "part of"]
+        products[order].append(_attributes(item)["product"])
+    assert {order: Counter(listed) for order, listed in products.items()} == {
+        order: Counter(listed) for order, (listed, _) in _order_products(report, log).items()}
 
 
-def test_each_product_object_appears_once_linked_from_place_order_and_pick_item(run):
-    _, log, ocel_path = run
+def test_each_product_object_appears_once_and_each_pick_item_links_its_item_s_product(run):
+    _, _, ocel_path = run
 
-    with open(ocel_path) as file:
-        ocel = json.load(file)
-    products = [obj["id"] for obj in ocel["objects"] if obj["type"] == "product"]
-    assert sorted(products) == sorted(PRODUCT_PRICE)  # each once
+    ocel = _ocel(ocel_path)
+    assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "product") == sorted(PRODUCT_PRICE)
     object_type = {obj["id"]: obj["type"] for obj in ocel["objects"]}
-    linked = defaultdict(set)  # (event type, its own object) -> the products it links
-    for event in ocel["events"]:
-        own = event["relationships"][0]["objectId"]
-        linked[(event["type"], own)].update(link["objectId"] for link in event["relationships"]
-                                            if object_type[link["objectId"]] == "product")
-    product_of_item = {f"item-{case}": row["product"]
-                       for case, row in _rows(log, "Warehouse").groupby("case_id").first().iterrows()}
-    # an order's place order event links its items, and so their products
-    assert all(linked[("place order", order)] == set(products)
-               for order, (products, _) in _order_products(log).items())
-    assert all(linked[("pick item", item)] == {product} for item, product in product_of_item.items())
+    product_of = {obj["id"]: _attributes(obj)["product"] for obj in ocel["objects"] if obj["type"] == "item"}
+    picks = [event for event in ocel["events"] if event["type"] == "pick item"]
+    assert len(picks) == len(product_of)
+    for event in picks:
+        linked = {object_type[link["objectId"]]: link["objectId"] for link in event["relationships"]}
+        assert linked == {"item": linked["item"], "product": product_of[linked["item"]]}
 
 
 def test_the_order_s_price_is_written_as_an_object_attribute(run):
-    _, log, ocel_path = run
+    report, log, ocel_path = run
 
-    with open(ocel_path) as file:
-        orders = {obj["id"]: obj for obj in json.load(file)["objects"] if obj["type"] == "order"}
+    orders = {obj["id"]: obj for obj in _ocel(ocel_path)["objects"] if obj["type"] == "order"}
     assert all([(value["name"], value["value"]) for value in orders[order]["attributes"]]
-               == [("price", pytest.approx(price))] for order, (_, price) in _order_products(log).items())
+               == [("price", pytest.approx(price))] for order, (_, price) in _order_products(report, log).items())
 
 
 def test_pm4py_reads_the_simulated_file(run):
@@ -314,7 +365,8 @@ def test_pm4py_reads_the_simulated_file(run):
 def test_every_order_ends_paid(run):
     report, log, _ = run
 
-    assert set(_rows(log, "Sales", "pay order")["case_id"]) == set(_orders(log))
+    assert set(_rows(log, "Sales", "pay order")["case_id"]) == _sales_cases(log)
+    assert len(_sales_cases(log)) == ORDERS
     assert not any(process == "Sales" for process, _ in report.stalled)
 
 
@@ -328,7 +380,7 @@ def test_after_confirmation_and_each_reminder_an_order_waits_for_the_customer_or
     done = reminders["end_time"].apply(sorted)
     assert 0 < len(due) < len(confirmed)  # some orders were reminded, not all
     waited = []
-    for order in _orders(log):
+    for order in _sales_cases(log):
         # each choice is made when the confirmation or the previous reminder is done
         chosen = [confirmed[order]] + done.get(order, [])
         assert [earlier + REMINDER_GAP for earlier in chosen[:-1]] == due.get(order, [])

@@ -7,7 +7,7 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.prosimos_engine import load_process
 
-_WAREHOUSE = Path("testing_scripts/assets/order_management/warehouse.bpmn")
+_WAREHOUSE = Path("testing_scripts/assets/order_management_old_form/warehouse.bpmn")
 _ITEM = {"created_by": "Start_Item", "quantity": {"list": "lines", "as": "line"},
          "attributes": {"weight": {"copy": "mass"}}}
 _FAN_OUT = {"list": "item", "as": "selected"}

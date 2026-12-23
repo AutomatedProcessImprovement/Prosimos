@@ -125,7 +125,7 @@
   ],
   "object_attributes": [
     {
-      "name": "items",
+      "name": "item_count",
       "type": "discrete",
       "values": [
         {
@@ -191,19 +191,15 @@
     "publish": [
       {
         "event_id": "Throw_ItemOrdered",
-        "type": "ItemOrdered",
+        "type": "ProductOrdered",
         "fan_out": {
-          "list": "products",
+          "list": "product",
           "as": "product"
         },
         "attributes": [
-          "object_id",
-          "index",
+          "order",
           "customer"
-        ],
-        "qualifier": "item",
-        "carry": true,
-        "o2o": "comprises"
+        ]
       }
     ]
   },
@@ -232,5 +228,32 @@
         }
       ]
     }
-  ]
+  ],
+  "objects": {
+    "order": {
+      "created_by": "Throw_ItemOrdered",
+      "single": true,
+      "attributes": {
+        "price": {
+          "copy": "price"
+        }
+      },
+      "o2o": {
+        "customer": {
+          "qualifier": "places",
+          "reverse": true
+        }
+      }
+    },
+    "customer": {
+      "single": true,
+      "link_events": [
+        "Throw_ItemOrdered",
+        "Confirm_Order"
+      ]
+    },
+    "product": {
+      "link_events": []
+    }
+  }
 }
