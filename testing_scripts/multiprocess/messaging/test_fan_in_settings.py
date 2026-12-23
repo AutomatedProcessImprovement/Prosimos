@@ -13,7 +13,7 @@ from testing_scripts.multiprocess.messaging.test_messaging_parser import (  # no
     bpmn, consume, publish)
 
 DECLARED = {"order_id", "items", "weight"}
-ORDER_PICKED = {"fan_in": {"object_attribute": "items"}, "same": ["order_id"],
+ORDER_PICKED = {"fan_in": {"case_attribute": "items"}, "same": ["order_id"],
                 "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}
 
 
@@ -47,15 +47,15 @@ def test_an_entry_without_fan_in_doesnt_fan_in(bpmn):
 
 
 @pytest.mark.parametrize("fan_in, message", [
-    (0, r"'fan_in' must be a whole number of at least 1 or \{\"object_attribute\": <object attribute>\}, or "
-        r"\{\"min\": <whole number>, \"max\": <whole number or object_attribute>\}, got 0"),
+    (0, r"'fan_in' must be a whole number of at least 1 or \{\"case_attribute\": <case attribute>\}, or "
+        r"\{\"min\": <whole number>, \"max\": <whole number or case_attribute>\}, got 0"),
     (1.5, r"'fan_in' must be a whole number of at least 1 .*, got 1.5"),
     ("3", r"'fan_in' must be a whole number of at least 1 .*, got '3'"),
     ({}, r"'fan_in' must be a whole number of at least 1 .*, got \{\}"),
-    ({"object_attribute": "lines"}, r"'fan_in' object_attribute 'lines' is not a declared object, global or event "
+    ({"case_attribute": "lines"}, r"'fan_in' case_attribute 'lines' is not a declared case, global or event "
                                     r"attribute"),
-    ({"object_atribute": "items"}, r"messages.publish\[0\].fan_in: unknown key 'object_atribute'; allowed: max, min, "
-                                   r"object_attribute$"),
+    ({"case_atribute": "items"}, r"messages.publish\[0\].fan_in: unknown key 'case_atribute'; allowed: "
+                                 r"case_attribute, max, min$"),
 ])
 def test_an_invalid_fan_in_is_rejected(bpmn, fan_in, message):
     _rejected(bpmn, message, **{**ORDER_PICKED, "fan_in": fan_in})
@@ -77,8 +77,8 @@ def test_without_same_a_plain_name_is_rejected(bpmn):
 
 
 @pytest.mark.parametrize("same, message", [
-    (["customer"], r"'same' names 'customer', not declared as an object, global or event attribute"),
-    ([], r"'same' must be a non-empty list of object attribute names, got \[\]"),
+    (["customer"], r"'same' names 'customer', not declared as a case, global or event attribute"),
+    ([], r"'same' must be a non-empty list of case attribute names, got \[\]"),
     (["order_id", "order_id"], r"'same' lists order_id more than once"),
 ])
 def test_an_invalid_same_is_rejected(bpmn, same, message):
@@ -109,15 +109,15 @@ def test_fan_in_together_with_fan_out_is_rejected(bpmn):
 
 
 @pytest.mark.parametrize("attributes, message", [
-    ([{"item_ids": "item_id"}], r"'item_id' not declared as an object, global or event attribute"),
+    ([{"item_ids": "item_id"}], r"'item_id' not declared as a case, global or event attribute"),
     ([{"total_weight": {"avg": "weight"}}], r"messages.publish\[0\].attributes.total_weight: unknown key 'avg'; "
                                             r"allowed: count, initial, max, min, sum$"),
-    ([{"total_weight": {"sum": "weight", "max": "weight"}}], r"attribute 'total_weight' must be one function and an "
-                                                             r"object attribute"),
+    ([{"total_weight": {"sum": "weight", "max": "weight"}}], r"attribute 'total_weight' must be one function and a "
+                                                             r"case attribute"),
     ([{"total_weight": {"sum": "weight", "initial": "5"}}], r"attribute 'total_weight' initial must be a number, "
                                                             r"got '5'"),
-    ([{"total_weight": 3}], r"attribute 'total_weight' must be an object attribute, whose values go into a list, "
-                            r"or \{<function>: <object attribute>\}, got 3"),
+    ([{"total_weight": 3}], r"attribute 'total_weight' must be a case attribute, whose values go into a list, "
+                            r"or \{<function>: <case attribute>\}, got 3"),
     (["order_id", {"order_id": "object_id"}], r"'attributes' sends 'order_id' more than once"),
     ([3], r"'attributes' of a fan-in entry must list attribute names"),
 ])
@@ -162,7 +162,7 @@ def test_a_deadline_without_fan_in_is_rejected(bpmn):
 
 
 def test_min_and_max_with_a_deadline(bpmn):
-    point = _parsed(bpmn, **{**ORDER_PICKED, "fan_in": {"min": 2, "max": {"object_attribute": "items"}},
+    point = _parsed(bpmn, **{**ORDER_PICKED, "fan_in": {"min": 2, "max": {"case_attribute": "items"}},
                              "deadline": {"days": 2}})
 
     assert (point.fan_in_min, point.fan_in, point.fan_in_attribute) == (2, None, "items")
@@ -170,7 +170,7 @@ def test_min_and_max_with_a_deadline(bpmn):
 
 
 def test_a_min_read_from_an_attribute(bpmn):
-    point = _parsed(bpmn, **{**ORDER_PICKED, "fan_in": {"min": {"object_attribute": "items"}, "max": 5},
+    point = _parsed(bpmn, **{**ORDER_PICKED, "fan_in": {"min": {"case_attribute": "items"}, "max": 5},
                              "deadline": {"days": 2}})
 
     assert (point.fan_in_min, point.fan_in_min_attribute, point.fan_in) == (None, "items", 5)
@@ -190,18 +190,18 @@ def test_min_without_a_deadline_is_rejected(bpmn):
     ({"min": 6, "max": 5}, r"'fan_in' min 6 is above max 5"),
     ({"min": 2}, r"'fan_in' needs both min and max, e\.g\. \{\"min\": 2, \"max\": 5\}, got \{'min': 2\}"),
     ({"max": 5}, r"'fan_in' needs both min and max"),
-    ({"min": 0, "max": 5}, r"'fan_in' min must be a whole number of at least 1 or \{\"object_attribute\": <object "
+    ({"min": 0, "max": 5}, r"'fan_in' min must be a whole number of at least 1 or \{\"case_attribute\": <case "
                            r"attribute>\}, got 0"),
-    ({"min": {"object_attribute": "lines"}, "max": 5}, r"'fan_in' min object_attribute 'lines' is not a declared"),
+    ({"min": {"case_attribute": "lines"}, "max": 5}, r"'fan_in' min case_attribute 'lines' is not a declared"),
     ({"min": {"atribute": "items"}, "max": 5}, r"messages.publish\[0\].fan_in.min: unknown key 'atribute'; allowed: "
-                                              r"object_attribute$"),
-    ({"min": 2, "max": 0}, r"'fan_in' max must be a whole number of at least 1 or \{\"object_attribute\": <object "
+                                              r"case_attribute$"),
+    ({"min": 2, "max": 0}, r"'fan_in' max must be a whole number of at least 1 or \{\"case_attribute\": <case "
                            r"attribute>\}, got 0"),
-    ({"min": 2, "max": {"object_attribute": "lines"}}, r"'fan_in' max object_attribute 'lines' is not a declared"),
+    ({"min": 2, "max": {"case_attribute": "lines"}}, r"'fan_in' max case_attribute 'lines' is not a declared"),
     ({"min": 2, "max": {"atribute": "items"}}, r"messages.publish\[0\].fan_in.max: unknown key 'atribute'; allowed: "
-                                              r"object_attribute$"),
-    ({"min": 2, "max": 5, "object_attribute": "items"}, r"messages.publish\[0\].fan_in: unknown key "
-                                                        r"'object_attribute'; allowed: max, min$"),
+                                              r"case_attribute$"),
+    ({"min": 2, "max": 5, "case_attribute": "items"}, r"messages.publish\[0\].fan_in: unknown key "
+                                                        r"'case_attribute'; allowed: max, min$"),
 ])
 def test_an_invalid_min_or_max_is_rejected(bpmn, fan_in, message):
     _rejected(bpmn, message, **{**ORDER_PICKED, "fan_in": fan_in, "deadline": {"days": 2}})

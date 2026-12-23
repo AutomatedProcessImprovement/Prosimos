@@ -189,7 +189,7 @@ def test_an_item_terminated_before_its_part_never_counts(tmp_path):
 def test_an_invalid_size_counts_as_1_with_one_warning(tmp_path):
     def half_items(settings):
         del settings["messages"]["consume"][0]["copy"]["items"]
-        settings["object_attributes"].append({"name": "items", "type": "continuous", "values": {
+        settings["case_attributes"].append({"name": "items", "type": "continuous", "values": {
             "distribution_name": "fix", "distribution_params": [{"value": 2.5}]}})
 
     report, log = _run(tmp_path, half_items)
@@ -220,7 +220,7 @@ def test_the_first_parts_size_decides_and_another_size_gets_one_warning(tmp_path
 
 def test_a_value_that_isnt_a_number_is_left_out_of_a_sum_with_one_warning(tmp_path):
     def weight_as_text(settings):
-        settings["object_attributes"][0] = {"name": "weight", "type": "discrete", "values": [
+        settings["case_attributes"][0] = {"name": "weight", "type": "discrete", "values": [
             {"key": "light", "value": 1}]}
 
     report, _ = _run(tmp_path, weight_as_text)

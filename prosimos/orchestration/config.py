@@ -68,7 +68,7 @@ def _checked_ocel_attributes(organizations):
             continue
         with open(spec.json_path) as file:
             settings = json.load(file)
-        has = {entry.get("name") for entry in settings.get("object_attributes", [])}
+        has = {entry.get("name") for entry in settings.get("case_attributes", [])}
         has.update(reference.picked_into for reference in spec.references if reference.pick is not None)
         has.update(reference.as_name for reference in spec.references if reference.as_name is not None)
         has.update(name for reference in spec.references for name in brought_names(reference))
@@ -421,9 +421,9 @@ def _reference(path, where, entry, with_objects=False):
         pick = NewShare(pick["new_share"])
     quantity = entry.get("quantity")
     if isinstance(quantity, dict):
-        _check_keys(path, f"{where}.quantity", quantity, {"object_attribute"})
-        if isinstance(quantity.get("object_attribute"), str):
-            quantity = QuantityFrom(quantity["object_attribute"])
+        _check_keys(path, f"{where}.quantity", quantity, {"case_attribute"})
+        if isinstance(quantity.get("case_attribute"), str):
+            quantity = QuantityFrom(quantity["case_attribute"])
     with_attributes = entry.get("with", ())
     if isinstance(with_attributes, dict):  # anything else is rejected when the configuration is checked
         with_attributes = tuple((name, _computed(source)) for name, source in with_attributes.items())

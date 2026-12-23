@@ -69,12 +69,12 @@ def test_a_process_not_started_by_messages_needs_arrivals_and_an_arrival_distrib
         _load(f"{ASSETS}/sales.bpmn", str(no_arrivals), arrivals=5)
 
 
-def test_a_start_condition_may_not_use_object_attributes(tmp_path):
+def test_a_start_condition_may_not_use_case_attributes(tmp_path):
     on_case = _warehouse_settings(tmp_path, lambda settings: _start_entry(settings)["condition"].append(
-        [{"attribute": "order_id", "comparison": "=", "object_attribute": "order_id"}]))
+        [{"attribute": "order_id", "comparison": "=", "case_attribute": "order_id"}]))
 
     with pytest.raises(InvalidSimScenarioException, match="the condition of a start event may only use fixed values "
-                                                          "and source, not object_attribute"):
+                                                          "and source, not case_attribute"):
         _load(WAREHOUSE, on_case)
 
 
@@ -87,8 +87,8 @@ def test_a_start_condition_may_use_source(tmp_path):
 
 @pytest.mark.parametrize("copy, reason", [
     ({"object_id": "order_id"}, "'copy' can't set object_id, which is reserved"),
-    (["order_id"], "'copy' must map object attribute names to message attribute names"),
-    ({"order_id": ""}, "'copy' must map object attribute names to message attribute names"),
+    (["order_id"], "'copy' must map case attribute names to message attribute names"),
+    ({"order_id": ""}, "'copy' must map case attribute names to message attribute names"),
 ])
 def test_copy_maps_object_attributes_to_message_attributes(tmp_path, copy, reason):
     settings = _warehouse_settings(tmp_path, lambda settings: _start_entry(settings).update(copy=copy))
@@ -100,7 +100,7 @@ def test_copy_maps_object_attributes_to_message_attributes(tmp_path, copy, reaso
 def test_without_copy_publishing_order_id_is_rejected(tmp_path):
     no_copy = _warehouse_settings(tmp_path, lambda settings: _start_entry(settings).pop("copy"))
 
-    with pytest.raises(InvalidSimScenarioException, match="'order_id' not declared as an object, global or event attribute"):
+    with pytest.raises(InvalidSimScenarioException, match="'order_id' not declared as a case, global or event attribute"):
         _load(WAREHOUSE, no_copy)
 
 

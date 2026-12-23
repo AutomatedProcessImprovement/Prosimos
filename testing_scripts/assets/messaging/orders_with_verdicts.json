@@ -64,7 +64,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "items",
       "type": "continuous",
@@ -84,7 +84,7 @@
         "event_id": "Throw_Items",
         "type": "ItemOrdered",
         "fan_out": {
-          "object_attribute": "items"
+          "case_attribute": "items"
         },
         "attributes": [
           "object_id",
@@ -95,7 +95,7 @@
         "event_id": "Throw_Shipped",
         "type": "Shipped",
         "fan_out": {
-          "object_attribute": "items"
+          "case_attribute": "items"
         },
         "attributes": [
           "object_id",
@@ -106,7 +106,7 @@
         "event_id": "Throw_Cancelled",
         "type": "Cancelled",
         "fan_out": {
-          "object_attribute": "items"
+          "case_attribute": "items"
         },
         "attributes": [
           "object_id",
@@ -123,12 +123,12 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ],
         "collect": {
-          "object_attribute": "items"
+          "case_attribute": "items"
         }
       }
     ]

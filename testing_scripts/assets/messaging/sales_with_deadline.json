@@ -106,7 +106,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "city",
       "type": "discrete",
@@ -140,7 +140,7 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]

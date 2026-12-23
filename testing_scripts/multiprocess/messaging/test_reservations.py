@@ -48,13 +48,13 @@ def warehouse(tmp_path, product="iPhone", items=3, source=None, straight=False, 
         "arrival_time_calendar": always, "gateway_branching_probabilities": [],
         "task_resource_distribution": [{"task_id": task_id, "resources": [task]} for task_id in ("Make_Item", "Ship")],
         "resource_calendars": [{"id": "Always", "name": "Always", "time_periods": always}],
-        "object_attributes": [{"name": "product", "type": "discrete", "values": [{"key": product, "value": 1}]}],
+        "case_attributes": [{"name": "product", "type": "discrete", "values": [{"key": product, "value": 1}]}],
         "messages": {"consume": [{"event_id": "Shelf", "type": "ItemQuote", "copy": {"order_id": "object_id"},
                                   "condition": [
-            [{"attribute": "product", "comparison": "=", "object_attribute": "product"}]
+            [{"attribute": "product", "comparison": "=", "case_attribute": "product"}]
             + ([{"attribute": "source", "comparison": "=", "value": source}] if source else [])]},
             {"event_id": "Shelf", "type": "ItemOrdered", "condition": [
-                [{"attribute": "product", "comparison": "=", "object_attribute": "product"}]]}]}}))
+                [{"attribute": "product", "comparison": "=", "case_attribute": "product"}]]}]}}))
     spec = ProcessSpec("Warehouse", str(tmp_path / "warehouse.bpmn"), str(tmp_path / "warehouse.json"), items, "item")
     return ProsimosEngine(spec, START, seed=1)
 

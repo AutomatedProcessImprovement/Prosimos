@@ -47,7 +47,7 @@ def _settings(tmp_path, change, base=SALES_JSON):
 
 def _items(value):
     def change(settings):
-        settings["object_attributes"][0]["values"]["distribution_params"] = [{"value": value}]
+        settings["case_attributes"][0]["values"]["distribution_params"] = [{"value": value}]
     return change
 
 
@@ -135,12 +135,12 @@ def test_fan_out_on_a_start_or_catch_event_is_rejected(tmp_path, bpmn_path, base
 
 
 @pytest.mark.parametrize("fan_out, message", [
-    (-1, r"'fan_out' must be either a whole number of at least 0, \{\"object_attribute\": <object attribute>\} or "
-         r"\{\"list\": <object attribute>, \"as\": <attribute name>\}, got -1"),
+    (-1, r"'fan_out' must be either a whole number of at least 0, \{\"case_attribute\": <case attribute>\} or "
+         r"\{\"list\": <case attribute>, \"as\": <attribute name>\}, got -1"),
     (1.5, r"'fan_out' must be either a whole number of at least 0, .*, got 1.5"),
     ("2", r"'fan_out' must be either a whole number of at least 0, .*, got '2'"),
     ({}, r"'fan_out' must be either a whole number of at least 0, .*, got \{\}"),
-    ({"object_attribute": "weight"}, r"'fan_out' object_attribute 'weight' is not a declared object, global or event attribute"),
+    ({"case_attribute": "weight"}, r"'fan_out' case_attribute 'weight' is not a declared case, global or event attribute"),
 ])
 def test_an_invalid_fan_out_is_rejected(tmp_path, fan_out, message):
     def invalid(settings):

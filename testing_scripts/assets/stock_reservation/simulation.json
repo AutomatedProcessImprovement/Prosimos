@@ -32,7 +32,7 @@
                 }
               },
               "quantity": {
-                "object_attribute": "item_count"
+                "case_attribute": "item_count"
               },
               "as": "products"
             },

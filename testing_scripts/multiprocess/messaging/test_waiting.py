@@ -89,7 +89,7 @@ def _waiting_for_order(tmp_path, single, created_by="Take_Order"):
         settings["objects"] = {"order": {"single": single, "created_by": created_by, "quantity": 1 if single else 2}}
         settings["messages"]["publish"][0]["attributes"] = ["order"]
         settings["messages"]["consume"][0]["condition"] = [
-            [{"attribute": "order_id", "comparison": "=", "object_attribute": "order"}]
+            [{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]
         ]
 
     engine, _ = _sales(1, json_path=_settings(tmp_path, change))

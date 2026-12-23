@@ -110,7 +110,7 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]

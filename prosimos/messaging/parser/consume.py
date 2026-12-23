@@ -6,15 +6,15 @@ from prosimos.messaging.model import AGGREGATE_FUNCTIONS, COMPARISONS, Condition
 from prosimos.messaging.parser.common import (check_keys, distinct_names, fail, is_number, is_whole_number,
                                               is_whole_number_of_at_least_one)
 
-TERM_KEYS = {"attribute", "comparison", "value", "object_attribute"}
+TERM_KEYS = {"attribute", "comparison", "value", "case_attribute"}
 
 
 def check_start(where, point):
     # at the start there is no case to compare with yet
-    on_case = [term.attribute for alternative in point.condition or () for term in alternative if term.object_attribute]
+    on_case = [term.attribute for alternative in point.condition or () for term in alternative if term.case_attribute]
     if on_case:
         fail(f"{where}: the condition of a start event may only use fixed values and source, not "
-              f"object_attribute (there is no object yet), but its terms on {', '.join(map(repr, on_case))} do")
+              f"case_attribute (there is no case yet), but its terms on {', '.join(map(repr, on_case))} do")
 
 
 def read_capacity(entry, where, starts_case):
@@ -88,18 +88,18 @@ def read_collect(entry, where, starts_case):
                   f"couldn't take any")
         return low, low_attribute, high, high_attribute
     if isinstance(collect, dict):
-        check_keys(f"{where}.collect", collect, {"object_attribute", "min", "max"})
+        check_keys(f"{where}.collect", collect, {"case_attribute", "min", "max"})
     if not isinstance(collect, dict) or len(collect) != 1:
         if is_whole_number(collect, minimum=0):
             return int(collect), None, None, None
-        fail(f"{where}: 'collect' must be either a whole number of at least 0, \"all\", {{\"object_attribute\": <object "
+        fail(f"{where}: 'collect' must be either a whole number of at least 0, \"all\", {{\"case_attribute\": <case "
               f"attribute>}} or {{\"min\": <bound>, \"max\": <bound>}} with each bound a number or "
-              f"{{\"object_attribute\": <object attribute>}}")
+              f"{{\"case_attribute\": <case attribute>}}")
     if "max" in collect:
         fail(f"{where}: 'collect' max needs a min, e.g. {{\"min\": 1, \"max\": {collect['max']!r}}}")
-    if not isinstance(collect["object_attribute"], str) or not collect["object_attribute"]:
-        fail(f"{where}: 'collect' object_attribute must be an object attribute name")
-    return 1, collect["object_attribute"], None, None
+    if not isinstance(collect["case_attribute"], str) or not collect["case_attribute"]:
+        fail(f"{where}: 'collect' case_attribute must be a case attribute name")
+    return 1, collect["case_attribute"], None, None
 
 
 def read_objects(entry, where):
@@ -126,12 +126,12 @@ def read_same(entry, where, kind="message"):
 def _bound(collect, name, where):
     bound = collect[name]
     if isinstance(bound, dict):
-        check_keys(f"{where}.collect.{name}", bound, {"object_attribute"})
-        if isinstance(bound.get("object_attribute"), str) and bound["object_attribute"]:
-            return 1, bound["object_attribute"]
+        check_keys(f"{where}.collect.{name}", bound, {"case_attribute"})
+        if isinstance(bound.get("case_attribute"), str) and bound["case_attribute"]:
+            return 1, bound["case_attribute"]
     elif is_whole_number(bound, minimum=0):
         return int(bound), None
-    fail(f"{where}: 'collect' {name} must be a whole number of at least 0 or {{\"object_attribute\": <object "
+    fail(f"{where}: 'collect' {name} must be a whole number of at least 0 or {{\"case_attribute\": <case "
           f"attribute>}}, got {bound!r}")
 
 
@@ -150,7 +150,7 @@ def read_copy(entry, where, key="copy"):
     copy = entry.get(key, {})
     if not isinstance(copy, dict) or not all(isinstance(target, str) and target and isinstance(source, str) and source
                                              for target, source in copy.items()):
-        fail(f"{where}: '{key}' must map object attribute names to message attribute names")
+        fail(f"{where}: '{key}' must map case attribute names to message attribute names")
     if "object_id" in copy:
         fail(f"{where}: '{key}' can't set object_id, which is reserved for the object's own id")
     return tuple(copy.items())
@@ -164,7 +164,7 @@ def read_append(entry, where, case_attributes):
               f"overwritten by each message or a list that each message adds to")
     drawn = [target for target, _ in append if target in case_attributes]
     if drawn:
-        fail(f"{where}: append adds to {', '.join(map(repr, drawn))}, which object_attributes declares: an appended "
+        fail(f"{where}: append adds to {', '.join(map(repr, drawn))}, which case_attributes declares: an appended "
               f"attribute is a list that starts empty, not a drawn value")
     return append
 
@@ -173,7 +173,7 @@ def read_aggregate(entry, where, case_attributes):
     aggregate = entry.get("aggregate", {})
     if not isinstance(aggregate, dict) or not all(isinstance(target, str) and target and isinstance(spec, dict)
                                                   for target, spec in aggregate.items()):
-        fail(f"{where}: 'aggregate' must map object attribute names to {{<function>: <message attribute>}}")
+        fail(f"{where}: 'aggregate' must map case attribute names to {{<function>: <message attribute>}}")
     if "object_id" in aggregate:
         fail(f"{where}: 'aggregate' can't set object_id, which is reserved for the object's own id")
     result = []
@@ -195,7 +195,7 @@ def read_aggregate(entry, where, case_attributes):
                   f"computed over the messages claimed, which {key} would overwrite")
     drawn = [target for target, *_ in result if target in case_attributes]
     if drawn:
-        fail(f"{where}: aggregate writes {', '.join(map(repr, drawn))}, which object_attributes declares: an "
+        fail(f"{where}: aggregate writes {', '.join(map(repr, drawn))}, which case_attributes declares: an "
               f"aggregated attribute is computed over the messages claimed, not a drawn value")
     return tuple(result)
 
@@ -281,10 +281,10 @@ def _term(term, where):
         fail(f"{where}: 'attribute' must be a message attribute name or 'source'")
     if term.get("comparison") not in COMPARISONS:
         fail(f"{where}: 'comparison' must be one of {', '.join(COMPARISONS)}, got {term.get('comparison')!r}")
-    if ("value" in term) == ("object_attribute" in term):
-        fail(f"{where}: give exactly one of 'value' and 'object_attribute'")
-    if "object_attribute" in term and (not isinstance(term["object_attribute"], str) or not term["object_attribute"]):
-        fail(f"{where}: 'object_attribute' must be an object attribute name")
+    if ("value" in term) == ("case_attribute" in term):
+        fail(f"{where}: give exactly one of 'value' and 'case_attribute'")
+    if "case_attribute" in term and (not isinstance(term["case_attribute"], str) or not term["case_attribute"]):
+        fail(f"{where}: 'case_attribute' must be a case attribute name")
     if term["comparison"] == "in" and not (isinstance(term.get("value"), list) and len(term["value"]) == 2):
         fail(f"{where}: 'in' needs a fixed 'value' [low, high]")
-    return ConditionTerm(term["attribute"], term["comparison"], term.get("value"), term.get("object_attribute"))
+    return ConditionTerm(term["attribute"], term["comparison"], term.get("value"), term.get("case_attribute"))

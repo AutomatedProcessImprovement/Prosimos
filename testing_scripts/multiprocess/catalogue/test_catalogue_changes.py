@@ -142,7 +142,7 @@ def price_rise(tmp_path_factory):
     """Order Management's Sales alone, 100 orders, each picking one product per item and starting with their total
     price; every product's price rises by 10% every three days."""
     path = tmp_path_factory.mktemp("price_rise")
-    config = sales_picking(path, {**PRODUCTS, "quantity": {"object_attribute": "items"},
+    config = sales_picking(path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
                                   "with": {"price": {"sum": "price"}}})
     rise = CatalogueChange("product", "price", "multiply", 1.1, every=3 * DAY)
     return run(_with_changes(config, rise), path) + (config.start_datetime,)
@@ -175,7 +175,7 @@ def test_a_value_already_given_to_a_case_doesnt_change(price_rise):
 
 def test_a_drawn_change_gives_the_same_prices_with_the_same_seed_and_changes_no_other_draw(tmp_path, price_rise):
     _, unchanged, _, _ = price_rise
-    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"},
+    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
                                       "with": {"price": {"sum": "price"}}})
     drawn = dataclasses.replace(RISE, every=3 * DAY)
 
@@ -188,7 +188,7 @@ def test_a_drawn_change_gives_the_same_prices_with_the_same_seed_and_changes_no_
 
 def test_the_rest_of_the_run_is_as_without_the_changes(tmp_path, price_rise):
     _, changed, _, _ = price_rise
-    _, unchanged, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"},
+    _, unchanged, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
                                                    "with": {"price": {"sum": "price"}}}), tmp_path, "unchanged")
 
     assert changed.drop(columns="price").equals(unchanged.drop(columns="price"))
@@ -290,7 +290,7 @@ def test_a_new_object_gets_the_changes_after_its_creation(growing_run):
 
 
 def test_changes_at_one_moment_give_one_timed_value_and_changes_after_the_run_none(tmp_path):
-    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"}})
+    config = sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"}})
     start = config.start_datetime
     _, _, ocel = run(_with_changes(config, *(CatalogueChange("product", "price", operation, value, at=at,
                                                              objects=("Kindle",)) for operation, value, at in (

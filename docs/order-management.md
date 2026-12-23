@@ -185,7 +185,7 @@ their own, so they come from a catalogue: 15 customers, c1 to c15, without attri
 the customer when an order is created (`{"catalogue": "customer", "pick": "uniform"}`; `sales.json` doesn't draw
 it). Since `ProductOrdered` carries the picked `customer`, `sales.json` only runs inside this configuration, not on
 its own. Products come from Shop's other catalogue: 20, each with its `weight` and `price`. A second reference of
-Sales picks the order's products, one per item (`"quantity": {"object_attribute": "item_count"}`), uniformly, and
+Sales picks the order's products, one per item (`"quantity": {"case_attribute": "item_count"}`), uniformly, and
 prices the order with `"with": {"price": {"sum": "price", "initial": 5.00}}`: 5.00 plus its products' prices,
 which the order copies when place order creates it. `ProductOrdered` is published once per product (`fan_out`
 over the list `product`, each message carrying its entry as `product`), with the `order` place order created. The

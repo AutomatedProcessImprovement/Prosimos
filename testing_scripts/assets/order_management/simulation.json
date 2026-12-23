@@ -42,7 +42,7 @@
           "arrivals": 2000,
           "references": [
             {"catalogue": "customer", "pick": "uniform"},
-            {"catalogue": "product", "pick": "uniform", "quantity": {"object_attribute": "item_count"},
+            {"catalogue": "product", "pick": "uniform", "quantity": {"case_attribute": "item_count"},
              "with": {"price": {"sum": "price", "initial": 5.00}}}
           ]
         },

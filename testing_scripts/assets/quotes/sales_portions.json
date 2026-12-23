@@ -102,7 +102,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]
@@ -111,7 +111,7 @@
         "event_id": "Catch_Shipments",
         "type": "Shipment",
         "collect": {
-          "object_attribute": "portions"
+          "case_attribute": "portions"
         },
         "append": {
           "item_ids": "item_ids"
@@ -121,7 +121,7 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]

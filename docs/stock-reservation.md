@@ -16,7 +16,7 @@ The other examples are the [Order Routing example](order-routing.md), with order
 
 ```
 Sales                arrivals: about one every 2 h, around the clock, 20 orders
-                     object attributes: item_count (1, 2 or 3), patience (1 to 5 days)
+                     case attributes: item_count (1, 2 or 3), patience (1 to 5 days)
                      picks products (from the catalogue, one per item: iPhone 2 : iPad 2 : MacBook 1, kept as the
                      list products) and an addition (one MacBook, kept as the list addition)
                      Place order (clerk, 10 min): creates the order

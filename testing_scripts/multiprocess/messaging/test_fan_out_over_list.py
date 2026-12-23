@@ -135,10 +135,10 @@ def test_as_equal_to_a_reserved_name_is_rejected(tmp_path, name):
 
 @pytest.mark.parametrize("fan_out, message", [
     ({"list": "weights", "as": "item_id"},
-     r"'fan_out' list 'weights' is not a declared object, global or event attribute"),
+     r"'fan_out' list 'weights' is not a declared case, global or event attribute"),
     ({"list": "item_ids", "as": ""}, r"'fan_out' as must be a non-empty string"),
     ({"list": "item_ids", "as": 3}, r"'fan_out' as must be a non-empty string"),
-    ({"list": "item_ids", "as": "item_id", "object_attribute": "items"},
+    ({"list": "item_ids", "as": "item_id", "case_attribute": "items"},
      r"'fan_out' over a list has only 'list' and 'as'"),
     ({"as": "item_id"}, r"'fan_out' must be either"),
 ])

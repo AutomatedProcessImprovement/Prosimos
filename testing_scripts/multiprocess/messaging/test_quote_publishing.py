@@ -43,7 +43,7 @@ def _model(tmp_path):
 
 def _settings(tmp_path, quote, drawn=(), objects=None):
     order = "object_id" if objects is None else "order"
-    condition = [[{"attribute": "request", "comparison": "=", "object_attribute": order}]]
+    condition = [[{"attribute": "request", "comparison": "=", "case_attribute": order}]]
     always = [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]
     settings = {
         "resource_profiles": [{"id": "Clerks", "name": "Clerks", "resource_list": [
@@ -54,7 +54,7 @@ def _settings(tmp_path, quote, drawn=(), objects=None):
         "task_resource_distribution": [{"task_id": "Place_Order", "resources": [
             {"resource_id": "Clerk", "distribution_name": "fix", "distribution_params": [{"value": 600}]}]}],
         "resource_calendars": [{"id": "Always", "name": "Always", "time_periods": always}],
-        "object_attributes": [{"name": name, "type": "continuous", "values": {
+        "case_attributes": [{"name": name, "type": "continuous", "values": {
             "distribution_name": "fix", "distribution_params": [{"value": value}]}} for name, value in drawn],
         "messages": {
             "publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": [order], "quote": quote},
@@ -143,7 +143,7 @@ def test_the_requester_catches_its_replies_and_modifies_and_cancels(tmp_path):
 
 
 def test_a_fixed_or_drawn_number_of_lines_carries_the_entrys_attributes(tmp_path):
-    report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"object_attribute": "items"}}, drawn=[("items", 3)])
+    report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"case_attribute": "items"}}, drawn=[("items", 3)])
 
     [(asked, _)] = warehouse.estimated
     assert [line.attributes for line in asked.quote.lines] == [{"object_id": "order-0"}] * 3
@@ -153,7 +153,7 @@ def test_a_fixed_or_drawn_number_of_lines_carries_the_entrys_attributes(tmp_path
     (2, timedelta(days=2), []),
     (0, None, ["case 0 passes Throw_Quote with no valid patience (got 0.0); its ItemQuote has no limit"])])
 def test_a_limit_read_from_the_case_is_a_number_of_its_unit(tmp_path, patience, limit, warnings):
-    report, warehouse = _run(tmp_path, {**QUOTE, "within": {"days": {"object_attribute": "patience"}}},
+    report, warehouse = _run(tmp_path, {**QUOTE, "within": {"days": {"case_attribute": "patience"}}},
                              drawn=[("patience", patience)])
 
     [(asked, _)] = warehouse.estimated
@@ -162,7 +162,7 @@ def test_a_limit_read_from_the_case_is_a_number_of_its_unit(tmp_path, patience, 
 
 
 def test_a_drawn_number_that_isnt_whole_asks_one_line_with_a_warning(tmp_path):
-    report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"object_attribute": "items"}}, drawn=[("items", 2.5)])
+    report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"case_attribute": "items"}}, drawn=[("items", 2.5)])
 
     [(asked, _)] = warehouse.estimated
     assert [line.attributes for line in asked.quote.lines] == [{"object_id": "order-0"}]

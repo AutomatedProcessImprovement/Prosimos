@@ -16,7 +16,7 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
-  "object_attributes": [
+  "case_attributes": [
     {"name": "city", "type": "discrete",
      "values": [{"key": "Tartu", "value": 0.4}, {"key": "Tallinn", "value": 0.3}, {"key": "Tapa", "value": 0.2}, {"key": "Pärnu", "value": 0.1}]}
   ],
@@ -26,7 +26,7 @@
     ],
     "consume": [
       {"event_id": "Catch_Shipment", "type": "Shipment",
-       "condition": [[{"attribute": "order_id", "comparison": "=", "object_attribute": "object_id"}]]}
+       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "object_id"}]]}
     ]
   }
 }

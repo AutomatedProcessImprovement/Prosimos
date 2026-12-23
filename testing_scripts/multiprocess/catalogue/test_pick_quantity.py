@@ -30,7 +30,7 @@ def sales_picking(tmp_path, products, orders=100):
                        references={"Sales": [{**PICKING, "pick": "uniform"}, *([products] if products else [])]})
     with open(CONFIG.replace("simulation.json", "sales.json")) as file:
         sales = json.load(file)
-    sales["messages"]["publish"][0]["fan_out"] = {"object_attribute": "items"}
+    sales["messages"]["publish"][0]["fan_out"] = {"case_attribute": "items"}
     (tmp_path / "sales.json").write_text(json.dumps(sales))
     data = json.loads(path.read_text())
     next(process for process in data["organizations"][0]["processes"] if process["name"] == "Sales")["json_path"] = \
@@ -127,7 +127,7 @@ def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(
 
 @pytest.fixture(scope="module")
 def picking_run(tmp_path_factory):
-    return _run(tmp_path_factory.mktemp("pick_quantity"), {**PRODUCTS, "quantity": {"object_attribute": "items"},
+    return _run(tmp_path_factory.mktemp("pick_quantity"), {**PRODUCTS, "quantity": {"case_attribute": "items"},
                                                         "o2o": "contains"})
 
 
@@ -175,13 +175,13 @@ def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run
 @pytest.mark.parametrize("products, problem", [
     ({"object_attribute": "products", "catalogue": "product", "quantity": 3},
      "has quantity but no pick; quantity says how many objects the pick chooses"),
-    ({**PRODUCTS, "quantity": -1}, r'quantity must be a whole number of at least 0 or \{"object_attribute": <object '
+    ({**PRODUCTS, "quantity": -1}, r'quantity must be a whole number of at least 0 or \{"case_attribute": <case '
                                 r"attribute>\}, got -1"),
     ({**PRODUCTS, "quantity": 2.5}, "quantity must be a whole number of at least 0"),
     ({**PRODUCTS, "quantity": "3"}, "quantity must be a whole number of at least 0"),
     ({**PRODUCTS, "quantity": True}, "quantity must be a whole number of at least 0"),
-    ({**PRODUCTS, "quantity": {"object_attribute": "lines"}},
-     "quantity reads 'lines', which process Sales doesn't draw in its object_attributes; the quantity is read when the "
+    ({**PRODUCTS, "quantity": {"case_attribute": "lines"}},
+     "quantity reads 'lines', which process Sales doesn't draw in its case_attributes; the quantity is read when the "
      "case is created"),
 ])
 def test_an_invalid_quantity_is_rejected(tmp_path, products, problem):
@@ -202,5 +202,5 @@ def test_quantity_on_a_growing_catalogue_is_rejected(tmp_path, pick):
 
 def test_a_quantity_object_with_another_key_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'attribute'; allowed: "
-                                         r"object_attribute$"):
+                                         r"case_attribute$"):
         sales_picking(tmp_path, {**PRODUCTS, "quantity": {"attribute": "items"}})

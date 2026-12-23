@@ -49,7 +49,7 @@ class Computed:
 class QuantityFrom:
     """A pick's quantity read from a case attribute when the case is created."""
 
-    object_attribute: str
+    case_attribute: str
 
 
 @dataclass(frozen=True)

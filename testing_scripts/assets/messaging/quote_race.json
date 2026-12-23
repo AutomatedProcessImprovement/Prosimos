@@ -105,7 +105,7 @@
             {
               "attribute": "quote_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]
@@ -118,7 +118,7 @@
             {
               "attribute": "quote_id",
               "comparison": "=",
-              "object_attribute": "object_id"
+              "case_attribute": "object_id"
             }
           ]
         ]

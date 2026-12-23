@@ -11,17 +11,22 @@ import pytest
 import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
+from prosimos.messaging.parser.objects import parse_objects
 from prosimos.messaging.parser.reading import parse_messages
 from prosimos.orchestration.catalogue.checks import checked_catalogue
 from prosimos.orchestration.catalogue.model import CataloguePool
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
+from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, sales_picking
 from testing_scripts.multiprocess.messaging.test_messaging_parser import (  # noqa: F401 (bpmn is a fixture)
     bpmn, consume, publish)
+from testing_scripts.multiprocess.messaging.test_quote_load_errors import QUOTE
+from testing_scripts.multiprocess.messaging.test_quote_settings import section as quote_section
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
+OM_SALES = "testing_scripts/assets/order_management/sales.bpmn"
 
 
 def _config_rejected(tmp_path, message, change):
@@ -190,13 +195,13 @@ def test_a_consume_entry(bpmn):
 
 
 def test_a_fan_out_object(bpmn):
-    _messages_rejected(publish(fan_out={"object_atribute": "items"}), bpmn,
-                       r"messages.publish\[0\].fan_out: unknown key 'object_atribute'; allowed: as, list, object_attribute$")
+    _messages_rejected(publish(fan_out={"case_atribute": "items"}), bpmn,
+                       r"messages.publish\[0\].fan_out: unknown key 'case_atribute'; allowed: as, case_attribute, list$")
 
 
 def test_a_collect_object(bpmn):
     _messages_rejected(consume(collect={"vale": 3}), bpmn,
-                       r"messages.consume\[0\].collect: unknown key 'vale'; allowed: max, min, object_attribute$")
+                       r"messages.consume\[0\].collect: unknown key 'vale'; allowed: case_attribute, max, min$")
 
 
 def test_a_capacity_object(bpmn):
@@ -227,7 +232,7 @@ def test_the_top_level_of_a_processs_settings(tmp_path):
         settings["mesages"] = settings.pop("messages")
 
     _settings_rejected(tmp_path, r"sales.json: top level: unknown key 'mesages'; allowed: arrival_time_calendar, "
-                                 r"arrival_time_distribution, .*, messages, .*, object_attributes, .*$", misspelled)
+                                 r"arrival_time_distribution, .*, case_attributes, .*, messages, .*$", misspelled)
 
 
 # Prosimos's own names for what the configuration names after objects are no keys of it
@@ -256,27 +261,45 @@ def test_case_attribute_is_no_key_of_a_reference(tmp_path):
                      prosimos_name)
 
 
-def test_case_attributes_is_no_section_of_a_processs_settings(tmp_path):
-    def prosimos_name(settings):
-        settings["case_attributes"] = settings.pop("object_attributes")
+# case values are case attributes, as in Prosimos: object_attributes and object_attribute are no keys for them
 
-    _settings_rejected(tmp_path, r"sales.json: top level: unknown key 'case_attributes'; allowed: ", prosimos_name)
+def test_object_attributes_is_no_section_of_a_processs_settings(tmp_path):
+    def old_name(settings):
+        settings["object_attributes"] = settings.pop("case_attributes")
+
+    _settings_rejected(tmp_path, r"sales.json: top level: unknown key 'object_attributes'; allowed: ", old_name)
 
 
 @pytest.mark.parametrize("section, where", [
-    (publish(fan_out={"case_attribute": "items"}), r"messages.publish\[0\].fan_out"),
-    (consume(collect={"case_attribute": "items"}), r"messages.consume\[0\].collect"),
-    (consume(collect={"min": {"case_attribute": "items"}}), r"messages.consume\[0\].collect.min"),
-    (consume(condition=[[{"attribute": "order_id", "comparison": "=", "case_attribute": "order_id"}]]),
+    (publish(fan_out={"object_attribute": "items"}), r"messages.publish\[0\].fan_out"),
+    (publish(fan_in={"object_attribute": "items"}, same=["object_id"]), r"messages.publish\[0\].fan_in"),
+    (consume(collect={"object_attribute": "items"}), r"messages.consume\[0\].collect"),
+    (consume(collect={"min": {"object_attribute": "items"}}), r"messages.consume\[0\].collect.min"),
+    (consume(condition=[[{"attribute": "order_id", "comparison": "=", "object_attribute": "order_id"}]]),
      r"messages.consume\[0\].condition\[0\]\[0\]"),
+    (quote_section(**{**QUOTE, "quantity": {"object_attribute": "items"}}), r"messages.publish\[0\].quote.quantity"),
+    (quote_section(**{**QUOTE, "quantity": 2, "within": {"days": {"object_attribute": "items"}}}),
+     r"messages.publish\[0\].quote.within.days"),
 ])
-def test_case_attribute_is_no_key_of_the_messages_section(bpmn, section, where):
-    _messages_rejected(section, bpmn, rf"{where}: unknown key 'case_attribute'; allowed: ")
+def test_object_attribute_is_no_key_of_the_messages_section(bpmn, section, where):
+    _messages_rejected(section, bpmn, rf"{where}: unknown key 'object_attribute'; allowed: ")
+
+
+def test_object_attribute_is_no_key_of_an_object_types_quantity():
+    with pytest.raises(InvalidSimScenarioException, match=r"unknown key 'object_attribute'; allowed: as, between, "
+                                                           r"case_attribute, list, weights"):
+        parse_objects({"order": {"quantity": {"object_attribute": "items"}}}, OM_SALES, "Sales")
+
+
+def test_object_attribute_is_no_key_of_a_references_quantity(tmp_path):
+    with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'object_attribute'; "
+                                         r"allowed: case_attribute$"):
+        sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"}})
 
 
 def test_case_id_is_no_reserved_name_of_a_message(bpmn):
     _messages_rejected(publish(attributes=["case_id", "city"]), bpmn,
-                       r"messages.publish\[0\]: 'case_id' not declared as an object, global or event attribute")
+                       r"messages.publish\[0\]: 'case_id' not declared as a case, global or event attribute")
 
 
 # duplicate ids

@@ -35,7 +35,7 @@ def test_the_sheets_entry_loads(bpmn):
 
 @pytest.mark.parametrize("quantity, read", [
     (2, (2, None, None, None)),
-    ({"object_attribute": "items"}, (None, "items", None, None)),
+    ({"case_attribute": "items"}, (None, "items", None, None)),
     ({"list": "products", "as": "product"}, (None, None, "products", "product")),
 ])
 def test_quantity_takes_the_three_forms(bpmn, quantity, read):
@@ -47,8 +47,8 @@ def test_quantity_takes_the_three_forms(bpmn, quantity, read):
 @pytest.mark.parametrize("within, read", [
     ({"hours": 12}, (timedelta(hours=12), None, None)),
     ({"weeks": 1}, (timedelta(weeks=1), None, None)),
-    ({"days": {"object_attribute": "patience"}}, (None, "patience", "days")),
-    ({"hours": {"object_attribute": "patience"}}, (None, "patience", "hours")),
+    ({"days": {"case_attribute": "patience"}}, (None, "patience", "days")),
+    ({"hours": {"case_attribute": "patience"}}, (None, "patience", "hours")),
     (None, (None, None, None)),  # no limit: a backorder
 ])
 def test_within_is_a_period_with_a_number_or_an_object_attribute_or_left_out(bpmn, within, read):

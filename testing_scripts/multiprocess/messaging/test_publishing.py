@@ -14,7 +14,6 @@ import pytz
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.simulation_engine import run_simulation
-from testing_scripts.multiprocess.orchestrator_settings import prosimos_settings
 
 ASSETS = "testing_scripts/assets/messaging"
 SALES = f"{ASSETS}/sales.bpmn"  # start -> Take order -> throw OrderPlaced -> catch Shipment -> end
@@ -118,7 +117,7 @@ def test_publishing_leaves_the_log_unchanged(tmp_path):
         for json_path in (SALES_JSON, no_publishing):
             random.seed(1)
             np.random.seed(1)
-            run_simulation(bpmn, prosimos_settings(json_path), 20, None, tmp_path / "log.csv", "2024-01-01T09:00:00+00:00")
+            run_simulation(bpmn, json_path, 20, None, tmp_path / "log.csv", "2024-01-01T09:00:00+00:00")
             with open(tmp_path / "log.csv") as file:
                 logs.append(list(csv.reader(file)))
         assert logs[0] == logs[1]

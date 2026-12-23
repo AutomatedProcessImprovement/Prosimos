@@ -57,7 +57,7 @@ class Pick:
             return int(self._drawn_quantity)
         if not self._warned:
             self._warned = True
-            warning_logger.add_warning(f"{self.quantity.object_attribute} is {self._drawn_quantity!r}, no whole number "
+            warning_logger.add_warning(f"{self.quantity.case_attribute} is {self._drawn_quantity!r}, no whole number "
                                        f"of at least 0; the pick of {self.name} picks one")
         return 1
 

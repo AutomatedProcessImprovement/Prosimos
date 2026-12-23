@@ -45,7 +45,7 @@ class Values:
         unset = [name for name, other_source, *_, other_catalogue in self._received
                  if (other_source, other_catalogue) == (source, catalogue)]
         named = f"whose entries {unknown} are" if isinstance(value, list) else "which is"
-        warning_logger.add_warning(f"object attribute {source} has the value {value!r}, {named} not in catalogue "
+        warning_logger.add_warning(f"case attribute {source} has the value {value!r}, {named} not in catalogue "
                                    f"{catalogue}; 'with' leaves {', '.join(unset)} unset")
 
     def _started_received(self, case_values):

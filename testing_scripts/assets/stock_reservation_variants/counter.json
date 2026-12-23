@@ -64,7 +64,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "portion_size",
       "type": "discrete",
@@ -97,7 +97,7 @@
             {
               "attribute": "purchase",
               "comparison": "=",
-              "object_attribute": "purchase"
+              "case_attribute": "purchase"
             }
           ]
         ]

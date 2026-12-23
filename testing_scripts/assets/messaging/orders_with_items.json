@@ -64,7 +64,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "items",
       "type": "continuous",
@@ -84,7 +84,7 @@
         "event_id": "Throw_Items",
         "type": "ItemOrdered",
         "fan_out": {
-          "object_attribute": "items"
+          "case_attribute": "items"
         },
         "attributes": [
           "object_id",

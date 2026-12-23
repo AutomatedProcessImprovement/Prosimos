@@ -30,7 +30,7 @@ def _warehouse(tmp_path, items=5, model="check_then_scrap", graded=False):
             settings = json.load(file)
         for probability, grade in zip(settings["gateway_branching_probabilities"][0]["probabilities"], "AB"):
             probability["condition_id"] = grade
-        settings["object_attributes"] = [{"name": "grade", "type": "discrete", "values": [
+        settings["case_attributes"] = [{"name": "grade", "type": "discrete", "values": [
             {"key": "A", "value": 0.5}, {"key": "B", "value": 0.5}]}]
         settings["branch_rules"] = [
             {"id": grade, "rules": [[{"attribute": "grade", "comparison": "=", "value": grade}]]} for grade in "AB"]

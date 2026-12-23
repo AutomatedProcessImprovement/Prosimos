@@ -107,7 +107,7 @@ def test_a_function_on_a_single_pick_works_over_the_one_object():
 @pytest.fixture(scope="module")
 def priced_run(tmp_path_factory):
     path = tmp_path_factory.mktemp("with")
-    return run(sales_picking(path, {**PRODUCTS, "quantity": {"object_attribute": "items"},
+    return run(sales_picking(path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
                                     "with": {"price": {"sum": "price"}, "dearest": {"max": "price"}}}), path)
 
 
@@ -128,7 +128,7 @@ def test_every_order_starts_with_the_sum_of_its_products_prices(priced_run):
 
 def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path, priced_run):
     _, priced, _ = priced_run
-    _, plain, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"}}), tmp_path,
+    _, plain, _ = run(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"}}), tmp_path,
                       "plain")
 
     assert priced.drop(columns=["price", "dearest"]).equals(plain)
@@ -246,7 +246,7 @@ def test_an_item_started_by_a_message_naming_its_product_gets_its_weight_and_pri
 
 
 def test_a_drawn_value_brings_its_object_attributes_at_creation(tmp_path):
-    # Sales draws each order's city in its object_attributes; a city catalogue gives the order its city's region
+    # Sales draws each order's city in its case_attributes; a city catalogue gives the order its city's region
     regions = {"Tartu": "south", "Tallinn": "north", "Tapa": "north", "Pärnu": "west"}
     cities = [CatalogueObject(city, (("region", region),)) for city, region in regions.items()]
     reference = Reference("city", "city", with_attributes=(("region", "region"),))
@@ -349,7 +349,7 @@ def test_an_id_not_in_the_catalogue_leaves_the_values_unset_with_one_warning_per
         ("Gramophone", None, None), ("iPad", WEIGHT["iPad"], PRICE["iPad"])]
     # once for the reference, however many unknown values; the run goes on
     assert [warning for process, warning in report.engine_warnings if "not in catalogue" in warning] == [
-        ("object attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, "
+        ("case attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, "
          "price unset")]
 
 

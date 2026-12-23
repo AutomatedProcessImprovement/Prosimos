@@ -75,7 +75,7 @@ def makes(settings, warehouse, product, count):
 
 
 def always(process_settings, attribute, value):
-    next(entry for entry in process_settings["object_attributes"] if entry["name"] == attribute)["values"] = [
+    next(entry for entry in process_settings["case_attributes"] if entry["name"] == attribute)["values"] = [
         {"key": value, "value": 1.0}]
 
 

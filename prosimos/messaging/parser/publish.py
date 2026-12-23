@@ -6,8 +6,8 @@ from prosimos.messaging.parser.common import (check_keys, fail, is_number, is_wh
                                               read_period)
 from prosimos.messaging.parser.consume import read_same
 
-ONE_SIZE = "a whole number of at least 1 or {\"object_attribute\": <object attribute>}"
-MIN_MAX = "{\"min\": <whole number>, \"max\": <whole number or object_attribute>}"
+ONE_SIZE = "a whole number of at least 1 or {\"case_attribute\": <case attribute>}"
+MIN_MAX = "{\"min\": <whole number>, \"max\": <whole number or case_attribute>}"
 
 
 def read_carry(entry, where, tasks, writing_events):
@@ -49,12 +49,12 @@ def read_attributes(entry, where, declared):
               f"entry of {fan_out.get('list')} under that name, so it can't also carry the case's attribute")
     unknown = [name for name in attributes if name not in ("object_id", "index") and name not in declared]
     if unknown:
-        fail(f"{where}: {', '.join(map(repr, unknown))} not declared as an object, global or event attribute")
+        fail(f"{where}: {', '.join(map(repr, unknown))} not declared as a case, global or event attribute")
     return tuple(attributes)
 
 
 def read_fan_in(entry, where, declared, links, object_attributes=(), object_types=()):
-    """A publish entry with fan_in: e.g. {"fan_in": {"object_attribute": "items"}, "same": ["order_id"],
+    """A publish entry with fan_in: e.g. {"fan_in": {"case_attribute": "items"}, "same": ["order_id"],
     "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}."""
     if "fan_out" in entry:
         fail(f"{where}: fan_in and fan_out can't be combined on one entry: one turns several cases into one "
@@ -66,7 +66,7 @@ def read_fan_in(entry, where, declared, links, object_attributes=(), object_type
             fail(f"{where}: 'fan_in' needs both min and max, e.g. {{\"min\": 2, \"max\": 5}}, got {size!r}")
         for bound in ("min", "max"):
             if isinstance(size[bound], dict):
-                check_keys(f"{where}.fan_in.{bound}", size[bound], {"object_attribute"})
+                check_keys(f"{where}.fan_in.{bound}", size[bound], {"case_attribute"})
         fewest, fewest_attribute = _fan_in_size(size["min"], "'fan_in' min", ONE_SIZE, where, declared)
         number, attribute = _fan_in_size(size["max"], "'fan_in' max", ONE_SIZE, where, declared)
         # from the case, a max below min counts as min, with a warning
@@ -77,13 +77,13 @@ def read_fan_in(entry, where, declared, links, object_attributes=(), object_type
                   f"parts, so min would never count")
     else:
         if isinstance(size, dict):
-            check_keys(f"{where}.fan_in", size, {"object_attribute", "min", "max"})
+            check_keys(f"{where}.fan_in", size, {"case_attribute", "min", "max"})
         number, attribute = _fan_in_size(size, "'fan_in'", f"{ONE_SIZE}, or {MIN_MAX}", where, declared)
-    same = read_same(entry, where, kind="object")
+    same = read_same(entry, where, kind="case")
     id_fields = set(declared) | set(object_types) | {name for name, _ in object_attributes}
     undeclared = [name for name in same if name not in id_fields]
     if undeclared:
-        fail(f"{where}: 'same' names {', '.join(map(repr, undeclared))}, not declared as an object, global or event "
+        fail(f"{where}: 'same' names {', '.join(map(repr, undeclared))}, not declared as a case, global or event "
               f"attribute")
     plain, gathered, computed = _fan_in_attributes(entry, where, set(declared) | set(object_types), same)
     qualifier, o2o, carry = links
@@ -94,14 +94,14 @@ def read_fan_in(entry, where, declared, links, object_attributes=(), object_type
 
 
 def _fan_in_size(size, what, forms, where, declared):
-    """(a fixed size, the case attribute holding it) of a fan_in, or of its max: 3 or {"object_attribute": "items"}."""
+    """(a fixed size, the case attribute holding it) of a fan_in, or of its max: 3 or {"case_attribute": "items"}."""
     if is_whole_number_of_at_least_one(size):
         return int(size), None
-    if isinstance(size, dict) and isinstance(size.get("object_attribute"), str):
-        if size["object_attribute"] not in declared:
-            fail(f"{where}: {what} object_attribute {size['object_attribute']!r} is not a declared object, global or "
+    if isinstance(size, dict) and isinstance(size.get("case_attribute"), str):
+        if size["case_attribute"] not in declared:
+            fail(f"{where}: {what} case_attribute {size['case_attribute']!r} is not a declared case, global or "
                   f"event attribute")
-        return None, size["object_attribute"]
+        return None, size["case_attribute"]
     fail(f"{where}: {what} must be {forms}, got {size!r}")
 
 
@@ -117,18 +117,18 @@ def _fan_in_attributes(entry, where, declared, same):
             continue
         if not isinstance(item, dict) or not item:
             fail(f"{where}: 'attributes' of a fan-in entry must list attribute names, {{<message attribute>: "
-                  f"<object attribute>}} or {{<message attribute>: {{<function>: <object attribute>}}}}")
+                  f"<case attribute>}} or {{<message attribute>: {{<function>: <case attribute>}}}}")
         for name, source in item.items():
             if isinstance(source, str) and source:
                 gathered.append((name, source))
                 continue
             if not isinstance(source, dict):
-                fail(f"{where}: attribute {name!r} must be an object attribute, whose values go into a list, or "
-                      f"{{<function>: <object attribute>}}, got {source!r}")
+                fail(f"{where}: attribute {name!r} must be a case attribute, whose values go into a list, or "
+                      f"{{<function>: <case attribute>}}, got {source!r}")
             check_keys(f"{where}.attributes.{name}", source, AGGREGATE_FUNCTIONS | {"initial"})
             functions = {key: value for key, value in source.items() if key != "initial"}
             if len(functions) != 1 or not all(isinstance(value, str) and value for value in functions.values()):
-                fail(f"{where}: attribute {name!r} must be one function and an object attribute, e.g. "
+                fail(f"{where}: attribute {name!r} must be one function and a case attribute, e.g. "
                       f"{{\"sum\": \"weight\"}}")
             if "initial" in source and not is_number(source["initial"]):
                 fail(f"{where}: attribute {name!r} initial must be a number, got {source['initial']!r}")
@@ -153,5 +153,5 @@ def _fan_in_attributes(entry, where, declared, same):
               f"\"{differing[0]}\"}}}}")
     undeclared = [source for source in sources if source != "object_id" and source not in declared]
     if undeclared:
-        fail(f"{where}: {', '.join(map(repr, undeclared))} not declared as an object, global or event attribute")
+        fail(f"{where}: {', '.join(map(repr, undeclared))} not declared as a case, global or event attribute")
     return tuple(plain), tuple(gathered), tuple(computed)

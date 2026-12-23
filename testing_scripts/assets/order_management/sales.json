@@ -123,7 +123,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "item_count",
       "type": "discrete",

@@ -46,14 +46,14 @@ def test_a_group_short_of_min_at_its_deadline_is_sent_at_its_min_th_part(tmp_pat
 
 
 def test_a_max_read_from_an_attribute(tmp_path):
-    report = released(tmp_path, {"min": 1, "max": {"object_attribute": "items"}}, WITHIN_AN_HOUR,
+    report = released(tmp_path, {"min": 1, "max": {"case_attribute": "items"}}, WITHIN_AN_HOUR,
                       ["09:40", "09:50", "10:00"])
 
     assert _sent(report) == [(at("10:00"), ["item-0", "item-1", "item-2"], 3)]
 
 
 def test_a_min_read_from_an_attribute(tmp_path):
-    report = released(tmp_path, {"min": {"object_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
+    report = released(tmp_path, {"min": {"case_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
                       ["09:40", "11:00", "11:30"], needed=2)
 
     # with a min of 1 the group would go out alone at 10:40; it needs 2
@@ -61,7 +61,7 @@ def test_a_min_read_from_an_attribute(tmp_path):
 
 
 def test_an_invalid_min_counts_as_1_with_one_warning(tmp_path):
-    report = released(tmp_path, {"min": {"object_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
+    report = released(tmp_path, {"min": {"case_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
                       ["09:40", "11:00", "11:30"], needed=2.5)
 
     assert _sent(report) == [(at("10:40") + MICROSECOND, ["item-0"], 1),
@@ -71,7 +71,7 @@ def test_an_invalid_min_counts_as_1_with_one_warning(tmp_path):
 
 
 def test_a_max_below_a_min_from_the_case_counts_as_min_with_one_warning(tmp_path):
-    report = released(tmp_path, {"min": {"object_attribute": "needed"}, "max": 2}, WITHIN_AN_HOUR,
+    report = released(tmp_path, {"min": {"case_attribute": "needed"}, "max": 2}, WITHIN_AN_HOUR,
                       ["09:40", "09:50", "10:00"], needed=3)
 
     # a max of 2 would send item-0 and item-1 at 09:50
@@ -82,7 +82,7 @@ def test_a_max_below_a_min_from_the_case_counts_as_min_with_one_warning(tmp_path
 
 def test_a_later_part_with_another_min_joins_its_group_with_one_warning(tmp_path):
     # item-0 gives a min of 1, item-1 of 2 and item-2 of 3; item-2 comes in second
-    report = released(tmp_path, {"min": {"object_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
+    report = released(tmp_path, {"min": {"case_attribute": "needed"}, "max": 3}, WITHIN_AN_HOUR,
                       ["09:40", "11:00", "10:00"], needed="index")
 
     # the group keeps min 1, so it goes out at its deadline with 2 parts; with item-2's min of 3 it would wait

@@ -67,7 +67,7 @@ def checked_catalogue(organizations):
         for number, attribute in enumerate(entry.attributes):
             try:
                 CaseAttribute(attribute["name"], attribute["type"], attribute["values"])
-            except Exception as error:  # Prosimos's own messages, as for object_attributes
+            except Exception as error:  # Prosimos's own messages, as for case_attributes
                 problems.append(f"catalogue {name!r}: attributes[{number}]: {type(error).__name__}: {error}")
     ids = [object_id for name, entry in catalogue.items() for object_id in catalogue_ids(name, entry)]
     repeated = sorted(object_id for object_id, times in Counter(ids).items() if times > 1)
@@ -297,13 +297,13 @@ def _quantity_problems(reference, specs):
                 'the objects there are']
     if isinstance(quantity, QuantityFrom):
         with open(specs[reference.process].json_path) as file:
-            declared = {entry.get("name") for entry in json.load(file).get("object_attributes", [])}
-        if quantity.object_attribute not in declared:
-            return [f"quantity reads {quantity.object_attribute!r}, which process {reference.process} doesn't draw in "
-                    f"its object_attributes; the quantity is read when the case is created"]
+            declared = {entry.get("name") for entry in json.load(file).get("case_attributes", [])}
+        if quantity.case_attribute not in declared:
+            return [f"quantity reads {quantity.case_attribute!r}, which process {reference.process} doesn't draw in "
+                    f"its case_attributes; the quantity is read when the case is created"]
         return []
     if not is_whole_number(quantity, minimum=0):
-        return [f'quantity must be a whole number of at least 0 or {{"object_attribute": <object attribute>}}, '
+        return [f'quantity must be a whole number of at least 0 or {{"case_attribute": <case attribute>}}, '
                 f"got {quantity!r}"]
     return []
 
@@ -332,9 +332,9 @@ def _settings_problems(verb, attribute, process, specs):
     """The problem, if any, of the process's settings also setting an attribute the orchestrator gives its cases."""
     with open(specs[process].json_path) as file:
         settings = json.load(file)
-    declared = {entry.get("name") for entry in settings.get("object_attributes", [])}
+    declared = {entry.get("name") for entry in settings.get("case_attributes", [])}
     if attribute in declared:
-        return [f"{verb} {attribute}, which process {process} also draws in its object_attributes"]
+        return [f"{verb} {attribute}, which process {process} also draws in its case_attributes"]
     # a copy would replace the given value, append makes it a list, and aggregate computes it
     messages = settings.get("messages")
     consume = messages.get("consume", []) if isinstance(messages, dict) else []

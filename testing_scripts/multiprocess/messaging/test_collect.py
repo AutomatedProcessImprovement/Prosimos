@@ -16,7 +16,6 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 from prosimos.orchestration.protocol import Message, Verdict
 from prosimos.simulation_engine import run_simulation
-from testing_scripts.multiprocess.orchestrator_settings import prosimos_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -61,7 +60,7 @@ def settings_with(tmp_path, change):
 
 
 def _items(value):
-    return lambda settings: settings["object_attributes"][0]["values"].update(distribution_params=[{"value": value}])
+    return lambda settings: settings["case_attributes"][0]["values"].update(distribution_params=[{"value": value}])
 
 
 def order_messages(cases=1, json_path=ORDERS_JSON):
@@ -116,7 +115,7 @@ def test_an_order_with_0_items_passes_straight_on(tmp_path):
 
 def test_with_0_items_the_catch_event_is_logged_with_zero_duration(tmp_path):
     log_path = tmp_path / "log.csv"
-    run_simulation(ORDERS, prosimos_settings(settings_with(tmp_path, _items(0))), 1, None, log_path, START.isoformat(),
+    run_simulation(ORDERS, settings_with(tmp_path, _items(0)), 1, None, log_path, START.isoformat(),
                    is_event_added_to_log=True)
 
     with open(log_path) as file:

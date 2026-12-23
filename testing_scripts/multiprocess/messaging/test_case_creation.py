@@ -96,7 +96,7 @@ def test_a_message_both_a_waiting_case_and_the_start_event_accept_goes_to_the_wa
     assert log.cases("Close") == {0: at("12:00")}  # case 0 was resumed instead
 
 
-def test_the_next_message_after_that_starts_a_new_case_with_drawn_object_attributes():
+def test_the_next_message_after_that_starts_a_new_case_with_drawn_case_attributes():
     engine, log = _updates()
     for hh_mm in ("09:00", "12:00", "13:00"):  # start case 0, resume it, start case 1
         engine.deliver(Message("Update", source="Feed"), at(hh_mm))
@@ -129,7 +129,7 @@ def _updates_correlated(tmp_path):
     settings["messages"]["consume"] = [
         {"event_id": "Start_Update", "type": "Open"},
         {"event_id": "Catch_Update", "type": "Update",
-         "condition": [[{"attribute": "for_case", "comparison": "=", "object_attribute": "object_id"}]]}]
+         "condition": [[{"attribute": "for_case", "comparison": "=", "case_attribute": "object_id"}]]}]
     path = tmp_path / "updates.json"
     path.write_text(json.dumps(settings))
     log = _Log()

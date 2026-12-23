@@ -28,14 +28,14 @@ from prosimos.warning_logger import warning_logger
 PROCESS_SETTINGS_KEYS = {"resource_profiles", "resource_calendars", "task_resource_distribution",
                          "arrival_time_distribution", "arrival_time_calendar", "gateway_branching_probabilities",
                          "branch_rules", "event_distribution", "batch_processing", "prioritisation_rules",
-                         "object_attributes", "event_attributes", "global_attributes", "gateway_execution_limit",
+                         "case_attributes", "event_attributes", "global_attributes", "gateway_execution_limit",
                          "multitask", "model_type", "granule_size", "messages", "objects"}
 
 
 def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, process=None,
                  object_type=None, organization=None, references=None) -> SimDiffSetup:
-    """Prosimos's setup of one process from its JSON settings in the orchestrator's names, handed to Prosimos in its
-    own names in a temporary copy. picks: attributes given from outside the settings (see Pick)."""
+    """Prosimos's setup of one process from its JSON settings, handed to Prosimos without their objects section in a
+    temporary copy. picks: attributes given from outside the settings (see Pick)."""
     with open(json_path) as file:
         settings = json.load(file)
     problem = unknown_keys("top level", settings, PROCESS_SETTINGS_KEYS)
@@ -60,12 +60,10 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
                     if key in entry:
                         fail(f"process {process!r}, messages.{section}[{index}].{key} "
                              f"cannot be combined with object_type {object_type!r}")
-    if "object_attributes" in settings:
-        settings["case_attributes"] = settings.pop("object_attributes")
     with tempfile.TemporaryDirectory() as folder:
-        translated = Path(folder) / Path(json_path).name
-        translated.write_text(json.dumps(settings))
-        setup = SimDiffSetup(bpmn_path, str(translated), False, arrivals, start_datetime, picks, "arrivals",
+        handed = Path(folder) / Path(json_path).name
+        handed.write_text(json.dumps(settings))
+        setup = SimDiffSetup(bpmn_path, str(handed), False, arrivals, start_datetime, picks, "arrivals",
                              tuple(obj.name for obj in objects or ()),
                              tuple(obj.name for obj in objects or () if obj.single))
     check_published_object_attributes(objects or (), setup.messaging, process)
@@ -122,7 +120,7 @@ class ProsimosEngine(SimulationEngine):
             for pick in picks:
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
-                                              if attribute.name == pick.quantity.object_attribute))
+                                              if attribute.name == pick.quantity.case_attribute))
             self._env = SimBPMEnv(sim_setup, None, log_writer, id_prefix=spec.id_prefix, process=spec.name,
                                   seed=seed, process_number=process_number, id_key=id_key)
             # its organization's catalogue values, for the 'with' of its references (see Received and Brought)

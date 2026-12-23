@@ -42,7 +42,7 @@ declares its objects in the `objects` section of its JSON file ([orchestrator.md
 `OrderPlaced` (`"objects": ["order"]`), so each of their cases holds the order it belongs to. A
 warehouse's `Shipment` carries the order back to Sales with the shipment, and Sales's catch event takes
 only the shipment of its own order
-(`[[{"attribute": "order", "comparison": "=", "object_attribute": "order"}]]`) and receives the shipment.
+(`[[{"attribute": "order", "comparison": "=", "case_attribute": "order"}]]`) and receives the shipment.
 
 ### Who talks to whom
 

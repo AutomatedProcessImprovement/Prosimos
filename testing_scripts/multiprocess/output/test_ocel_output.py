@@ -541,7 +541,7 @@ def _cleared_truck(tmp_path):
     a truck at 09:30 whose object_id is None copies None into it."""
     with open("testing_scripts/assets/messaging/orders_and_trucks.json") as file:
         settings = json.load(file)
-    settings["object_attributes"] = [{"name": "truck_id", "type": "discrete", "values": [{"key": "none yet",
+    settings["case_attributes"] = [{"name": "truck_id", "type": "discrete", "values": [{"key": "none yet",
                                                                                            "value": 1.0}]}]
     (tmp_path / "orders.json").write_text(json.dumps(settings))
     orders = ProsimosEngine(ProcessSpec("Orders", "testing_scripts/assets/messaging/orders_and_trucks.bpmn",
@@ -620,7 +620,7 @@ def test_only_the_listed_attributes_become_object_attributes(tmp_path, listed, w
 
 
 @pytest.mark.parametrize("process, name", [
-    ("Sales", "items"),  # drawn in object_attributes
+    ("Sales", "items"),  # drawn in case_attributes
     ("Sales", "customer"),  # picked
     ("Warehouse", "price"),  # brought with with
     ("Warehouse", "order_id"),  # copied

@@ -56,16 +56,16 @@ def read_multiplicity(entry, where, declared, key):
     if is_whole_number(multiplicity, minimum=least):
         return int(multiplicity), None, None, None
     if isinstance(multiplicity, dict):
-        check_keys(f"{where}.{key}", multiplicity, {"object_attribute", "list", "as"})
+        check_keys(f"{where}.{key}", multiplicity, {"case_attribute", "list", "as"})
     if isinstance(multiplicity, dict) and "list" in multiplicity:
         return (None, None) + _multiplicity_over_list(multiplicity, where, declared, key)
-    if not isinstance(multiplicity, dict) or set(multiplicity) != {"object_attribute"}:
-        fail(f"{where}: '{key}' must be either a whole number of at least {least}, {{\"object_attribute\": <object "
-              f"attribute>}} or {{\"list\": <object attribute>, \"as\": <attribute name>}}, got {multiplicity!r}")
-    if not isinstance(multiplicity["object_attribute"], str) or multiplicity["object_attribute"] not in declared:
-        fail(f"{where}: '{key}' object_attribute {multiplicity['object_attribute']!r} is not a declared object, "
+    if not isinstance(multiplicity, dict) or set(multiplicity) != {"case_attribute"}:
+        fail(f"{where}: '{key}' must be either a whole number of at least {least}, {{\"case_attribute\": <case "
+              f"attribute>}} or {{\"list\": <case attribute>, \"as\": <attribute name>}}, got {multiplicity!r}")
+    if not isinstance(multiplicity["case_attribute"], str) or multiplicity["case_attribute"] not in declared:
+        fail(f"{where}: '{key}' case_attribute {multiplicity['case_attribute']!r} is not a declared case, "
               f"global or event attribute")
-    return None, multiplicity["object_attribute"], None, None
+    return None, multiplicity["case_attribute"], None, None
 
 
 def _multiplicity_over_list(multiplicity, where, declared, key):
@@ -74,7 +74,7 @@ def _multiplicity_over_list(multiplicity, where, declared, key):
         fail(f"{where}: '{key}' over a list has only 'list' and 'as', got "
              f"{', '.join(map(repr, sorted(multiplicity)))}")
     if not isinstance(multiplicity["list"], str) or multiplicity["list"] not in declared:
-        fail(f"{where}: '{key}' list {multiplicity['list']!r} is not a declared object, global or event attribute")
+        fail(f"{where}: '{key}' list {multiplicity['list']!r} is not a declared case, global or event attribute")
     if "as" not in multiplicity:
         fail(f"{where}: '{key}' over a list needs 'as', the attribute name under which each {each} carries its "
               f"entry")

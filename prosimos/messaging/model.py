@@ -14,7 +14,7 @@ class ConditionTerm:
     attribute: str
     comparison: str
     value: Any = None
-    object_attribute: Optional[str] = None
+    case_attribute: Optional[str] = None
 
 
 @dataclass(frozen=True)

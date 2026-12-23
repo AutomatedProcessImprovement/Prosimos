@@ -15,7 +15,7 @@
     {"id": "Always", "name": "Always", "time_periods": [
       {"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
-  "object_attributes": [
+  "case_attributes": [
     {"name": "weight", "type": "continuous", "values": {"distribution_name": "norm",
      "distribution_params": [{"value": 0.5}, {"value": 0.2}, {"value": 0.1}, {"value": 1.0}]}}
   ],
@@ -26,7 +26,7 @@
     ],
     "publish": [
       {"event_id": "Throw_OrderPicked", "type": "OrderPicked",
-       "fan_in": {"object_attribute": "items"}, "same": ["order_id"],
+       "fan_in": {"case_attribute": "items"}, "same": ["order_id"],
        "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}
     ]
   }

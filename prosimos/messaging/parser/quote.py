@@ -57,10 +57,10 @@ def _within(quote, in_quote, declared):
     if len(within) != 1:
         fail(f"{in_quote}: 'within' has one unit, weeks, days, or hours, got {within!r}")
     [(unit, number)] = within.items()
-    check_keys(f"{in_quote}.within.{unit}", number, {"object_attribute"})
-    attribute = number.get("object_attribute")
+    check_keys(f"{in_quote}.within.{unit}", number, {"case_attribute"})
+    attribute = number.get("case_attribute")
     if not isinstance(attribute, str) or attribute not in declared:
-        fail(f"{in_quote}: 'within' {unit} object_attribute {attribute!r} is not a declared object, global or event "
+        fail(f"{in_quote}: 'within' {unit} case_attribute {attribute!r} is not a declared case, global or event "
              f"attribute")
     return None, attribute, unit
 

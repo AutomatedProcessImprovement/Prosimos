@@ -116,7 +116,7 @@ def test_a_copied_name_gets_a_log_column_that_stays_empty_until_the_value_is_cop
     # sales_closing without its tracking_no case attribute: the name now exists only through copy
     with open(f"{ASSETS}/sales_closing.json") as file:
         settings = json.load(file)
-    settings["object_attributes"] = [a for a in settings["object_attributes"] if a["name"] != "tracking_no"]
+    settings["case_attributes"] = [a for a in settings["case_attributes"] if a["name"] != "tracking_no"]
     (tmp_path / "sales_closing.json").write_text(json.dumps(settings))
     log = _Log()
     spec = ProcessSpec("Sales", f"{ASSETS}/sales_closing.bpmn", str(tmp_path / "sales_closing.json"), 1)

@@ -60,7 +60,7 @@ def test_loading_objects_with_object_type_fails(tmp_path):
     ({"quantity": {"between": [0, 0]}}, BetweenQuantity(0, 0)),
     ({"quantity": {"between": [1, 4]}}, BetweenQuantity(1, 4)),
     ({"quantity": {"weights": {"0": 0, "2": 0.5, "12": 2}}}, WeightedQuantity(((0, 0), (2, 0.5), (12, 2)))),
-    ({"quantity": {"object_attribute": "count"}}, AttributeQuantity("count")),
+    ({"quantity": {"case_attribute": "count"}}, AttributeQuantity("count")),
     ({"quantity": {"list": "items", "as": "item"}}, ListQuantity("items", "item")),
 ])
 def test_reads_object_quantity(entry, expected):
@@ -78,13 +78,13 @@ def test_reads_object_quantity(entry, expected):
     ({"weights": {"1": 1, "2": -1}}, "weights.*non-negative"),
     ({"weights": {"1": True}}, "weights.*weight"), ({"weights": {"1": "1"}}, "weights.*weight"),
     ({"weights": {"1.5": 1}}, "weights.*whole number"), ({"weights": {"-1": 1}}, "weights.*non-negative"),
-    ({"object_attribute": " "}, "object_attribute.*non-empty"), ({"object_attribute": 3}, "object_attribute.*string"),
+    ({"case_attribute": " "}, "case_attribute.*non-empty"), ({"case_attribute": 3}, "case_attribute.*string"),
     ({"list": "items"}, "list.*requires 'as'"), ({"list": [], "as": "item"}, "list.*string"),
     ({"list": "items", "as": " "}, "as.*non-empty"),
     ({"list": "items", "as": "object_id"}, "as.*object_id.*reserved"),
     ({"list": "items", "as": "index"}, "as.*index.*reserved"),
     ({"between": [1, 2], "step": 1}, "unknown key 'step'"), ({}, "exactly one"),
-    ({"object_attribute": "count", "weights": {"1": 1}}, "exactly one"),
+    ({"case_attribute": "count", "weights": {"1": 1}}, "exactly one"),
 ])
 def test_invalid_object_quantity(quantity, reason):
     error = rf"Invalid 'objects' section:.*Sales.*order.*quantity.*{reason}"
@@ -317,7 +317,7 @@ def test_single_requires_boolean(single):
 
 
 @pytest.mark.parametrize("quantity", [
-    0, 2, {"between": [1, 1]}, {"weights": {"1": 1}}, {"object_attribute": "count"}, {"list": "items", "as": "item"},
+    0, 2, {"between": [1, 1]}, {"weights": {"1": 1}}, {"case_attribute": "count"}, {"list": "items", "as": "item"},
 ])
 def test_single_requires_fixed_quantity_one(quantity):
     error = r"Invalid 'objects' section:.*Sales.*order.*single.*quantity.*1"

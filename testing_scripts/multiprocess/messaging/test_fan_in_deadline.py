@@ -132,10 +132,10 @@ def released(tmp_path, fan_in, deadline, releases, needed=None):
     (tmp_path / "released_items.bpmn").write_text(RELEASED_ITEMS)
     (tmp_path / "released_items.json").write_text(json.dumps({
         "resource_profiles": [], "gateway_branching_probabilities": [], "task_resource_distribution": [],
-        "resource_calendars": [], "object_attributes": drawn, "messages": {
+        "resource_calendars": [], "case_attributes": drawn, "messages": {
             "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "copy": copy},
                         {"event_id": "Catch_Released", "type": "Released",
-                         "condition": [[{"attribute": "item", "comparison": "=", "object_attribute": "object_id"}]]}],
+                         "condition": [[{"attribute": "item", "comparison": "=", "case_attribute": "object_id"}]]}],
             "publish": [{"event_id": "Throw_OrderPicked", "type": "OrderPicked", "fan_in": fan_in,
                          "same": ["order_id"], "deadline": deadline,
                          "attributes": ["order_id", {"item_ids": "object_id"}, {"picked": {"count": "object_id"}}]}]}}))

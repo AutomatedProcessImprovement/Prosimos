@@ -115,12 +115,11 @@ the output yet. Ready-made engines passed from Python (`extra_processes`) belong
 catalogues.
 
 **A process's JSON file** (`json_path`) holds its Prosimos simulation settings, with the attributes drawn for each
-new object under `object_attributes`, in Prosimos's format for its case attributes, and the `messages` section
-([messaging.md](messaging.md)). The orchestrator hands the settings to Prosimos translated (`object_attributes` as
-Prosimos's `case_attributes`, `arrivals` as its `total_cases`); a top-level key that isn't one of Prosimos's sections,
-`object_attributes`, `messages` or `objects` is rejected:
-`sales.json: top level: unknown key 'object_atributes'; allowed: arrival_time_calendar, ...`. Single-process
-Prosimos (`start-simulation`) uses its own names, `--total_cases` and `case_attributes`.
+new case under `case_attributes`, as in Prosimos, and the `messages` and `objects` sections
+([messaging.md](messaging.md)). A top-level key that isn't one of Prosimos's sections, `messages` or `objects` is
+rejected: `sales.json: top level: unknown key 'case_atributes'; allowed: arrival_time_calendar, ...`. The process
+entry's `arrivals` is Prosimos's `total_cases`, which single-process Prosimos (`start-simulation`) takes as
+`--total_cases`.
 
 The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
@@ -134,12 +133,12 @@ which can be written explicitly or supplied by the default.
 
 Quantity defaults to 1. Its five forms are a non-negative whole number, an inclusive range such as
 `{"between": [0, 3]}`, relative weights such as `{"weights": {"0": 1, "2": 3}}`, a case attribute such as
-`{"object_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
+`{"case_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
 Range bounds and weighted counts are non-negative whole numbers. Weights must be non-negative with at least
 one positive weight. Attribute and list names must be non-empty, and `as` reserves `object_id` and `index`.
 
 The `attributes` setting maps each attribute name to its source. For a drawn attribute, use the same `type` and
-`values` as a process `object_attributes` entry. The map key supplies its `name`. For example,
+`values` as a process `case_attributes` entry. The map key supplies its `name`. For example,
 `"color": {"type": "discrete", "values": [{"key": "blue", "value": 1}]}` declares a drawn color, and
 `"price": {"copy": "unit_price"}` copies the price from the case attribute `unit_price`. On a type with a list quantity,
 the `as` name is reserved for the list entry and cannot also be declared in `attributes`.
@@ -287,7 +286,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   appended or aggregated value that starts fresh on a loop back is cleared the same way, at the moment the case gets
   back to its catch event ([messaging.md](messaging.md), "Starting fresh on a loop back"). Only
   the OCEL output does this; the CSV log and the run report are unchanged. `ocel_attributes` may name only
-  attributes the objects have: drawn in `object_attributes`, picked or brought (`with`) by a reference, or copied,
+  attributes the objects have: drawn in `case_attributes`, picked or brought (`with`) by a reference, or copied,
   appended or aggregated from messages; any other name is a load error (`Invalid ocel_attributes:
   organizations[0].processes[1].ocel_attributes names ['colour'], which the objects of process Warehouse never have
   (...)`). Its

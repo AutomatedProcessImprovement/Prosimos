@@ -99,12 +99,12 @@
             {
               "attribute": "object_id",
               "comparison": "=",
-              "object_attribute": "order_id"
+              "case_attribute": "order_id"
             },
             {
               "attribute": "index",
               "comparison": "=",
-              "object_attribute": "index"
+              "case_attribute": "index"
             }
           ]
         ]
@@ -117,12 +117,12 @@
             {
               "attribute": "object_id",
               "comparison": "=",
-              "object_attribute": "order_id"
+              "case_attribute": "order_id"
             },
             {
               "attribute": "index",
               "comparison": "=",
-              "object_attribute": "index"
+              "case_attribute": "index"
             }
           ]
         ]

@@ -19,7 +19,7 @@ class BetweenQuantity:
 
 @dataclass(frozen=True)
 class AttributeQuantity:
-    object_attribute: str
+    case_attribute: str
 
 
 @dataclass(frozen=True)
@@ -282,7 +282,7 @@ def _quantity(value, where):
         return int(value)
     if not isinstance(value, dict):
         fail(f"{where} must be a non-negative whole number or a quantity object, got {value!r}", section="objects")
-    check_keys(where, value, {"between", "weights", "object_attribute", "list", "as"}, section="objects")
+    check_keys(where, value, {"between", "weights", "case_attribute", "list", "as"}, section="objects")
     if set(value) == {"between"}:
         bounds = value["between"]
         if not (isinstance(bounds, list) and len(bounds) == 2 and all(is_whole_number(n, 0) for n in bounds)):
@@ -293,8 +293,8 @@ def _quantity(value, where):
         return BetweenQuantity(low, high)
     if set(value) == {"weights"}:
         return _weighted_quantity(value["weights"], f"{where}.weights")
-    if set(value) == {"object_attribute"}:
-        return AttributeQuantity(_name(value, "object_attribute", where))
+    if set(value) == {"case_attribute"}:
+        return AttributeQuantity(_name(value, "case_attribute", where))
     if "list" in value and "as" not in value:
         fail(f"{where}.list requires 'as'", section="objects")
     if set(value) == {"list", "as"}:
@@ -303,7 +303,7 @@ def _quantity(value, where):
         if as_name in RESERVED_LIST_NAMES:
             fail(f"{where}.as: {as_name!r} is reserved", section="objects")
         return ListQuantity(list_name, as_name)
-    fail(f"{where} requires exactly one of 'between', 'weights', 'object_attribute' or 'list' with 'as'",
+    fail(f"{where} requires exactly one of 'between', 'weights', 'case_attribute' or 'list' with 'as'",
          section="objects")
 
 

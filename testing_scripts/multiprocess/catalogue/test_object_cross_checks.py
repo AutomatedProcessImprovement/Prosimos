@@ -16,7 +16,7 @@ _PRODUCT = CatalogueObject("p1", (("weight", 3),))
 def _load(tmp_path, objects, *, consume=None, drawn=(), catalogues=None, references=(), other_refs=()):
     settings = json.loads(_MODEL.with_suffix(".json").read_text())
     settings["objects"] = objects
-    settings["object_attributes"] = [{"name": name, "type": "discrete", "values": [{"key": 1, "value": 1}]}
+    settings["case_attributes"] = [{"name": name, "type": "discrete", "values": [{"key": 1, "value": 1}]}
                                      for name in drawn]
     settings["messages"] = {"consume": [{"event_id": "Start_Item", "type": "Ordered", **(consume or {})}]}
     path = tmp_path / "settings.json"

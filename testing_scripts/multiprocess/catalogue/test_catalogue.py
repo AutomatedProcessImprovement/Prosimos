@@ -222,7 +222,7 @@ def test_a_value_not_in_the_catalogue_gets_no_link_and_one_warning_per_attribute
                                                     objects, rows)
 
     assert object_links == {} and event_links == {}
-    assert warnings == ["object attribute customer has the value 'c9', which is not in catalogue customer; "
+    assert warnings == ["case attribute customer has the value 'c9', which is not in catalogue customer; "
                         "no OCEL link is written for it"]
 
 
@@ -289,7 +289,7 @@ def test_an_id_of_a_list_not_in_the_catalogue_gets_no_link_and_one_warning_and_t
 
     assert event_links == {("P", n): [("c1", "customer")] for n in (0, 1)}
     assert object_links == {("P", "p-0"): [("c1", "placed by")]}
-    assert warnings == ["object attribute customer has the value 'c9', which is not in catalogue customer; "
+    assert warnings == ["case attribute customer has the value 'c9', which is not in catalogue customer; "
                         "no OCEL link is written for it"]
 
 

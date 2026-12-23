@@ -88,7 +88,7 @@ it; an attribute that changes is written again at every change (see "Changes").
 ```
 
 - `size` (required): a whole number, at least 1.
-- `attributes` (optional): in exactly the format of a process's `object_attributes`, discrete or continuous,
+- `attributes` (optional): in exactly the format of a process's `case_attributes`, discrete or continuous,
   drawn by Prosimos's case attribute code.
 
 The ids are `customer-1` to `customer-1500`. Each object's attributes are drawn once, at the start of the
@@ -126,14 +126,14 @@ catalogues:
 | `reverse`          | no       | `true`                             | turns the `o2o` link around: from the catalogue object to the case's object (default `false`)                                                          |
 | `link_events`      | no       | `["place order", "Confirm_Order"]` | which of the case's events link the catalogue object: names or ids of tasks and of message events that write events; without it every event, `[]` none |
 | `pick`             | no       | `"uniform"`                        | the reference chooses the value itself (see "Pick")                                                                                                    |
-| `quantity`         | no       | `{"object_attribute": "items"}`    | with `pick`, how many objects it chooses, into a list (see "Quantity")                                                                                 |
+| `quantity`         | no       | `{"case_attribute": "items"}`      | with `pick`, how many objects it chooses, into a list (see "Quantity")                                                                                 |
 | `with`             | no       | `{"weight": "weight"}`             | values the case starts with, copied from the picked object or computed over the picked objects (see "With")                                            |
 | `tag_along`        | no       | `true`                             | events of other cases that link the case's object link the catalogue object too (default `false`)                                                      |
 
 ### Two modes: with and without pick
 
 **With `pick`, the reference assigns the value.** When a case is created, the reference chooses a catalogue
-object and sets the attribute to its id, instead of `object_attributes`. Order Management picks its customer
+object and sets the attribute to its id, instead of `case_attributes`. Order Management picks its customer
 this way:
 
 ```json
@@ -141,14 +141,14 @@ this way:
 ```
 
 The picked value is a normal case attribute from then on: it is a column of the log, and messages and
-`copy` carry it like any other. The attribute must therefore not be in the process's `object_attributes`, and
+`copy` carry it like any other. The attribute must therefore not be in the process's `case_attributes`, and
 none of the process's own consume entries may copy, append or aggregate into it, since that value would replace
 the picked one. A process JSON whose messages publish a picked attribute only runs inside its configuration:
 run on its own, the attribute isn't declared (Order Management's `sales.json` is an example).
 
 **Without `pick`, the reference interprets a value that is already there**: drawn by the process's
-`object_attributes`, or copied or appended from a message (not computed by `aggregate`, a number rather than an
-id). If Sales drew `customer` in its `object_attributes` from c1 to c15, the same reference without `pick` would
+`case_attributes`, or copied or appended from a message (not computed by `aggregate`, a number rather than an
+id). If Sales drew `customer` in its `case_attributes` from c1 to c15, the same reference without `pick` would
 make the drawn text an object:
 
 ```json
@@ -290,7 +290,7 @@ run.
 
 ```json
 {"object_attribute": "products", "catalogue": "product",
- "pick": {"weights": {"iPhone X": 433, "iPhone 8": 408, ...}}, "quantity": {"object_attribute": "items"}}
+ "pick": {"weights": {"iPhone X": 433, "iPhone 8": 408, ...}}, "quantity": {"case_attribute": "items"}}
 ```
 
 With `quantity`, a `"uniform"` or weights pick chooses that many objects when the case is created, and the
@@ -305,8 +305,8 @@ of the first 4 orders of Order Management's Sales with seed 1, with its 20 produ
 | order-2 | 7     | iPhone 11, iPhone X, Echo Show 5, iPad, iPad Air, iPhone 8, iPhone 8             |
 | order-3 | 1     | Echo                                                                             |
 
-- `quantity` is a whole number of at least 0 (0 gives an empty list), or `{"object_attribute": ...}`: an attribute
-  the process draws in its `object_attributes`, read when the case is created. A value it draws that isn't a
+- `quantity` is a whole number of at least 0 (0 gives an empty list), or `{"case_attribute": ...}`: an attribute
+  the process draws in its `case_attributes`, read when the case is created. A value it draws that isn't a
   whole number of at least 0 picks one object, with one warning.
 - Without `quantity`, the pick chooses one object, a single value, as before.
 - `quantity` needs a `pick`, and not `"new"` or `new_share`, which create objects rather than choose among them.
@@ -339,7 +339,7 @@ attribute, on the left, to where the value comes from, on the right, in the shap
 
   ```json
   {"object_attribute": "products", "catalogue": "product",
-   "pick": {"weights": {...}}, "quantity": {"object_attribute": "items"}, "with": {"price": {"sum": "price"}}}
+   "pick": {"weights": {...}}, "quantity": {"case_attribute": "items"}, "with": {"price": {"sum": "price"}}}
   ```
 
   | Order   | products                                                             | price                                               |
@@ -365,7 +365,7 @@ attribute, on the left, to where the value comes from, on the right, in the shap
   Over no objects, each function gives `initial`. A pick's `with` computes everything when the case is created,
   from the objects' values at that moment (see "Changes"), so its value is written to the OCEL output as it is.
 
-The values are case values like those drawn in `object_attributes` from then on: columns of the log, attributes
+The values are case values like those drawn in `case_attributes` from then on: columns of the log, attributes
 of the case's OCEL object if the process lists them in `ocel_attributes`, and usable in conditions, `copy`,
 published messages and `aggregate`.
 
@@ -388,12 +388,12 @@ Sales in its organization, can look up the weight and price of the product an `I
                 "with": {"weight": "weight", "price": "price"}}]
 ```
 
-| How the attribute gets its value             | When the `with` values follow                                     |
-|----------------------------------------------|-------------------------------------------------------------------|
-| copied from the message that starts the case | at once, when the case is created                                 |
-| copied at a catch event later                | at the claim, written with that time in the OCEL output           |
-| appended at a catch event (a list)           | at every claim, recomputed over the whole list, like `aggregate`  |
-| drawn in `object_attributes`                 | when the case is created                                          |
+| How the attribute gets its value             | When the `with` values follow                                    |
+|----------------------------------------------|------------------------------------------------------------------|
+| copied from the message that starts the case | at once, when the case is created                                |
+| copied at a catch event later                | at the claim, written with that time in the OCEL output          |
+| appended at a catch event (a list)           | at every claim, recomputed over the whole list, like `aggregate` |
+| drawn in `case_attributes`                   | when the case is created                                         |
 
 - **A later value replaces the earlier one**: a substitute product copied at a later catch brings its own weight
   and price, at the new time, as `copy` does.
@@ -569,7 +569,7 @@ prices rise by 3% every 60 days. This is its full configuration,
              "o2o": "places", "reverse": true, "link_events": ["place order", "confirm order"],
              "pick": "uniform"},
             {"object_attribute": "products", "catalogue": "product", "link_events": [],
-             "pick": "uniform", "quantity": {"object_attribute": "items"},
+             "pick": "uniform", "quantity": {"case_attribute": "items"},
              "with": {"price": {"sum": "price", "initial": 5.00}}}
           ]
         },
@@ -615,7 +615,7 @@ Run it with
 poetry run prosimos start-orchestration --config testing_scripts/assets/order_management/simulation.json --ocel_out_path om.json
 ```
 
-`sales.json` has no `customer` in its `object_attributes`: the reference picks it. Its `ItemOrdered` message
+`sales.json` has no `customer` in its `case_attributes`: the reference picks it. Its `ItemOrdered` message
 then carries it to the items, and `ItemPicked` to the packages. Sales's second reference picks the order's
 `products`, as many as `items` says, and gives the order `price`: 5.00 plus their prices. `ItemOrdered` is published
 once per product (`fan_out` over the list `products`), naming it as `product`. `warehouse.json` copies `product` from
@@ -741,13 +741,13 @@ The messages, by the key they are about:
 | `link_events`                | `organizations[0].processes[0].references[0] link_events names ['confrim order'], which are no tasks or message events of process Sales`                                                                                                                       |
 | `link_events`                | `organizations[0].processes[0].references[0] link_events names place order, which writes no event: its entry has no qualifier`                                                                                                                                 |
 | `pick`                       | `organizations[0].processes[0].references[0] pick must be "uniform", {"weights": {id: weight, ...}}, "new" or {"new_share": share}`                                                                                                                            |
-| `pick`                       | `organizations[0].processes[0].references[0] picks customer, which process Sales also draws in its object_attributes`                                                                                                                                          |
+| `pick`                       | `organizations[0].processes[0].references[0] picks customer, which process Sales also draws in its case_attributes`                                                                                                                                            |
 | `pick`                       | `organizations[0].processes[1].references[0] picks customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                           |
 | `pick`                       | `organizations[0].processes[2].references[0] picks item_ids, which process Packaging also appends to from a message (consume entries at ['Catch_Items'])`                                                                                                      |
 | `pick`                       | `more than one reference picks customer of process Sales`                                                                                                                                                                                                      |
 | `quantity`                   | `organizations[0].processes[0].references[1] has quantity but no pick; quantity says how many objects the pick chooses`                                                                                                                                        |
-| `quantity`                   | `organizations[0].processes[0].references[1] quantity must be a whole number of at least 0 or {"object_attribute": <object attribute>}, got -1`                                                                                                                |
-| `quantity`                   | `organizations[0].processes[0].references[1] quantity reads 'lines', which process Sales doesn't draw in its object_attributes; the quantity is read when the case is created`                                                                                 |
+| `quantity`                   | `organizations[0].processes[0].references[1] quantity must be a whole number of at least 0 or {"case_attribute": <case attribute>}, got -1`                                                                                                                    |
+| `quantity`                   | `organizations[0].processes[0].references[1] quantity reads 'lines', which process Sales doesn't draw in its case_attributes; the quantity is read when the case is created`                                                                                   |
 | `quantity`                   | `organizations[0].processes[0].references[1] has quantity with "new" or new_share; quantity works with "uniform" or weights, which choose among the objects there are`                                                                                         |
 | `weights`                    | `organizations[0].processes[0].references[0] weights name ['c99'], which are no ids of catalogue 'customer'`                                                                                                                                                   |
 | `weights`                    | `organizations[0].processes[0].references[0] weights must be numbers of at least 0, not all 0, got {'c1': 0, 'c2': 0}`                                                                                                                                         |
@@ -764,7 +764,7 @@ The messages, by the key they are about:
 | `with`                       | `organizations[0].processes[0].references[1] with 'price' has initial but no function; initial is the first value a sum, count, min or max works over, and a plain copy has none`                                                                              |
 | `with`                       | `organizations[0].processes[1].references[0] has with on growing catalogue 'product'; with doesn't read a growing catalogue yet, a known limitation`                                                                                                           |
 | `with`                       | `organizations[0].processes[1].references[0] with names ['volume'], which not every object of catalogue 'product' has`                                                                                                                                         |
-| `with`                       | `organizations[0].processes[1].references[0] brings price, which process Warehouse also draws in its object_attributes`                                                                                                                                        |
+| `with`                       | `organizations[0].processes[1].references[0] brings price, which process Warehouse also draws in its case_attributes`                                                                                                                                          |
 | `with`                       | `organizations[0].processes[1].references[0] brings customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                          |
 | `with`                       | `organizations[0].processes[1].references[0] brings product, which process Warehouse also picks`                                                                                                                                                               |
 | `with`                       | `organizations[0].processes[1].references[0] brings weight, which another with also brings to process Warehouse`                                                                                                                                               |
@@ -784,7 +784,7 @@ The messages, by the key they are about:
 attribute and value:
 
 ```
-object attribute customer has the value 'c99', which is not in catalogue customer; no OCEL link is written for it
+case attribute customer has the value 'c99', which is not in catalogue customer; no OCEL link is written for it
 ```
 
 A value is compared with the ids as text, so the number `7` matches the id `"7"`. The value keeps no link,
@@ -799,11 +799,11 @@ And a value received by a reference without `pick` that names no object of its c
 its `with` values stay unset and the run goes on:
 
 ```
-object attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, price unset
+case attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, price unset
 ```
 
 **Outside the configuration.** A process JSON whose messages publish a picked attribute fails on its own,
-when Prosimos reads its messages: `... 'customer' not declared as an object, global or event attribute`. Run
+when Prosimos reads its messages: `... 'customer' not declared as a case, global or event attribute`. Run
 it through its configuration, where the pick declares the attribute.
 
 ## Limitations

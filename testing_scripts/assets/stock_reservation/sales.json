@@ -140,7 +140,7 @@
       ]
     }
   ],
-  "object_attributes": [
+  "case_attributes": [
     {
       "name": "item_count",
       "type": "discrete",
@@ -214,7 +214,7 @@
           },
           "within": {
             "days": {
-              "object_attribute": "patience"
+              "case_attribute": "patience"
             }
           },
           "accepted": "QuoteAccepted",
@@ -247,7 +247,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "order"
+              "case_attribute": "order"
             }
           ]
         ],
@@ -263,7 +263,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "order"
+              "case_attribute": "order"
             }
           ]
         ]
@@ -276,7 +276,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "order"
+              "case_attribute": "order"
             }
           ]
         ],
@@ -292,7 +292,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "object_attribute": "order"
+              "case_attribute": "order"
             }
           ]
         ]
@@ -301,14 +301,14 @@
         "event_id": "Catch_Shipments",
         "type": "Shipment",
         "collect": {
-          "object_attribute": "portions"
+          "case_attribute": "portions"
         },
         "condition": [
           [
             {
               "attribute": "order",
               "comparison": "=",
-              "object_attribute": "order"
+              "case_attribute": "order"
             }
           ]
         ],

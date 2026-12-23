@@ -49,7 +49,7 @@ def _joins(engine):
 
 
 def test_task_creates_at_completion_using_current_case_value(tmp_path):
-    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": {"object_attribute": "count"}}})
+    engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": {"case_attribute": "count"}}})
     engine.step()
     env = engine._env
     values = env.sim_setup.bpmn_graph.all_attributes[0]
@@ -203,7 +203,7 @@ def test_missing_or_non_list_attribute_creates_none_with_one_warning_per_type(tm
 
 @pytest.mark.parametrize("value", [None, -1, 1.5, True, "2"])
 def test_invalid_case_quantity_warns_once(tmp_path, value):
-    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": {"object_attribute": "count"}}})
+    engine = _engine(tmp_path, {"item": {"created_by": "Inspect", "quantity": {"case_attribute": "count"}}})
     engine.next_event_time()
     engine._env.sim_setup.bpmn_graph.all_attributes[0]["count"] = value
     assert _run(engine) == {}
@@ -573,7 +573,7 @@ def test_message_start_throw_and_end_create_at_pass_time(tmp_path):
     model = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn")
     settings = json.loads(model.with_suffix(".json").read_text())
     settings["messages"]["consume"][0]["copy"]["count"] = "count"
-    settings["objects"] = {"order": {"created_by": "Start_Order", "quantity": {"object_attribute": "count"}},
+    settings["objects"] = {"order": {"created_by": "Start_Order", "quantity": {"case_attribute": "count"}},
                            "shipment": {"created_by": "Throw_Shipment"}, "receipt": {"created_by": "End"}}
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))

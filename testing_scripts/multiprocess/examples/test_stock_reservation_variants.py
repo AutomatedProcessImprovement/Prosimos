@@ -31,7 +31,7 @@ def test_a_modify_after_a_decline_is_accepted_against_the_original_date(tmp_path
         orders(settings, 2, "MacBook")
         every(settings["sales"], 30 * MINUTE)
         always(settings["sales"], "patience", 3)
-        settings["sales"]["messages"]["publish"][0]["quote"]["within"] = {"hours": {"object_attribute": "patience"}}
+        settings["sales"]["messages"]["publish"][0]["quote"]["within"] = {"hours": {"case_attribute": "patience"}}
         takes(settings["sales"], "Tell_Customer", 15 * MINUTE)
         gives_up_after(settings["sales"], 40 * MINUTE)
         makes(settings, "TartuWarehouse", "MacBook", 2)
@@ -131,7 +131,7 @@ def _counter(settings, walk_ins):
         settings[warehouse]["objects"]["purchase"] = {"single": True}
         settings[warehouse]["messages"]["consume"].append({
             "event_id": "Shelf", "type": "ItemAsked", "objects": ["purchase"],
-            "condition": [[{"attribute": "product", "comparison": "=", "object_attribute": "product"}]],
+            "condition": [[{"attribute": "product", "comparison": "=", "case_attribute": "product"}]],
             "copy": {"portion_size": "portion_size"}})
         [shipment] = settings[warehouse]["messages"]["publish"]
         shipment["same"] = ["order", "purchase"]

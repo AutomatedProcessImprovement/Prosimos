@@ -22,7 +22,7 @@ from testing_scripts.multiprocess.order_management_old_form import CONFIG, order
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 ASSETS = Path("testing_scripts/assets")
-LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no object attributes
+LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
 START = pytz.utc.localize(datetime(2022, 6, 21, 9))
 POOL = CataloguePool(1500, (
     {"name": "segment", "type": "discrete",
@@ -60,7 +60,7 @@ def customers_of_cases(report, process):
 
 def test_order_management_picks_its_customer_and_sales_json_doesnt_draw_it(tmp_path):
     with open(ASSETS / "order_management_old_form" / "sales.json") as file:
-        assert "customer" not in {attribute["name"] for attribute in json.load(file)["object_attributes"]}
+        assert "customer" not in {attribute["name"] for attribute in json.load(file)["case_attributes"]}
     [sales] = [spec for spec in SimulationConfig.from_json(CONFIG).processes if spec.name == "Sales"]
     [customer] = [reference for reference in sales.references if reference.object_attribute == "customer"]
     assert customer.pick == "uniform"
@@ -155,11 +155,11 @@ def test_the_pool_is_drawn_from_the_seed():
 
 def test_picking_doesnt_change_the_processs_other_draws(tmp_path):
     # the loans also draw a size from the engine's generator when a case is created, as the customer would be
-    # drawn by object_attributes; the picks have a generator of their own, so the sizes and the rest of the log
+    # drawn by case_attributes; the picks have a generator of their own, so the sizes and the rest of the log
     # are the same with and without the pick
     with open(LOANS[1]) as file:
         settings = json.load(file)
-    settings["object_attributes"] = [{"name": "size", "type": "discrete",
+    settings["case_attributes"] = [{"name": "size", "type": "discrete",
                                     "values": [{"key": "small", "value": 0.5}, {"key": "large", "value": 0.5}]}]
     (tmp_path / "loans.json").write_text(json.dumps(settings))
     spec = ProcessSpec("Loans", LOANS[0], str(tmp_path / "loans.json"), 200, "loan",
@@ -264,7 +264,7 @@ def test_pool_attributes_prosimos_cant_parse_are_rejected(tmp_path):
 def test_picking_an_attribute_also_in_object_attributes_is_rejected(tmp_path):
     with open(CONFIG.replace("simulation.json", "sales.json")) as file:
         sales = json.load(file)
-    sales["object_attributes"].append({"name": "customer", "type": "discrete", "values": [{"key": "c1", "value": 1}]})
+    sales["case_attributes"].append({"name": "customer", "type": "discrete", "values": [{"key": "c1", "value": 1}]})
     (tmp_path / "sales.json").write_text(json.dumps(sales))
     path = config_with(tmp_path, references={"Sales": [{**PICKING, "pick": "uniform"}]})
     data = json.loads(path.read_text())
@@ -272,7 +272,7 @@ def test_picking_an_attribute_also_in_object_attributes_is_rejected(tmp_path):
     path.write_text(json.dumps(data))
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] picks customer, which process Sales also draws "
-                                         r"in its object_attributes"):
+                                         r"in its case_attributes"):
         SimulationConfig.from_json(path)
 
 
@@ -391,7 +391,7 @@ def test_with_that_doesnt_map_names_to_an_attribute_or_a_function_of_one_is_reje
 def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rejected(tmp_path):
     with open(CONFIG.replace("simulation.json", "warehouse.json")) as file:
         warehouse = json.load(file)
-    warehouse["object_attributes"] = [{"name": "price", "type": "discrete", "values": [{"key": 1, "value": 1}]}]
+    warehouse["case_attributes"] = [{"name": "price", "type": "discrete", "values": [{"key": 1, "value": 1}]}]
     (tmp_path / "warehouse.json").write_text(json.dumps(warehouse))
     path = _products_with(tmp_path, ["weight", "price"])
     data = json.loads(path.read_text())
@@ -400,7 +400,7 @@ def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rej
     path.write_text(json.dumps(data))
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings price, which process Warehouse also draws in its "
-                                         r"object_attributes"):
+                                         r"case_attributes"):
         SimulationConfig.from_json(path)
 
 

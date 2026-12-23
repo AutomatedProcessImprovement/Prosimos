@@ -17,7 +17,7 @@ class Pile:
         self.size = max(size, fewest)
         self.fewest = fewest  # the parts it needs at its deadline; without a deadline, its size
         self.same_values = same_values
-        self.parts = []  # (case id, when it was handed in, {object attribute: its value then})
+        self.parts = []  # (case id, when it was handed in, {case attribute: its value then})
         self.deadline_held = None  # its item in the held heap, if its entry has a deadline
         self.objects = {}  # the union of its parts' objects parts: object id -> {attribute: value}
         self.overdue = False  # its deadline passed while it had fewer parts than it needs

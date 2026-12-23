@@ -56,10 +56,10 @@ def test_a_cancel_or_modify_type_without_its_own_publish_entry(bpmn, key, name):
 
 
 @pytest.mark.parametrize("quantity, message", [
-    (0, r": 'quantity' must be either a whole number of at least 1, \{\"object_attribute\": <object attribute>\} or "
-        r"\{\"list\": <object attribute>, \"as\": <attribute name>\}, got 0$"),
+    (0, r": 'quantity' must be either a whole number of at least 1, \{\"case_attribute\": <case attribute>\} or "
+        r"\{\"list\": <case attribute>, \"as\": <attribute name>\}, got 0$"),
     ("2", r": 'quantity' must be either a whole number of at least 1, .*, got '2'$"),
-    ({"object_attribute": "lines"}, r": 'quantity' object_attribute 'lines' is not a declared object, global or "
+    ({"case_attribute": "lines"}, r": 'quantity' case_attribute 'lines' is not a declared case, global or "
                                     r"event attribute$"),
     ({"list": "products"}, r": 'quantity' over a list needs 'as', the attribute name under which each line carries "
                            r"its entry$"),
@@ -67,7 +67,7 @@ def test_a_cancel_or_modify_type_without_its_own_publish_entry(bpmn, key, name):
                                           r"requesting object's id, and index isn't available on quotes$"),
     ({"list": "products", "as": "object_id"}, r": 'quantity' as can't be object_id, which is reserved: object_id is "
                                               r"the requesting object's id, and index isn't available on quotes$"),
-    ({"items": 2}, r"\.quantity: unknown key 'items'; allowed: as, list, object_attribute$"),
+    ({"items": 2}, r"\.quantity: unknown key 'items'; allowed: as, case_attribute, list$"),
 ])
 def test_a_bad_quantity(bpmn, quantity, message):
     _rejected(bpmn, r"\.quote" + message, **{**QUOTE, "quantity": quantity})
@@ -77,13 +77,13 @@ def test_a_bad_quantity(bpmn, quantity, message):
     ({"days": 0}, r": 'within' must be \{\"weeks\" \| \"days\" \| \"hours\": n\}, n a number above 0, got "
                   r"\{'days': 0\}$"),
     ({"minutes": 30}, r"\.within: unknown key 'minutes'; allowed: days, hours, weeks$"),
-    ({"minutes": {"object_attribute": "patience"}}, r"\.within: unknown key 'minutes'; allowed: days, hours, weeks$"),
-    ({"days": {"object_attribute": "patience"}, "hours": {"object_attribute": "patience"}},
-     r": 'within' has one unit, weeks, days, or hours, got \{'days': \{'object_attribute': 'patience'\}, "
-     r"'hours': \{'object_attribute': 'patience'\}\}$"),
-    ({"days": {"object_attribute": "mood"}}, r": 'within' days object_attribute 'mood' is not a declared object, "
+    ({"minutes": {"case_attribute": "patience"}}, r"\.within: unknown key 'minutes'; allowed: days, hours, weeks$"),
+    ({"days": {"case_attribute": "patience"}, "hours": {"case_attribute": "patience"}},
+     r": 'within' has one unit, weeks, days, or hours, got \{'days': \{'case_attribute': 'patience'\}, "
+     r"'hours': \{'case_attribute': 'patience'\}\}$"),
+    ({"days": {"case_attribute": "mood"}}, r": 'within' days case_attribute 'mood' is not a declared case, "
                                              r"global or event attribute$"),
-    ({"days": {"attribute": "patience"}}, r"\.within\.days: unknown key 'attribute'; allowed: object_attribute$"),
+    ({"days": {"attribute": "patience"}}, r"\.within\.days: unknown key 'attribute'; allowed: case_attribute$"),
 ])
 def test_a_bad_within(bpmn, within, message):
     _rejected(bpmn, r"\.quote" + message, **{**QUOTE, "within": within})
@@ -114,7 +114,7 @@ def test_fan_out_still_allows_0(bpmn):
 NAMED = {"Throw_Quote": ("intermediateThrowEvent", "Ask quote"), "Throw_Cancel": ("intermediateThrowEvent", None),
          "Catch_Accepted": ("intermediateCatchEvent", "Quote accepted"),
          "Catch_Declined": ("intermediateCatchEvent", None)}
-BY_REQUEST = [[{"attribute": "request", "comparison": "=", "object_attribute": "object_id"}]]
+BY_REQUEST = [[{"attribute": "request", "comparison": "=", "case_attribute": "object_id"}]]
 
 
 @pytest.fixture

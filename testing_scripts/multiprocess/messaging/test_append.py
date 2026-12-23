@@ -129,7 +129,7 @@ def test_appending_to_an_attribute_declared_in_object_attributes_is_rejected(tmp
     def drawn(settings):
         settings["messages"]["consume"][0]["append"] = {"items": "item_id"}
 
-    _rejected(tmp_path, drawn, r"messages.consume\[0\]: append adds to 'items', which object_attributes declares")
+    _rejected(tmp_path, drawn, r"messages.consume\[0\]: append adds to 'items', which case_attributes declares")
 
 
 def test_appending_to_an_attribute_another_entry_copies_into_is_rejected(tmp_path):
@@ -145,8 +145,8 @@ def test_appending_to_an_attribute_another_entry_copies_into_is_rejected(tmp_pat
 
 
 @pytest.mark.parametrize("append, message", [
-    (["item_ids"], "'append' must map object attribute names to message attribute names"),
-    ({"item_ids": 3}, "'append' must map object attribute names to message attribute names"),
+    (["item_ids"], "'append' must map case attribute names to message attribute names"),
+    ({"item_ids": 3}, "'append' must map case attribute names to message attribute names"),
     ({"object_id": "item_id"}, "'append' can't set object_id"),
 ])
 def test_a_malformed_append_is_rejected(tmp_path, append, message):

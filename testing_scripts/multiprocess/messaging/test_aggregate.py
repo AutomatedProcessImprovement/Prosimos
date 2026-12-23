@@ -176,8 +176,8 @@ def rejected(tmp_path, aggregate, message, change=lambda settings: None):
 
 
 @pytest.mark.parametrize("aggregate, message", [
-    (["weight"], r"'aggregate' must map object attribute names to \{<function>: <message attribute>\}"),
-    ({"weight": "weight"}, r"'aggregate' must map object attribute names to"),
+    (["weight"], r"'aggregate' must map case attribute names to \{<function>: <message attribute>\}"),
+    ({"weight": "weight"}, r"'aggregate' must map case attribute names to"),
     ({"weight": {"avg": "weight"}}, r"\.aggregate\.weight: unknown key 'avg'; allowed: count, initial, max, min, sum"),
     ({"weight": {}}, r"aggregate 'weight' must be one function and a message attribute"),
     ({"weight": {"sum": "weight", "max": "weight"}}, r"aggregate 'weight' must be one function and a message attribute"),
@@ -200,11 +200,11 @@ def test_the_same_attribute_in_copy_or_append_and_aggregate_of_one_entry_is_reje
 
 def test_aggregating_into_an_attribute_declared_in_object_attributes_is_rejected(tmp_path):
     def drawn(settings):
-        settings["object_attributes"] = [{"name": "weight", "type": "continuous",
+        settings["case_attributes"] = [{"name": "weight", "type": "continuous",
                                         "values": {"distribution_name": "fix", "distribution_params": [{"value": 1}]}}]
 
     rejected(tmp_path, {"weight": {"sum": "weight"}},
-             r"messages.consume\[0\]: aggregate writes 'weight', which object_attributes declares", drawn)
+             r"messages.consume\[0\]: aggregate writes 'weight', which case_attributes declares", drawn)
 
 
 def test_aggregating_into_an_attribute_another_entry_appends_to_is_rejected(tmp_path):

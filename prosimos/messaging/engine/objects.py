@@ -287,12 +287,12 @@ class ObjectCreation:
             largest = max(weights)
             return self._quantity_rng.choices(counts, [weight / largest for weight in weights])[0]
         if isinstance(quantity, AttributeQuantity):
-            value = values.get(quantity.object_attribute)
+            value = values.get(quantity.case_attribute)
             if is_whole_number(value, minimum=0):
                 return int(value)
             if obj.name not in self._warned_quantities:
                 self._warned_quantities.add(obj.name)
-                warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {quantity.object_attribute} is "
+                warning_logger.add_warning(f"case {case_id} at {obj.created_by}: {quantity.case_attribute} is "
                                            f"{value!r}, expected a non-negative whole number; creates no {obj.name}")
             return 0
         return quantity

@@ -158,7 +158,7 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
             return True
         if (reference.object_attribute, value) not in warned:
             warned.add((reference.object_attribute, value))
-            warn(f"object attribute {reference.object_attribute} has the value {value!r}, which is not in catalogue "
+            warn(f"case attribute {reference.object_attribute} has the value {value!r}, which is not in catalogue "
                  f"{reference.catalogue}; no OCEL link is written for it")
         return False
 

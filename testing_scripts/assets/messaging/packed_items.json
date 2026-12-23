@@ -20,7 +20,7 @@
     ],
     "consume": [
       {"event_id": "Catch_Packed", "type": "Packed",
-       "condition": [[{"attribute": "item_id", "comparison": "=", "object_attribute": "object_id"}]]}
+       "condition": [[{"attribute": "item_id", "comparison": "=", "case_attribute": "object_id"}]]}
     ]
   }
 }

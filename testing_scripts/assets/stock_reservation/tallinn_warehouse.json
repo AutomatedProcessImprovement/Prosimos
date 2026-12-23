@@ -127,7 +127,7 @@
             {
               "attribute": "product",
               "comparison": "=",
-              "object_attribute": "product"
+              "case_attribute": "product"
             }
           ]
         ],
@@ -144,7 +144,7 @@
         "event_id": "Throw_Shipment",
         "type": "Shipment",
         "fan_in": {
-          "object_attribute": "portion_size"
+          "case_attribute": "portion_size"
         },
         "same": [
           "order"

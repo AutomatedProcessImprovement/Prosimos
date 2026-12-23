@@ -13,18 +13,18 @@ class Conditions:
     def _term_holds(self, term, values, p_case):
         if term.attribute not in values:
             return False
-        if term.object_attribute is None:
+        if term.case_attribute is None:
             compared_with = term.value
-        elif term.object_attribute == "object_id":
+        elif term.case_attribute == "object_id":
             compared_with = self.object_id(p_case)
         else:
             case_values = self.sim_setup.bpmn_graph.get_all_attributes(p_case)
-            if term.object_attribute not in case_values:
+            if term.case_attribute not in case_values:
                 return False
-            compared_with = case_values[term.object_attribute]
-            if term.comparison == "=" and term.object_attribute in self.object_type_names:
+            compared_with = case_values[term.case_attribute]
+            if term.comparison == "=" and term.case_attribute in self.object_type_names:
                 message_value = values[term.attribute]
-                if term.object_attribute in self.single_type_names:
+                if term.case_attribute in self.single_type_names:
                     return compared_with is not None and message_value == compared_with
                 message_ids = message_value if isinstance(message_value, (list, tuple)) else (message_value,)
                 return any(object_id in compared_with for object_id in message_ids)
@@ -40,7 +40,7 @@ class Conditions:
         if condition is None:
             return bool(unfinished) or future_cases
         for alternative in condition:
-            decided = [term for term in alternative if term.object_attribute in (None, "object_id")]
+            decided = [term for term in alternative if term.case_attribute in (None, "object_id")]
             if any(all(self._term_holds(term, values, p_case) for term in decided) for p_case in unfinished):
                 return True
             if future_cases and all(self._term_could_hold_for_a_future_case(term, values) for term in decided):
@@ -50,7 +50,7 @@ class Conditions:
     def _term_could_hold_for_a_future_case(self, term, values):
         """For a case a start message may still create: '=' on object_id holds only for an id numbered at least
         the cases so far; any other comparison might hold."""
-        if term.object_attribute is None:
+        if term.case_attribute is None:
             return self._term_holds(term, values, None)
         if term.attribute not in values:
             return False

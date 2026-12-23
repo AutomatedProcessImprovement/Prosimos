@@ -15,7 +15,6 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 from prosimos.orchestration.protocol import Message, StalledCase, Verdict
 from prosimos.simulation_engine import run_simulation
-from testing_scripts.multiprocess.orchestrator_settings import prosimos_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -187,8 +186,7 @@ def test_a_shipment_at_exactly_the_deadline_wins(tmp_path, warehouse_name):
 
 def test_the_timers_log_row_shows_its_real_time(tmp_path):
     log_path = tmp_path / "log.csv"
-    run_simulation(SALES, prosimos_settings(settings_with(tmp_path, _take_order_in_10_minutes)), 1, None, log_path,
-                   START.isoformat(),
+    run_simulation(SALES, settings_with(tmp_path, _take_order_in_10_minutes), 1, None, log_path, START.isoformat(),
                    is_event_added_to_log=True)
 
     with open(log_path) as file:
@@ -418,7 +416,7 @@ def test_an_order_that_gets_all_3_items_before_its_timer_takes_the_message_branc
 
 def test_an_order_with_no_items_to_collect_takes_the_message_branch_at_once(tmp_path):
     def no_items(settings):
-        settings["object_attributes"][0]["values"]["distribution_params"] = [{"value": 0}]
+        settings["case_attributes"][0]["values"]["distribution_params"] = [{"value": 0}]
 
     orders, log = race_orders(ITEMS_RACE, settings_with(tmp_path, no_items, base=ITEMS_RACE_JSON), 2)
     _run_until_idle(orders)
@@ -436,11 +434,11 @@ def test_of_several_branches_with_nothing_to_collect_the_one_listed_first_wins_f
         tmp_path, listed_first, taken, not_taken):
     def nothing_to_collect(settings):
         # read from a case attribute that is 0 for every case (a fixed 0 is rejected at load)
-        settings["object_attributes"] = [{"name": "answers_needed", "type": "continuous",
+        settings["case_attributes"] = [{"name": "answers_needed", "type": "continuous",
                                         "values": {"distribution_name": "fix", "distribution_params": [{"value": 0}]}}]
         consume = settings["messages"]["consume"]
         for entry in consume:
-            entry["collect"] = {"object_attribute": "answers_needed"}
+            entry["collect"] = {"case_attribute": "answers_needed"}
         consume.sort(key=lambda entry: entry["event_id"] != listed_first)
 
     json_path = settings_with(tmp_path, nothing_to_collect, base=QUOTE_JSON)
