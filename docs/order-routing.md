@@ -16,19 +16,19 @@ A larger example, with orders, items and packages, is the [Order Management exam
 
 ### Processes and messages
 
-| Process              | Its cases  | Publishes                                      | Consumes                                                          |
-|----------------------|------------|------------------------------------------------|-------------------------------------------------------------------|
-| **Sales**            | `order`    | `OrderPlaced{object_id, city}`                 | `Shipment` where `order_id = object_id`                           |
-| **Billing**          | `invoice`  | nothing                                        | every `OrderPlaced`, at its start event                           |
-| **TartuWarehouse**   | `shipment` | `Shipment{order_id}`, once the order is packed | `OrderPlaced` where `city` is Tartu or Tapa, at its start event   |
-| **TallinnWarehouse** | `shipment` | `Shipment{order_id}`, once the order is packed | `OrderPlaced` where `city` is Tallinn or Tapa, at its start event |
+| Process              | Creates    | Publishes                                             | Consumes                                                                                 |
+|----------------------|------------|-------------------------------------------------------|------------------------------------------------------------------------------------------|
+| **Sales**            | `order`    | `OrderPlaced{order, city}`                            | `Shipment` where `order` is its order, receiving the `shipment`                          |
+| **Billing**          | `invoice`  | nothing                                               | every `OrderPlaced`, at its start event, receiving the `order`                           |
+| **TartuWarehouse**   | `shipment` | `Shipment{order, shipment}`, once the order is packed | `OrderPlaced` where `city` is Tartu or Tapa, at its start event, receiving the `order`   |
+| **TallinnWarehouse** | `shipment` | `Shipment{order, shipment}`, once the order is packed | `OrderPlaced` where `city` is Tallinn or Tapa, at its start event, receiving the `order` |
 
 ```
-Sales:             start -> Place order -> throw OrderPlaced{object_id, city}
-                   -> catch Shipment (order_id = object_id) -> Close order -> end
-Billing:           message start OrderPlaced (any), copy order_id <- object_id -> Create invoice -> end
-TartuWarehouse:    message start OrderPlaced (city Tartu or Tapa), copy order_id <- object_id
-                   -> Pack order (1 h) -> message end Shipment{order_id}
+Sales:             start -> Place order (creates the order) -> throw OrderPlaced{order, city}
+                   -> catch Shipment (its order), receives the shipment -> Close order -> end
+Billing:           message start OrderPlaced (any), receives the order, creates the invoice -> Create invoice -> end
+TartuWarehouse:    message start OrderPlaced (city Tartu or Tapa), receives the order, creates the shipment
+                   -> Pack order (1 h) -> message end Shipment{order, shipment}
 TallinnWarehouse:  the same for Tallinn or Tapa, Pack order 1.5 h
 
 consumer_groups:   Sales: [Sales]   Billing: [Billing]   Warehouses: [TartuWarehouse, TallinnWarehouse]
@@ -36,9 +36,13 @@ consumer_groups:   Sales: [Sales]   Billing: [Billing]   Warehouses: [TartuWareh
 
 Orders arrive about every 30 minutes (`arrivals: 20`), each with a `city` drawn by Prosimos: Tartu
 40%, Tallinn 30%, Tapa 20%, Pärnu 10%. Only Sales has an arrival schedule; the other three are
-started by `OrderPlaced` messages, so they have no `arrivals` and no arrival settings. Billing and
-the warehouses copy the order's `object_id` into `order_id`, so the merged log shows which order each
-of their cases belongs to, and a warehouse's `Shipment` carries it back to Sales.
+started by `OrderPlaced` messages, so they have no `arrivals` and no arrival settings. Each process
+declares its objects in the `objects` section of its JSON file ([orchestrator.md](orchestrator.md),
+"Objects"): Sales creates the order at Place order, and Billing and the warehouses receive it from
+`OrderPlaced` (`"objects": ["order"]`), so each of their cases holds the order it belongs to. A
+warehouse's `Shipment` carries the order back to Sales with the shipment, and Sales's catch event takes
+only the shipment of its own order
+(`[[{"attribute": "order", "comparison": "=", "object_attribute": "order"}]]`) and receives the shipment.
 
 ### Who talks to whom
 
@@ -115,17 +119,21 @@ seed gives the same run.
 
 ### The OCEL output
 
-Each process names the type of the objects its cases are, in the singular: `order` (Sales), `invoice`
-(Billing) and `shipment` (both warehouses, which make the same kind of thing). The two warehouses each
-number their own shipments from `shipment-0`, as the run report and the messages show them; the OCEL
-output numbers them across both, in the order they were created, so its 17 shipments are `shipment-0` to
-`shipment-16` ([orchestrator.md](orchestrator.md), "Output"). For seed 1 the file has 57 objects (20
-orders, 20 invoices, 17 shipments) and 128 events: 74 tasks, and 54 message events, which a message end with a
-qualifier writes per case, element and moment: 37 Order placed (20 at Billing, 17 at the warehouses) and 17
+Each process creates one type of object, named in the singular: `order` (Sales), `invoice` (Billing) and
+`shipment` (both warehouses, which make the same kind of thing). Created objects get ids such as
+`order-75b4a581eced879e`, the same in the messages, the run report and the OCEL file
+([orchestrator.md](orchestrator.md), "Output"). For seed 1 the file has 57 objects (20 orders, 20 invoices,
+17 shipments) and 165 events: 74 tasks and 91 message events, one per message throw, catch, start or end
+event, case and moment: 57 Order placed (20 at Sales, 20 at Billing, 17 at the warehouses), 17 Shipped and 17
 Shipment received.
 
-Each `OrderPlaced` a case starts from links it to its order: an invoice `bills` the order, and its message
-start Order placed links it as the `billed order`; a shipment `ships` it, and its Order placed links it as the
-`packed order`. Sales's `Shipment` entry has its catch event Shipment received link the shipment that ships the
-order, as the `received shipment`. The tasks link only their own case's object. Sales's own `OrderPlaced` entry
-has no qualifier, so its throw event writes no event.
+A case holds an object from the event at which it was created or received, and every event of the case from
+then on links it: an invoice's events link its invoice and the order it bills, from the message start Order
+placed on; a shipment's events link its shipment and the order it packs; and an order's events link the order
+from Place order on, and the shipment from Shipment received on. The qualifier is the type's name unless the
+type names one: the order is the `billed order` in Billing (`"qualifier": "billed order"` on its order type)
+and the `packed order` in the warehouses, and the shipment is the `received shipment` in Sales.
+
+Objects are linked to each other when they join a case: an invoice `bills` its order
+(`"o2o": {"order": {"qualifier": "bills"}}` on the invoice) and a shipment `ships` it
+(`"o2o": {"order": {"qualifier": "ships"}}` on the shipment).

@@ -12,10 +12,13 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
+  "objects": {
+    "invoice": {"created_by": "Start_Order", "single": true, "o2o": {"order": {"qualifier": "bills"}}},
+    "order": {"single": true, "qualifier": "billed order"}
+  },
   "messages": {
     "consume": [
-      {"event_id": "Start_Order", "type": "OrderPlaced", "copy": {"order_id": "object_id"},
-       "qualifier": "billed order", "o2o": "bills"}
+      {"event_id": "Start_Order", "type": "OrderPlaced", "objects": ["order"]}
     ]
   }
 }

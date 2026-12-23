@@ -12,15 +12,18 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
+  "objects": {
+    "shipment": {"created_by": "Start_Order", "single": true, "o2o": {"order": {"qualifier": "ships"}}},
+    "order": {"single": true, "qualifier": "packed order"}
+  },
   "messages": {
     "publish": [
-      {"event_id": "End_Shipped", "type": "Shipment", "attributes": ["order_id"]}
+      {"event_id": "End_Shipped", "type": "Shipment", "attributes": ["order", "shipment"]}
     ],
     "consume": [
-      {"event_id": "Start_Order", "type": "OrderPlaced",
+      {"event_id": "Start_Order", "type": "OrderPlaced", "objects": ["order"],
        "condition": [[{"attribute": "city", "comparison": "=", "value": "Tartu"}],
-                     [{"attribute": "city", "comparison": "=", "value": "Tapa"}]],
-       "copy": {"order_id": "object_id"}, "qualifier": "packed order", "o2o": "ships"}
+                     [{"attribute": "city", "comparison": "=", "value": "Tapa"}]]}
     ]
   }
 }

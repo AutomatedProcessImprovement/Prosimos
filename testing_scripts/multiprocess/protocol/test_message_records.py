@@ -88,13 +88,15 @@ def test_a_catch_event_records_the_waiting_case():
 
     records = _records(report, "Shipment")
     assert records  # with this seed, warehouses ship orders
+    # the Sales case that created each order
+    case_of = {join.object_id: join.case for join in report.object_links["Sales"][0] if join.object_type == "order"}
     for record in records:
         messages = {message.id: message for message in report.published}
-        order = messages[record.message_id].attributes["order_id"]
+        order = messages[record.message_id].attributes["order"]
         [publisher] = record.publishers
         assert publisher.process in ("TartuWarehouse", "TallinnWarehouse")
         assert publisher.element_id == "End_Shipped"
-        assert _claimers([record]) == [[("Sales", order, "Catch_Shipment")]]
+        assert _claimers([record]) == [[("Sales", case_of[order], "Catch_Shipment")]]
 
 
 def test_capacity_2_records_both_claimers():
@@ -116,8 +118,13 @@ def test_a_discarded_and_an_unclaimed_message_have_no_claimer():
     sales = ProsimosEngine(ProcessSpec("Sales", "testing_scripts/assets/order_routing/sales.bpmn",
                                        "testing_scripts/assets/order_routing/sales.json", 2), START, None, seed=1)
     archive = ScriptedEngine("Archive")
-    archive.consume("OrderPlaced", lambda message, now:
-                    Verdict.DISCARDED if message.attributes["object_id"] == "Sales-0" else Verdict.PENDING)
+    first = []  # the id of the first message offered, order 0's
+
+    def verdict(message, now):
+        first[:] = first or [message.id]
+        return Verdict.DISCARDED if message.id == first[0] else Verdict.PENDING
+
+    archive.consume("OrderPlaced", verdict)
 
     report = orchestrate({"Sales": sales, "Archive": archive}, None, 1)
 

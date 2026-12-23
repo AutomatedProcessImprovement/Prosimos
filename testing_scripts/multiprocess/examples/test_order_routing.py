@@ -24,13 +24,20 @@ def _run(log_path):
 
 @pytest.fixture
 def run(tmp_path):
+    """The report, the merged log's rows, and each order's city."""
     report, rows = _run(tmp_path / "merged_log.csv")
-    city = {f"order-{row['case_id']}": row["city"] for row in rows if row["process"] == "Sales"}
+    case_of = _case_of(report, "Sales")
+    city = {case_of[f"Sales-{row['case_id']}"]: row["city"] for row in rows if row["process"] == "Sales"}
     return report, rows, city
 
 
-def _order_ids(rows, process):
-    return [row["order_id"] for row in rows if row["process"] == process]
+def _case_of(report, process):
+    """Case object id, e.g. Sales-0 -> the order its case created or received."""
+    return {join.case: join.object_id for join in report.object_links[process][0] if join.object_type == "order"}
+
+
+def _order_ids(report, process):
+    return list(_case_of(report, process).values())
 
 
 def test_the_merged_log_has_rows_from_all_four_processes(run):
@@ -41,22 +48,23 @@ def test_the_merged_log_has_rows_from_all_four_processes(run):
 
 
 def test_billing_has_one_case_per_order_parnu_included(run):
-    _, rows, city = run
+    report, _, city = run
 
-    assert sorted(_order_ids(rows, "Billing")) == sorted(city)
+    assert sorted(_order_ids(report, "Billing")) == sorted(city)
 
 
 def test_each_order_from_a_served_city_has_one_warehouse_case_and_is_closed_after_its_shipment(run):
     report, rows, city = run
-    packed_by = {order_id: warehouse for warehouse in SERVES for order_id in _order_ids(rows, warehouse)}
-    shipments = {m.attributes["order_id"]: m for m in report.published if m.type == "Shipment"}
-    closed = {f"order-{row['case_id']}": datetime.fromisoformat(row["start_time"])
+    packed_by = {order_id: warehouse for warehouse in SERVES for order_id in _order_ids(report, warehouse)}
+    shipments = {m.attributes["order"]: m for m in report.published if m.type == "Shipment"}
+    order_of = _case_of(report, "Sales")
+    closed = {order_of[f"Sales-{row['case_id']}"]: datetime.fromisoformat(row["start_time"])
               for row in rows if row["process"] == "Sales" and row["activity"] == "Close order"}
 
     served = sorted(order for order, order_city in city.items() if order_city != "Pärnu")
     assert {city[order] for order in served} == {"Tartu", "Tallinn", "Tapa"}
     assert sorted(closed) == served and sorted(shipments) == served  # only these are shipped and closed
-    warehouse_cases = _order_ids(rows, "TartuWarehouse") + _order_ids(rows, "TallinnWarehouse")
+    warehouse_cases = _order_ids(report, "TartuWarehouse") + _order_ids(report, "TallinnWarehouse")
     assert sorted(warehouse_cases) == served  # exactly one warehouse case per served order
     for order in served:
         assert city[order] in SERVES[packed_by[order]]
@@ -68,11 +76,13 @@ def test_each_order_from_a_served_city_has_one_warehouse_case_and_is_closed_afte
 def test_parnu_orders_are_the_only_stalled_cases(run):
     report, _, city = run
 
-    parnu = sorted(order for order, order_city in city.items() if order_city == "Pärnu")
+    case_of = {order: case for case, order in _case_of(report, "Sales").items()}
+    parnu = sorted((case_of[order] for order, order_city in city.items() if order_city == "Pärnu"),
+                   key=lambda case: int(case.split("-")[1]))
     assert len(parnu) == 3
     # each still waiting for its shipment
     assert [(process, case.object_id, case.event_id, case.message_types) for process, case in report.stalled] == [
-        ("Sales", order, "Catch_Shipment", ["Shipment"]) for order in parnu]
+        ("Sales", case, "Catch_Shipment", ["Shipment"]) for case in parnu]
     assert report.warnings == [] and report.engine_warnings == [] and report.unclaimed == []
 
 
@@ -83,15 +93,18 @@ def test_the_same_seed_gives_the_same_run(tmp_path):
     assert first == second
 
 
-def test_the_ocel_output_names_objects_by_type_and_numbers_shipments_across_both_warehouses(tmp_path):
-    run_multiprocess_simulation(SimulationConfig.from_json(CONFIG), None, ocel_out_path=tmp_path / "log.json")
+def test_the_ocel_output_writes_each_created_object_once_with_an_id_of_its_type(tmp_path):
+    report = run_multiprocess_simulation(SimulationConfig.from_json(CONFIG), None, ocel_out_path=tmp_path / "log.json")
     with open(tmp_path / "log.json", encoding="utf-8") as file:
         objects = json.load(file)["objects"]
 
-    ids = Counter(obj["type"] for obj in objects)
-    assert ids == {"order": 20, "invoice": 20, "shipment": 17}  # 12 shipments from Tartu, 5 from Tallinn
-    assert sorted(obj["id"] for obj in objects) == sorted(
-        f"{object_type}-{number}" for object_type, count in ids.items() for number in range(count))
+    assert Counter(obj["type"] for obj in objects) == {"order": 20, "invoice": 20, "shipment": 17}
+    assert len({obj["id"] for obj in objects}) == len(objects)
+    assert all(obj["id"].startswith(f"{obj['type']}-") for obj in objects)
+    # 12 shipments from Tartu, 5 from Tallinn
+    created = {process: sum(join.object_type == "shipment" for join in report.object_links[process][0])
+               for process in SERVES}
+    assert created == {"TartuWarehouse": 12, "TallinnWarehouse": 5}
 
 
 def test_the_ocel_output_links_each_invoice_and_shipment_to_its_order(tmp_path):
@@ -105,20 +118,24 @@ def test_the_ocel_output_links_each_invoice_and_shipment_to_its_order(tmp_path):
     assert all(len(links) == 1 for links in order_of.values())
     billed = [order for (order, qualifier), in order_of.values() if qualifier == "bills"]
     shipped = [order for (order, qualifier), in order_of.values() if qualifier == "ships"]
-    assert sorted(billed) == sorted(f"order-{number}" for number in range(20))
+    orders = [obj["id"] for obj in ocel["objects"] if obj["type"] == "order"]
+    assert sorted(billed) == sorted(orders)
     assert len(set(shipped)) == len(shipped) == 17
-    # the message events: an invoice's or shipment's Order placed links the order it started from, and an order's
-    # Shipment received the shipment that ships it; the tasks link only their own case's object
-    received = 0
+    # each event links the objects its case holds from the event at which they joined: an invoice's or shipment's
+    # events the order it received, and an order's the shipment that ships it once Shipment received took it
+    linked = Counter()
     for event in ocel["events"]:
         links = {link["qualifier"]: link["objectId"] for link in event["relationships"]}
-        if event["type"] == "Order placed" and "invoice" in links:
+        linked[event["type"], tuple(sorted(links))] += 1
+        if "invoice" in links:
             assert order_of[links["invoice"]] == [(links["billed order"], "bills")]
-        elif event["type"] == "Order placed":
+        elif "shipment" in links:
             assert order_of[links["shipment"]] == [(links["packed order"], "ships")]
-        elif event["type"] == "Shipment received":
-            received += 1
+        elif "received shipment" in links:
             assert order_of[links["received shipment"]] == [(links["order"], "ships")]
-        else:
-            assert len(links) == 1
-    assert received == 17
+    assert linked == {
+        ("Place order", ("order",)): 20, ("Order placed", ("order",)): 20,  # Sales, before its shipment
+        ("Order placed", ("billed order", "invoice")): 20, ("Create invoice", ("billed order", "invoice")): 20,
+        ("Order placed", ("packed order", "shipment")): 17, ("Pack order", ("packed order", "shipment")): 17,
+        ("Shipped", ("packed order", "shipment")): 17,
+        ("Shipment received", ("order", "received shipment")): 17, ("Close order", ("order", "received shipment")): 17}

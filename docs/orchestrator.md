@@ -22,15 +22,13 @@ packed by one of two warehouses, which are started by those orders, so they have
   "organizations": [
     {"name": "Shop",
      "processes": [
-       {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 20, "object_type": "order"},
-       {"name": "Billing", "bpmn_path": "billing.bpmn", "json_path": "billing.json", "object_type": "invoice"},
-       {"name": "TartuWarehouse", "bpmn_path": "tartu_warehouse.bpmn", "json_path": "tartu_warehouse.json",
-        "object_type": "shipment"}
+       {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 20},
+       {"name": "Billing", "bpmn_path": "billing.bpmn", "json_path": "billing.json"},
+       {"name": "TartuWarehouse", "bpmn_path": "tartu_warehouse.bpmn", "json_path": "tartu_warehouse.json"}
      ]},
     {"name": "Tallinn partner",
      "processes": [
-       {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json",
-        "object_type": "shipment"}
+       {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json"}
      ]}
   ],
   "seed": 1,
@@ -56,7 +54,7 @@ the configuration's seed. The command prints a short summary:
 ```
 Messages: 37 published, 54 claims, 9 discards, 0 unclaimed
 Stalled cases:
-  Sales: 3 (order-2, order-6, order-7)
+  Sales: 3 (Sales-2, Sales-6, Sales-7)
 Warnings: none
 ```
 

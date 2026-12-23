@@ -19,7 +19,7 @@ from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 HOUR = timedelta(hours=1)
-ROUTING = "testing_scripts/assets/order_routing"
+ROUTING = "testing_scripts/assets/order_routing_old_form"
 ASSETS = "testing_scripts/assets/messaging"
 
 
