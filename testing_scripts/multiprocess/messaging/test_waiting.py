@@ -84,20 +84,56 @@ def test_a_matching_message_resumes_the_right_case_at_now():
     assert log.times("Close order") == {0: at("12:00")}
 
 
-def _waiting_for_order(tmp_path, single, created_by="Take_Order"):
+def _waiting_for_orders(tmp_path, single, created_by="Take_Order", cases=1, received=False):
     def change(settings):
         settings["objects"] = {"order": {"single": single, "created_by": created_by, "quantity": 1 if single else 2}}
         settings["messages"]["publish"][0]["attributes"] = ["order"]
+        if received:
+            settings["messages"]["consume"].append(
+                {"event_id": "Catch_Shipment", "type": "Transfer", "objects": ["order"]})
         settings["messages"]["consume"][0]["condition"] = [
             [{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]
         ]
 
-    engine, _ = _sales(1, json_path=_settings(tmp_path, change))
+    engine, _ = _sales(cases, json_path=_settings(tmp_path, change))
     messages = []
     while engine.next_event_time() is not None:
         messages.extend(engine.step())
-    [placed] = messages
-    return engine, placed.attributes["order"]
+    return engine, [message.attributes["order"] for message in messages]
+
+
+def _waiting_for_order(tmp_path, single, created_by="Take_Order"):
+    engine, [order] = _waiting_for_orders(tmp_path, single, created_by)
+    return engine, order
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+def test_a_shipment_for_orders_created_by_a_finished_case_is_discarded(tmp_path, single):
+    engine, [first, _] = _waiting_for_orders(tmp_path, single, cases=2)
+    assert engine.deliver(shipment(first), at("12:00")) is Verdict.CLAIMED
+    _run_until_idle(engine)
+
+    assert engine.deliver(shipment(first), at("13:00")) is Verdict.DISCARDED
+    if not single:
+        assert engine.deliver(shipment([first[0], "unknown"]), at("13:00")) is Verdict.PENDING
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+def test_a_shipment_for_an_order_created_by_an_unfinished_case_is_claimed(tmp_path, single):
+    engine, [first, second] = _waiting_for_orders(tmp_path, single, cases=2)
+    assert engine.deliver(shipment(first), at("12:00")) is Verdict.CLAIMED
+    _run_until_idle(engine)
+
+    value = second if single else [first[0], second[0]]
+    assert engine.deliver(shipment(value), at("13:00")) is Verdict.CLAIMED
+
+
+def test_a_shipment_for_a_type_also_received_stays_pending(tmp_path):
+    engine, [first, _] = _waiting_for_orders(tmp_path, single=False, cases=2, received=True)
+    assert engine.deliver(shipment(first), at("12:00")) is Verdict.CLAIMED
+    _run_until_idle(engine)
+
+    assert engine.deliver(shipment(first), at("13:00")) is Verdict.PENDING
 
 
 def test_condition_against_single_type_requires_its_id(tmp_path):

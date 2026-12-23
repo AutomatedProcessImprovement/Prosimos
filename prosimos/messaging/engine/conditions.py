@@ -32,15 +32,36 @@ class Conditions:
         return BranchConditionRule(term.attribute, term.comparison, compared_with).is_rule_true(
             {term.attribute: values[term.attribute]})
 
+    def _only_creators_can_match(self, term, values):
+        """A locally created id stays with its creator unless another case can receive or pick it."""
+        name = term.case_attribute
+        if term.comparison != "=" or name not in self.object_type_names:
+            return False
+        if any(name in point.objects for point in self.sim_setup.messaging.consume):
+            return False
+        if any(name == catalogue for _, catalogue, _ in self._reference_picks):
+            return False
+
+        value = values.get(term.attribute)
+        if isinstance(value, (list, tuple)):
+            if not value or name in self.single_type_names:
+                return False
+            ids = value
+        else:
+            ids = (value,)
+        created = {join.id for join in self.object_joins if join.how == "created" and join.object_type == name}
+        return all(isinstance(object_id, str) and object_id in created for object_id in ids)
+
     def _could_match(self, condition, values):
-        """Whether an unfinished case, or one a start message may still create, could accept the message. Only
-        terms on fixed values and object_id are decided now; other case attributes can still change."""
+        """Whether an unfinished case, or one a start message may still create, could accept the message.
+        Fixed values, case ids and objects exclusive to their creators can be decided now."""
         unfinished = self._unfinished
         future_cases = self.sim_setup.messaging.started_by_messages
         if condition is None:
             return bool(unfinished) or future_cases
         for alternative in condition:
-            decided = [term for term in alternative if term.case_attribute in (None, "object_id")]
+            decided = [term for term in alternative if term.case_attribute in (None, "object_id")
+                       or self._only_creators_can_match(term, values)]
             if any(all(self._term_holds(term, values, p_case) for term in decided) for p_case in unfinished):
                 return True
             if future_cases and all(self._term_could_hold_for_a_future_case(term, values) for term in decided):
@@ -52,6 +73,8 @@ class Conditions:
         the cases so far; any other comparison might hold."""
         if term.case_attribute is None:
             return self._term_holds(term, values, None)
+        if term.case_attribute in self.object_type_names:
+            return False  # every possible creator already exists
         if term.attribute not in values:
             return False
         if term.comparison != "=":
