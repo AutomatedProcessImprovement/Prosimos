@@ -30,10 +30,10 @@ def _node(element, tag):
     return f'<{tag} id="{element}" name="{element}">{inside}</{tag}>'
 
 
-def _model(tmp_path, elements, flows, hours=None, probabilities=None, messages=None, events=None):
+def _model(tmp_path, elements, flows, hours=None, probabilities=None, messages=None, events=None, objects=None):
     """A process of these elements (id -> BPMN tag) and flows ((id, source, target)), and its JSON settings: every
     task takes hours[task] hours, 1 by default, and has a resource of its own; a catch event in events lasts
-    events[event] hours."""
+    events[event] hours; messages and objects are its sections of those names."""
     nodes = "".join(_node(element, tag) for element, tag in elements.items())
     arrows = "".join(f'<sequenceFlow id="{flow}" sourceRef="{source}" targetRef="{target}"/>'
                      for flow, source, target in flows)
@@ -58,9 +58,14 @@ def _model(tmp_path, elements, flows, hours=None, probabilities=None, messages=N
             {"value": 3600 * hours}]} for event, hours in (events or {}).items()]}
     if messages is not None:
         settings["messages"] = messages
+    if objects is not None:
+        settings["objects"] = objects
     (tmp_path / "model.json").write_text(json.dumps(settings))
     return tmp_path / "model.bpmn", tmp_path / "model.json"
 
+
+# each case's order, made at its start
+ORDER = {"order": {"single": True, "created_by": "Start"}}
 
 # Send Invoice and Ship Package run side by side, each into the one end event
 INVOICE_AND_PACKAGE = (
@@ -200,23 +205,25 @@ def test_a_message_end_event_next_to_another_end_event_publishes_when_its_token_
         [("start", "Start", "Choice"), ("to_deliver", "Choice", "Deliver"), ("to_cancel", "Choice", "Cancel"),
          ("delivered", "Deliver", "Delivered"), ("cancelled", "Cancel", "Cancelled")],
         hours={"Deliver": 2}, probabilities={"Choice": [("to_deliver", 0.5), ("to_cancel", 0.5)]},
-        messages={"publish": [{"event_id": "Delivered", "type": "Delivered", "attributes": ["object_id"]}]})
-    config = SimulationConfig(one_organization([ProcessSpec("Orders", str(bpmn), str(json_path), 20, "order")]),
-                              START, 1)
+        messages={"publish": [{"event_id": "Delivered", "type": "Delivered", "attributes": ["order"]}]},
+        objects=ORDER)
+    config = SimulationConfig(one_organization([ProcessSpec("Orders", str(bpmn), str(json_path), 20)]), START, 1)
 
     report = run_multiprocess_simulation(config, tmp_path / "log.csv")
 
+    # the log names a case by its number, the joins by its name ending in that number
+    orders = {join.case.rsplit("-", 1)[1]: join.object_id for join in report.object_links["Orders"][0]}
     with open(tmp_path / "log.csv") as file:
-        delivered = {f"order-{row['case_id']}": datetime.datetime.fromisoformat(row["end_time"])
+        delivered = {orders[row["case_id"]]: datetime.datetime.fromisoformat(row["end_time"])
                      for row in csv.DictReader(file) if row["activity"] == "Deliver"}
     assert 0 < len(delivered) < 20  # some orders are canceled
-    assert sorted((message.attributes["object_id"], message.time) for message in report.published) == \
+    assert sorted((message.attributes["order"], message.time) for message in report.published) == \
         sorted(delivered.items())
 
 
 # a terminate end event beside running work
 
-def _terminating(tmp_path, after_b, hours_b, messages=None):
+def _terminating(tmp_path, after_b, hours_b, messages=None, objects=None):
     """Send Invoice (1 h) reaches a terminate end event at 10:00, ending the case; Ship Package, on the other branch,
     takes hours_b hours and goes on to after_b, then Track Package (1 h)."""
     elements = {"Start": "startEvent", "Split": "parallelGateway", "Send_Invoice": "task",
@@ -226,7 +233,7 @@ def _terminating(tmp_path, after_b, hours_b, messages=None):
              ("invoice_sent", "Send_Invoice", "Terminated"), ("to_package", "Split", "Ship_Package"),
              ("shipped", "Ship_Package", after_b[0]), ("to_tracking", after_b[0], "Track_Package"),
              ("tracked", "Track_Package", "End")]
-    return _model(tmp_path, elements, flows, hours={"Ship_Package": hours_b}, messages=messages)
+    return _model(tmp_path, elements, flows, hours={"Ship_Package": hours_b}, messages=messages, objects=objects)
 
 
 def test_a_terminate_end_event_ends_the_case_while_another_branch_runs(tmp_path):
@@ -256,9 +263,8 @@ def _published(tmp_path, hours_b):
     tmp_path.mkdir()
     bpmn, json_path = _terminating(
         tmp_path, ("Shipped", "intermediateThrowEvent:message"), hours_b,
-        messages={"publish": [{"event_id": "Shipped", "type": "Shipped", "attributes": ["object_id"]}]})
-    config = SimulationConfig(one_organization([ProcessSpec("Orders", str(bpmn), str(json_path), 1, "order")]),
-                              START, 1)
+        messages={"publish": [{"event_id": "Shipped", "type": "Shipped", "attributes": ["order"]}]}, objects=ORDER)
+    config = SimulationConfig(one_organization([ProcessSpec("Orders", str(bpmn), str(json_path), 1)]), START, 1)
     report = run_multiprocess_simulation(config, None)
     return [(message.type, message.time.strftime("%H:%M")) for message in report.published], report
 
@@ -275,8 +281,8 @@ def test_a_branch_waiting_for_a_message_is_dropped_with_its_case(tmp_path):
     # Ship Package's branch waits for a Delivered message that never comes; the terminate ends the case
     bpmn, json_path = _terminating(
         tmp_path, ("Delivered", "intermediateCatchEvent:message"), 0.5,
-        messages={"consume": [{"event_id": "Delivered", "type": "Delivered"}]})
-    engine = ProsimosEngine(ProcessSpec("Orders", str(bpmn), str(json_path), 1, "order"), START, seed=1)
+        messages={"consume": [{"event_id": "Delivered", "type": "Delivered"}]}, objects=ORDER)
+    engine = ProsimosEngine(ProcessSpec("Orders", str(bpmn), str(json_path), 1), START, seed=1)
     while engine.next_event_time() is not None:
         engine.step()
 

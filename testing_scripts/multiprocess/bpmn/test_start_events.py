@@ -27,24 +27,32 @@ REPAIR = (
      ("repaired", "Repair", "End")])
 
 
-def _repairs(tmp_path, consume, sent):
+def _repairs(tmp_path, consume, sent, repair=None):
     """The Repair process with these consume entries, sent each (type, attributes) of sent by Customers, an hour
-    apart from 09:00; case id -> its activities in order, and the copied 'customer' of each case."""
-    bpmn, json_path = _model(tmp_path, *REPAIR, messages={"consume": consume})
+    apart from 09:00; case id -> its activities in order, and the run's report. repair: the settings of the repair
+    object each case makes at Repair, besides being single and its creator."""
+    bpmn, json_path = _model(tmp_path, *REPAIR, messages={"consume": consume},
+                             objects={"repair": dict(repair or {}, single=True, created_by="Repair")})
     customers = ScriptedEngine("Customers")
     for hours, (message_type, attributes) in enumerate(sent):
         customers.publish_at(START + timedelta(hours=hours), message_type, **attributes)
-    config = SimulationConfig(one_organization([ProcessSpec("Repairs", str(bpmn), str(json_path), None, "repair")]),
-                              START, 1, extra_processes=["Customers"])
+    config = SimulationConfig(one_organization([ProcessSpec("Repairs", str(bpmn), str(json_path), None)]), START, 1,
+                              extra_processes=["Customers"])
     report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Customers": customers})
     with open(tmp_path / "log.csv") as file:
         rows = sorted(csv.DictReader(file), key=lambda row: (int(row["case_id"]), row["start_time"]))
     activities = {}
     for row in rows:
         activities.setdefault(row["case_id"], []).append(row["activity"])
-    customers_of = {case.object_id: dict((name, value) for name, value, _ in case.attributes).get("customer")
-                    for process, case in report.objects if process == "Repairs"}
-    return activities, customers_of
+    return activities, report
+
+
+def _customers(report):
+    """Case id -> the customer its repair copied."""
+    customer = {made.id: dict((name, value) for name, value, _ in made.attributes).get("customer")
+                for made in report.created_objects}
+    # the log names a case by its number, the joins by its name ending in that number
+    return {join.case.rsplit("-", 1)[1]: customer[join.object_id] for join in report.object_links["Repairs"][0]}
 
 
 def test_a_process_may_have_several_start_events(tmp_path):
@@ -54,15 +62,15 @@ def test_a_process_may_have_several_start_events(tmp_path):
 
 
 def test_each_message_starts_its_case_at_the_start_event_that_accepts_it(tmp_path):
-    activities, customers_of = _repairs(
+    activities, report = _repairs(
         tmp_path, [{"event_id": "Complaint", "type": "CustomerComplaint", "copy": {"customer": "customer"}},
                    {"event_id": "Warranty", "type": "WarrantyClaim", "copy": {"customer": "claimant"}}],
         [("CustomerComplaint", {"customer": "c1"}), ("WarrantyClaim", {"claimant": "c2"}),
-         ("CustomerComplaint", {"customer": "c3"})])
+         ("CustomerComplaint", {"customer": "c3"})], repair={"attributes": {"customer": {"copy": "customer"}}})
 
     assert activities == {"0": ["Handle_Complaint", "Repair"], "1": ["Check_Warranty", "Repair"],
                           "2": ["Handle_Complaint", "Repair"]}
-    assert customers_of == {"repair-0": "c1", "repair-1": "c2", "repair-2": "c3"}  # each entry's own copy
+    assert _customers(report) == {"0": "c1", "1": "c2", "2": "c3"}  # each entry's own copy
 
 
 def test_with_one_message_type_each_start_events_condition_decides(tmp_path):
@@ -97,6 +105,8 @@ KITCHEN = (
     [("opening", "Morning", "Open_Kitchen"), ("opened", "Open_Kitchen", "End"), ("ordered", "Order", "Cook"),
      ("cooked", "Cook", "End")])
 ORDERS = {"consume": [{"event_id": "Order", "type": "Order"}]}
+# each morning's day, made at its scheduled start; the cases orders start hold none
+DAY = {"day": {"single": True, "created_by": "Morning"}}
 
 
 def test_the_scheduled_start_is_the_start_event_without_a_consume_entry(tmp_path):
@@ -110,12 +120,12 @@ def test_the_scheduled_start_is_the_start_event_without_a_consume_entry(tmp_path
 
 def test_the_schedule_and_the_messages_start_cases_at_their_own_start_events(tmp_path):
     # three mornings, a day apart from 1 January at 09:00, and two orders on the first day
-    bpmn, json_path = _model(tmp_path, *KITCHEN, messages=ORDERS)
+    bpmn, json_path = _model(tmp_path, *KITCHEN, messages=ORDERS, objects=DAY)
     customers = ScriptedEngine("Customers")
     for hours in (3, 4):
         customers.publish_at(START + timedelta(hours=hours), "Order")
-    config = SimulationConfig(one_organization([ProcessSpec("Kitchen", str(bpmn), str(json_path), 3, "day")]),
-                              START, 1, extra_processes=["Customers"])
+    config = SimulationConfig(one_organization([ProcessSpec("Kitchen", str(bpmn), str(json_path), 3)]), START, 1,
+                              extra_processes=["Customers"])
 
     run_multiprocess_simulation(config, tmp_path / "log.csv", {"Customers": customers})
 
