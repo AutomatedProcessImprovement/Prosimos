@@ -13,6 +13,7 @@ from prosimos.messaging.parser.reading import declared_attributes, parse_message
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import joined
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 EVENTS = {
@@ -31,8 +32,8 @@ EVENTS = {
 # one arrow into each catch and end event, except two into the *_Merged ones
 ARROWS = [("Place_Order", target) for target in ("Catch_Shipment", "Catch_Reminder", "Timer_Cancel", "End_Closed",
                                                  "Catch_Merged", "Catch_Merged", "End_Merged", "End_Merged")]
-DECLARED = {"city"}  # attributes declared in the process's JSON settings
-SHIPMENT_FOR_THIS_CASE = [[{"attribute": "order_id", "comparison": "=", "case_attribute": "object_id"}]]
+DECLARED = {"city", "order"}  # attributes declared in the process's JSON settings
+SHIPMENT_FOR_THIS_CASE = [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]]
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ def rejected(section, bpmn):
 def test_a_valid_section_is_parsed(bpmn):
     section = {
         "publish": [
-            {"event_id": "Throw_OrderPlaced", "type": "OrderPlaced", "attributes": ["object_id", "city"]},
+            {"event_id": "Throw_OrderPlaced", "type": "OrderPlaced", "attributes": ["order", "city"]},
             {"event_id": "End_Closed", "type": "OrderClosed"},
         ],
         "consume": [
@@ -76,10 +77,10 @@ def test_a_valid_section_is_parsed(bpmn):
 
     model = parse_messages(section, bpmn, DECLARED)
 
-    assert model.publish == (PublishPoint("Throw_OrderPlaced", "OrderPlaced", ("object_id", "city")),
+    assert model.publish == (PublishPoint("Throw_OrderPlaced", "OrderPlaced", ("order", "city")),
                              PublishPoint("End_Closed", "OrderClosed", ()))
     assert model.consume[0] == ConsumePoint("Catch_Shipment", "Shipment",
-                                            ((ConditionTerm("order_id", "=", case_attribute="object_id"),),))
+                                            ((ConditionTerm("order_id", "=", case_attribute="order"),),))
     assert model.consume[1].condition[1] == (ConditionTerm("weight", "in", value=[0, 10]),)
     assert model.subscriptions() == ["Shipment"]
 
@@ -142,7 +143,7 @@ def test_type_must_be_non_empty(bpmn, section):
 
 
 def test_published_attributes_must_be_declared(bpmn):
-    reason = rejected(publish(attributes=["object_id", "city", "cty", "zip"]), bpmn)
+    reason = rejected(publish(attributes=["order", "city", "cty", "zip"]), bpmn)
 
     assert reason.endswith("messages.publish[0]: 'cty', 'zip' not declared as a case, global or event attribute")
 
@@ -180,7 +181,7 @@ def test_condition_must_be_a_list_of_alternatives_of_terms(bpmn, condition):
     ({"comparison": "=", "value": 1}, "'attribute' must be a message attribute name or 'source'"),
     ({"attribute": "order_id", "comparison": "==", "value": 1}, "'comparison' must be one of =, !=, <, <=, >, >=, in"),
     ({"attribute": "order_id", "comparison": "="}, "give exactly one of 'value' and 'case_attribute'"),
-    ({"attribute": "order_id", "comparison": "=", "value": 1, "case_attribute": "object_id"},
+    ({"attribute": "order_id", "comparison": "=", "value": 1, "case_attribute": "order"},
      "give exactly one of 'value' and 'case_attribute'"),
     ({"attribute": "weight", "comparison": "in", "case_attribute": "max_weight"}, "'in' needs a fixed 'value' [low, high]"),
     ({"attribute": "order_id", "comparison": "=", "value": 1, "attr": "x"}, "unknown key 'attr'; allowed: attribute, case_attribute, comparison, value"),
@@ -218,11 +219,13 @@ CITY = {"name": "city", "type": "discrete",
 
 def test_a_model_publishing_an_undeclared_attribute_is_rejected(tmp_path):
     model = "testing_scripts/assets/throw_events/with_message_throw.bpmn"
-    published = publish("Throw", attributes=["object_id", "city"])
+    objects = {"order": {"created_by": "Throw", "single": True}}
+    published = publish("Throw", attributes=["order", "city"])
 
-    assert _load(tmp_path, model, published, case_attributes=[CITY]).messaging.publish[0].attributes == ("object_id", "city")
+    setup = _load(tmp_path, model, published, objects=objects, case_attributes=[CITY])
+    assert setup.messaging.publish[0].attributes == ("order", "city")
     with pytest.raises(InvalidSimScenarioException, match="'city' not declared as a case, global or event attribute"):
-        _load(tmp_path, model, published)
+        _load(tmp_path, model, published, objects=objects)
 
 
 def test_declared_attributes_are_case_global_and_event_attributes():
@@ -242,19 +245,21 @@ def test_a_message_end_event_with_two_arrows_publishes_once_per_token(tmp_path):
     # after an AND split into Task A and Task B, both arrows go into the message end event
     with open("testing_scripts/assets/throw_events/two_tasks.json") as file:
         settings = json.load(file)
-    settings["messages"] = publish("End", attributes=["object_id"])
+    settings["objects"] = {"order": {"created_by": "Start", "single": True}}
+    settings["messages"] = publish("End", attributes=["order"])
     (tmp_path / "settings.json").write_text(json.dumps(settings))
     spec = ProcessSpec("P", "testing_scripts/assets/messaging/two_arrows_into_end.bpmn",
-                       str(tmp_path / "settings.json"), 20, "case")
+                       str(tmp_path / "settings.json"), 20)
     config = SimulationConfig(one_organization([spec]), pytz.utc.localize(datetime(2024, 1, 1)), 1)
 
     report = run_multiprocess_simulation(config, tmp_path / "log.csv")
 
+    ids = joined(report, "P", "order")
     with open(tmp_path / "log.csv") as file:
-        task_ends = sorted((f"case-{row['case_id']}", datetime.fromisoformat(row["end_time"]))
+        task_ends = sorted((ids[int(row["case_id"])], datetime.fromisoformat(row["end_time"]))
                            for row in csv.DictReader(file))
     assert len(task_ends) == 40  # Task A and Task B of each of the 20 cases
-    assert sorted((message.attributes["object_id"], message.time) for message in report.published) == task_ends
+    assert sorted((message.attributes["order"], message.time) for message in report.published) == task_ends
 
 
 # carry: which later events of the case also link what an entry's messages link

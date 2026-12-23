@@ -10,7 +10,7 @@ import pytz
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE = timedelta(minutes=1)
@@ -23,28 +23,32 @@ GROUPS = {"Sales": ["Sales"], "Warehouses": ["Tartu", "Tallinn"]}
 
 
 def _warehouse(name, items):
-    return ProcessSpec(name, f"{ASSETS}/portion_warehouse.bpmn", f"{ASSETS}/{name.lower()}.json", items, "item")
+    return ProcessSpec(name, f"{ASSETS}/portion_warehouse.bpmn", f"{ASSETS}/{name.lower()}.json", items)
+
+
+def _items(report, process):
+    return [join.object_id for join in report.object_links[process][0] if join.object_type == "item"]
 
 
 def _portion_sizes(report, process):
-    """Item -> the portion_size it claimed its line with."""
-    return {case.object_id: value for name, case in report.objects if name == process
-            for attribute, value, _ in case.attributes if attribute == "portion_size"}
+    """The portion_size of each item in case order."""
+    return [value for name, case in report.objects if name == process
+            for attribute, value, _ in case.attributes if attribute == "portion_size"]
 
 
 def test_one_shipment_per_portion_and_the_order_collects_as_many_as_its_portions():
     # lines at 09:00 Tartu, 09:00 Tallinn, and 09:40 Tartu: Tallinn's portion moves on at once, Tartu's at 09:40
-    sales = ProcessSpec("Sales", f"{ASSETS}/sales_portions.bpmn", f"{ASSETS}/sales_portions.json", 1, "order")
+    sales = ProcessSpec("Sales", f"{ASSETS}/sales_portions.bpmn", f"{ASSETS}/sales_portions.json", 1)
     report = run_multiprocess_simulation(SimulationConfig(
         [Organization("Shop", [sales, _warehouse("Tartu", 2), _warehouse("Tallinn", 1)])], START, 1, GROUPS))
 
     [accepted] = [message for message in report.published if message.type == "QuoteAccepted"]
     assert accepted.attributes["portions"] == 2
-    assert _portion_sizes(report, "Tartu") == {"item-0": 2, "item-1": 2}
-    assert _portion_sizes(report, "Tallinn") == {"item-0": 1}
+    assert _portion_sizes(report, "Tartu") == [2, 2]
+    assert _portion_sizes(report, "Tallinn") == [1]
     shipments = [message for message in report.published if message.type == "Shipment"]
     assert [(message.source, message.time, message.attributes["item_ids"]) for message in shipments] == [
-        ("Tallinn", START + 20 * MINUTE, ["item-0"]), ("Tartu", START + 50 * MINUTE, ["item-0", "item-1"])]
+        ("Tallinn", START + 20 * MINUTE, _items(report, "Tallinn")), ("Tartu", START + 50 * MINUTE, _items(report, "Tartu"))]
     # the order collects both and goes on to cancel its quote, delivered in full
     assert [message_id for message_id, process, _ in report.claims if process == "Sales"] == [
         accepted.id, *(message.id for message in shipments)]
@@ -55,9 +59,11 @@ def test_one_shipment_per_portion_and_the_order_collects_as_many_as_its_portions
 def test_a_modify_that_adds_a_line_at_the_same_supplier_gives_the_new_size():
     # Tartu alone, with items at 09:00, 09:40, and 10:20: the quote at 09:10 takes the first two; at 09:20 a modify
     # asks a third line, which item-2 takes at 10:20, and the three move on with portion_size 3
+    order = scripted_id("order", 7)
+
     def asked(kind, lines):
-        return Message("ItemQuote" if kind is QuoteKind.QUOTE else "QuoteModified", {"object_id": "order-7"},
-                       quote=Quote(kind, "ItemQuote", "order-7", [Line({"object_id": "order-7"}) for _ in range(lines)],
+        return Message("ItemQuote" if kind is QuoteKind.QUOTE else "QuoteModified", {"order": order},
+                       quote=Quote(kind, "ItemQuote", order, [Line({"order": order}) for _ in range(lines)],
                                    timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
 
     sales = ScriptedEngine("Sales")
@@ -71,6 +77,6 @@ def test_a_modify_that_adds_a_line_at_the_same_supplier_gives_the_new_size():
 
     assert [message.type for message in report.published if message.source == "orchestrator"] == [
         "QuoteAccepted", "QuoteAccepted"]
-    assert _portion_sizes(report, "Tartu") == {"item-0": 3, "item-1": 3, "item-2": 3}
+    assert _portion_sizes(report, "Tartu") == [3, 3, 3]
     assert [(message.time, message.attributes["item_ids"]) for message in report.published
-            if message.type == "Shipment"] == [(START + 90 * MINUTE, ["item-0", "item-1", "item-2"])]
+            if message.type == "Shipment"] == [(START + 90 * MINUTE, _items(report, "Tartu"))]

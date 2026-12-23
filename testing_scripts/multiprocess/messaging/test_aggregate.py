@@ -14,15 +14,16 @@ from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
+from testing_scripts.multiprocess.messaging.test_append import collect_order
 from testing_scripts.multiprocess.messaging.test_append import run as _run_orders
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON, START, at
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 
-def settings_with(tmp_path, aggregate, change=lambda settings: None):
+def settings_with(tmp_path, aggregate, change=lambda settings: None, base=PACKAGES_JSON):
     """Packages (started by an ItemPicked, collecting 2 more) with aggregate on both of its consume entries."""
-    with open(PACKAGES_JSON) as file:
+    with open(base) as file:
         settings = json.load(file)
     for entry in settings["messages"]["consume"]:
         entry["aggregate"] = aggregate
@@ -32,22 +33,35 @@ def settings_with(tmp_path, aggregate, change=lambda settings: None):
     return str(path)
 
 
-def run(tmp_path, sent, aggregate):
+def _run(tmp_path, sent, aggregate, *, legacy):
     """A package sent an ItemPicked with each of sent's attributes by a Picking engine at 09:00, 09:10, ...; the
     report and the CSV log."""
     picking = ScriptedEngine("Picking")
     for minutes, attributes in zip(range(0, 60, 10), sent):
         picking.publish_at(at(f"09:{minutes:02}"), "ItemPicked", **attributes)
-    config = SimulationConfig(one_organization([ProcessSpec("Packages", PACKAGES, settings_with(tmp_path, aggregate),
-                                                            None, "package", ocel_attributes=tuple(aggregate))]),
+    if legacy:
+        path = settings_with(tmp_path, aggregate, base="testing_scripts/assets/messaging/packages.json")
+        spec = ProcessSpec("Packages", PACKAGES, path, None, "package", ocel_attributes=tuple(aggregate))
+    else:
+        spec = ProcessSpec("Packages", PACKAGES, settings_with(tmp_path, aggregate))
+    config = SimulationConfig(one_organization([spec]),
                               START, 1, extra_processes=["Picking"])
     report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Picking": picking},
                                          ocel_out_path=tmp_path / "log.json")
     return report, pd.read_csv(tmp_path / "log.csv")
 
 
+def run(tmp_path, sent, aggregate):
+    """Legacy OCEL attribute history tests only."""
+    return _run(tmp_path, sent, aggregate, legacy=True)
+
+
+def aggregate_items(tmp_path, sent, aggregate):
+    return _run(tmp_path, sent, aggregate, legacy=False)
+
+
 def aggregate_history(report, attribute):
-    return [(value, time.strftime("%H:%M")) for _, case_object in report.objects if case_object.object_id == "package-0"
+    return [(value, time.strftime("%H:%M")) for process, case_object in report.objects if process == "Packages"
             for name, value, time in case_object.attributes if name == attribute]
 
 
@@ -62,7 +76,7 @@ WEIGHTS = [{"weight": 0.8}, {"weight": 2.1}, {"weight": 1.2}]
 
 
 def test_a_package_of_items_weighing_1_2_0_8_and_2_1_weighs_4_1(tmp_path):
-    report, _ = run(tmp_path, WEIGHTS, {"weight": {"sum": "weight"}})
+    report, _ = aggregate_items(tmp_path, WEIGHTS, {"weight": {"sum": "weight"}})
 
     # at every claim, the first at the start event. The sum is rounded once, at the end: added one by one,
     # 0.8 + 2.1 + 1.2 is 4.1000000000000005 (0.8 + 2.1 is 2.9000000000000004 either way)
@@ -84,13 +98,13 @@ def test_the_ocel_output_keeps_the_value_a_starting_message_wrote(tmp_path):
     ("max", [0.8, 2.1, 2.1]),
 ])
 def test_count_min_and_max(tmp_path, function, values):
-    report, _ = run(tmp_path, WEIGHTS, {"result": {function: "weight"}})
+    report, _ = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight"}})
 
     assert aggregate_history(report, "result") == list(zip(values, ["09:00", "09:10", "09:20"]))
 
 
 def test_a_sum_of_whole_numbers_is_a_whole_number(tmp_path):
-    report, _ = run(tmp_path, [{"weight": 1}, {"weight": 2}, {"weight": 3}], {"weight": {"sum": "weight"}})
+    report, _ = aggregate_items(tmp_path, [{"weight": 1}, {"weight": 2}, {"weight": 3}], {"weight": {"sum": "weight"}})
 
     assert [type(value) for value, _ in aggregate_history(report, "weight")] == [int, int, int]
     assert aggregate_history(report, "weight")[-1] == (6, "09:20")
@@ -127,9 +141,9 @@ def test_a_planned_case_starts_with_a_sum_of_0_too(tmp_path):
     def aggregating(settings):
         settings["messages"]["consume"][0]["aggregate"] = {"weight": {"sum": "weight"}}
 
-    report, _, _ = _run_orders(tmp_path, WEIGHTS, aggregating, ocel_attributes=("weight",))
+    report, _ = collect_order(tmp_path, WEIGHTS, aggregating)
 
-    assert [(value, time.strftime("%H:%M")) for _, case_object in report.objects if case_object.object_id == "order-0"
+    assert [(value, time.strftime("%H:%M")) for process, case_object in report.objects if process == "Orders"
             for name, value, time in case_object.attributes if name == "weight"] == [
         (0, "09:00"), (0.8, "09:20"), (pytest.approx(2.9), "09:30"), (4.1, "09:40")]
 
@@ -149,7 +163,7 @@ def test_the_ocel_output_leaves_out_a_planned_cases_starting_0(tmp_path):
 
 @pytest.mark.parametrize("function", ["sum", "count"])
 def test_a_message_without_the_attribute_is_skipped_with_one_warning_per_event_and_attribute(tmp_path, function):
-    report, _ = run(tmp_path, [{"weight": 0.8}, {}, {}], {"result": {function: "weight"}})
+    report, _ = aggregate_items(tmp_path, [{"weight": 0.8}, {}, {}], {"result": {function: "weight"}})
 
     assert aggregate_history(report, "result")[-1] == ({"sum": 0.8, "count": 1}[function], "09:00")
     assert [warning for _, warning in report.engine_warnings if "aggregate" in warning] == [
@@ -160,7 +174,7 @@ def test_a_message_without_the_attribute_is_skipped_with_one_warning_per_event_a
 def test_a_value_that_is_not_a_number_is_skipped_with_one_warning_except_for_count(tmp_path):
     sent = [{"weight": 0.8}, {"weight": True}, {"weight": "light"}]
 
-    report, _ = run(tmp_path, sent, {"total": {"sum": "weight"}, "items": {"count": "weight"}})
+    report, _ = aggregate_items(tmp_path, sent, {"total": {"sum": "weight"}, "items": {"count": "weight"}})
 
     assert (aggregate_history(report, "total")[-1][0], aggregate_history(report, "items")[-1][0]) == (0.8, 3)
     assert [warning for _, warning in report.engine_warnings if "number" in warning] == [
@@ -211,7 +225,7 @@ def test_aggregating_into_an_attribute_another_entry_appends_to_is_rejected(tmp_
     def other(settings):
         del settings["messages"]["consume"][0]["aggregate"], settings["messages"]["consume"][1]["append"]
 
-    rejected(tmp_path, {"item_ids": {"count": "object_id"}},
+    rejected(tmp_path, {"item_ids": {"count": "item"}},
              r"messages.consume\[1\]: aggregate writes 'item_ids', which messages.consume\[0\] appends to", other)
 
 

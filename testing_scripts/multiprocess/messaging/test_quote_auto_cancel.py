@@ -8,7 +8,7 @@ import pytest
 import pytz
 
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.protocol import QuoteKind
+from prosimos.orchestration.protocol import Message, QuoteKind
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -30,11 +30,11 @@ def _run(tmp_path, shipped_at=None, terminate=False):
         bpmn = tmp_path / "sales.bpmn"
         bpmn.write_text(model.replace(f"{gave_up}</bpmn:endEvent>",
                                       f"{gave_up}<bpmn:terminateEventDefinition/></bpmn:endEvent>"))
-    sales = ProcessSpec("Sales", str(bpmn), f"{ASSETS}/sales_auto_cancel.json", 1, "order")
+    sales = ProcessSpec("Sales", str(bpmn), f"{ASSETS}/sales_auto_cancel.json", 1)
     warehouse = ScriptedEngine("Warehouse")
     warehouse.slots("ItemQuote", lambda line, now: [now + 3 * HOUR])
     if shipped_at is not None:
-        warehouse.publish_at(shipped_at, "Shipped", order_id="order-0")
+        warehouse.at(shipped_at, lambda now: [Message("Shipped", {"order_id": warehouse.estimated[0][0].quote.request})])
     config = SimulationConfig([Organization("Shop", [sales])], START, 1, extra_processes=["Warehouse"])
     return run_multiprocess_simulation(config, None, {"Warehouse": warehouse}), warehouse
 

@@ -9,7 +9,10 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.reading import parse_messages
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Message, Verdict
-from testing_scripts.multiprocess.messaging.test_collect import at, order_messages, settings_with
+from testing_scripts.multiprocess.messaging.object_helpers import order_cases
+from testing_scripts.multiprocess.messaging.test_collect import at
+from testing_scripts.multiprocess.messaging.test_collect import collecting_settings as settings_with
+from testing_scripts.multiprocess.messaging.test_collect import order_messages
 from testing_scripts.multiprocess.messaging.test_race import ITEMS_RACE, ITEMS_RACE_JSON, race_orders
 from testing_scripts.multiprocess.messaging.test_race import settings_with as _race_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -18,6 +21,7 @@ from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 def _collecting(collect, change=lambda settings: None):
     def apply(settings):
         settings["messages"]["consume"][0]["collect"] = collect
+        del settings["messages"]["consume"][0]["condition"]
         change(settings)
     return apply
 
@@ -39,7 +43,7 @@ def _run(tmp_path, collect, published, change=lambda settings: None, more_engine
 
 
 def _item(item_id):
-    return Message("ItemReady", {"order_id": "Orders-0", "item_id": item_id})
+    return Message("ItemReady", {"item_id": item_id})
 
 
 def _discarded(report):
@@ -179,7 +183,7 @@ def test_a_case_stalled_below_min_reports_how_many_of_min_it_collected(tmp_path)
     report, _, _ = _run(tmp_path, {"min": 2, "max": 5}, [("10:00", "i1")])
 
     [(_, stalled)] = report.stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == ("Orders-0", 1, 2)
+    assert (stalled.object_id, stalled.collected, stalled.needed) == (order_cases(report)[0], 1, 2)
 
 
 def test_in_a_race_the_message_branch_wins_when_min_is_reached(tmp_path):

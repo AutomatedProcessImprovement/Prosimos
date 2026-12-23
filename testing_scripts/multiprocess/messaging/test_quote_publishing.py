@@ -14,6 +14,7 @@ from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.protocol import QuoteKind
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import joined, orders
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -41,9 +42,8 @@ def _model(tmp_path):
     return str(path)
 
 
-def _settings(tmp_path, quote, drawn=(), objects=None):
-    order = "object_id" if objects is None else "order"
-    condition = [[{"attribute": "request", "comparison": "=", "case_attribute": order}]]
+def _settings(tmp_path, quote, drawn, objects):
+    condition = [[{"attribute": "request", "comparison": "=", "case_attribute": "order"}]]
     always = [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]
     settings = {
         "resource_profiles": [{"id": "Clerks", "name": "Clerks", "resource_list": [
@@ -57,13 +57,15 @@ def _settings(tmp_path, quote, drawn=(), objects=None):
         "case_attributes": [{"name": name, "type": "continuous", "values": {
             "distribution_name": "fix", "distribution_params": [{"value": value}]}} for name, value in drawn],
         "messages": {
-            "publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": [order], "quote": quote},
-                        {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["object_id"]},
-                        {"event_id": "Throw_Cancel", "type": "QuoteCanceled", "attributes": ["object_id"]}],
+            "publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["order"], "quote": quote},
+                        {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["order"]},
+                        {"event_id": "Throw_Cancel", "type": "QuoteCanceled", "attributes": ["order"]}],
             "consume": [{"event_id": event, "type": "QuoteAccepted", "condition": condition}
                         for event in ("Catch_Accepted", "Catch_Modified")]}}
-    if objects is not None:
-        settings["objects"] = objects
+    if "product" in objects:
+        settings["event_attributes"] = [{"event_id": "Place_Order", "attributes": [
+            {"name": "products", "type": "expression", "values": "product"}]}]
+    settings["objects"] = objects
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(settings))
     return str(path)
@@ -72,9 +74,13 @@ def _settings(tmp_path, quote, drawn=(), objects=None):
 def _run(tmp_path, quote=QUOTE, drawn=(), objects=None):
     """One order, whose two products are picked from an iPhone and an iPad, against a warehouse that has three of
     each, one, two, and three hours after it is asked. The report and the warehouse."""
-    products = Reference("products", "product", pick="uniform", quantity=2)
+    references = ()
+    if objects is None:
+        objects = {"order": {"created_by": "Place_Order", "single": True}, "product": {}}
+        quote = dict(quote, request="order")
+        references = (Reference(None, "product", pick="uniform", quantity=2),)
     sales = ProcessSpec("Sales", _model(tmp_path), _settings(tmp_path, quote, drawn, objects), 1,
-                        "order" if objects is None else None, references=(products,) if objects is None else ())
+                        references=references)
     shop = Organization("Shop", [sales], {"product": [CatalogueObject("iPhone"), CatalogueObject("iPad")]})
     warehouse = ScriptedEngine("Warehouse")
     warehouse.slots("ItemQuote", lambda line, now: [now + timedelta(hours=hours) for hours in (1, 2, 3)])
@@ -83,8 +89,9 @@ def _run(tmp_path, quote=QUOTE, drawn=(), objects=None):
 
 
 def _picked(report):
-    order = next(case for process, case in report.objects if process == "Sales")
-    return next(value for name, value, _ in order.attributes if name == "products")
+    # The fixed seed picks two distinct products.
+    first, second = joined(report, "Sales", "product")
+    return [first, second]
 
 
 def test_quote_replies_modify_cancel_and_portion_use_the_single_objects_id(tmp_path):
@@ -118,10 +125,10 @@ def test_a_quote_carries_one_line_per_list_entry_and_its_limit(tmp_path):
     [(asked, now)] = warehouse.estimated
     assert (asked.type, asked.source, asked.time) == ("ItemQuote", "Sales", START + timedelta(minutes=10))
     quote = asked.quote
-    assert (quote.kind, quote.quote_type, quote.request, quote.limit) == (QuoteKind.QUOTE, "ItemQuote", "order-0",
+    assert (quote.kind, quote.quote_type, quote.request, quote.limit) == (QuoteKind.QUOTE, "ItemQuote", orders(report)[0],
                                                                            timedelta(days=3))
     assert (quote.accepted, quote.declined) == ("QuoteAccepted", "QuoteDeclined")
-    assert [line.attributes for line in quote.lines] == [{"object_id": "order-0", "product": product}
+    assert [line.attributes for line in quote.lines] == [{"order": orders(report)[0], "product": product}
                                                          for product in _picked(report)]
 
 
@@ -131,10 +138,10 @@ def test_the_requester_catches_its_replies_and_modifies_and_cancels(tmp_path):
     by_type = {message.type: message for message in report.published}
     # the modify reads the lines again from the case; the cancel names the quote only
     modify, cancel = by_type["QuoteModified"].quote, by_type["QuoteCanceled"].quote
-    assert (modify.kind, modify.quote_type, modify.request) == (QuoteKind.MODIFY, "ItemQuote", "order-0")
+    assert (modify.kind, modify.quote_type, modify.request) == (QuoteKind.MODIFY, "ItemQuote", orders(report)[0])
     assert [line.attributes for line in modify.lines] == [line.attributes for line in by_type["ItemQuote"].quote.lines]
     assert (cancel.kind, cancel.quote_type, cancel.request, cancel.lines) == (QuoteKind.CANCEL, "ItemQuote",
-                                                                              "order-0", [])
+                                                                              orders(report)[0], [])
     replies = [message.id for message in report.published if message.source == "orchestrator"]
     assert [message_id for message_id, process, _ in report.claims if process == "Sales"] == replies
     assert report.stalled == []
@@ -146,7 +153,7 @@ def test_a_fixed_or_drawn_number_of_lines_carries_the_entrys_attributes(tmp_path
     report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"case_attribute": "items"}}, drawn=[("items", 3)])
 
     [(asked, _)] = warehouse.estimated
-    assert [line.attributes for line in asked.quote.lines] == [{"object_id": "order-0"}] * 3
+    assert [line.attributes for line in asked.quote.lines] == [{"order": orders(report)[0]}] * 3
 
 
 @pytest.mark.parametrize("patience, limit, warnings", [
@@ -165,7 +172,7 @@ def test_a_drawn_number_that_isnt_whole_asks_one_line_with_a_warning(tmp_path):
     report, warehouse = _run(tmp_path, {**QUOTE, "quantity": {"case_attribute": "items"}}, drawn=[("items", 2.5)])
 
     [(asked, _)] = warehouse.estimated
-    assert [line.attributes for line in asked.quote.lines] == [{"object_id": "order-0"}]
+    assert [line.attributes for line in asked.quote.lines] == [{"order": orders(report)[0]}]
     # once per event: the modify reads the lines again
     assert [warning for _, warning in report.engine_warnings] == [
         f"case 0 passes {event} with no valid items (got 2.5); its ItemQuote asks one line"

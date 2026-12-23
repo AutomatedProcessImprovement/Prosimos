@@ -9,12 +9,12 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.model import PublishPoint
 from prosimos.messaging.parser.reading import parse_messages
-from testing_scripts.multiprocess.messaging.test_messaging_parser import (  # noqa: F401 (bpmn is a fixture)
-    bpmn, consume, publish)
+from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn,  # noqa: F401 (bpmn is a fixture)
+                                                                          consume, publish)
 
-DECLARED = {"order_id", "items", "weight"}
+DECLARED = {"item", "order_id", "items", "weight"}
 ORDER_PICKED = {"fan_in": {"case_attribute": "items"}, "same": ["order_id"],
-                "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}
+                "attributes": ["order_id", {"item_ids": "item"}, {"total_weight": {"sum": "weight"}}]}
 
 
 def _parsed(bpmn, **entry):
@@ -29,7 +29,7 @@ def _rejected(bpmn, message, section=None, **entry):
 def test_the_items_of_an_order_make_one_order_picked(bpmn):
     assert _parsed(bpmn, **ORDER_PICKED) == PublishPoint(
         "Throw_OrderPlaced", "OrderPlaced", ("order_id",), fan_in_attribute="items", same=("order_id",),
-        gathered=(("item_ids", "object_id"),), computed=(("total_weight", "sum", "weight", None),))
+        gathered=(("item_ids", "item"),), computed=(("total_weight", "sum", "weight", None),))
 
 
 def test_a_fixed_size_and_a_function_with_initial(bpmn):
@@ -62,10 +62,10 @@ def test_an_invalid_fan_in_is_rejected(bpmn, fan_in, message):
 
 
 def test_without_same_any_parts_make_a_group(bpmn):
-    point = _parsed(bpmn, fan_in=5, attributes=[{"parcel_ids": "object_id"}, {"total_weight": {"sum": "weight"}}])
+    point = _parsed(bpmn, fan_in=5, attributes=[{"parcel_ids": "item"}, {"total_weight": {"sum": "weight"}}])
 
     assert (point.fan_in, point.same, point.attributes) == (5, (), ())
-    assert point.gathered == (("parcel_ids", "object_id"),)
+    assert point.gathered == (("parcel_ids", "item"),)
     assert point.computed == (("total_weight", "sum", "weight", None),)
 
 
@@ -118,7 +118,7 @@ def test_fan_in_together_with_fan_out_is_rejected(bpmn):
                                                             r"got '5'"),
     ([{"total_weight": 3}], r"attribute 'total_weight' must be a case attribute, whose values go into a list, "
                             r"or \{<function>: <case attribute>\}, got 3"),
-    (["order_id", {"order_id": "object_id"}], r"'attributes' sends 'order_id' more than once"),
+    (["order_id", {"order_id": "item"}], r"'attributes' sends 'order_id' more than once"),
     ([3], r"'attributes' of a fan-in entry must list attribute names"),
 ])
 def test_invalid_attributes_are_rejected(bpmn, attributes, message):
@@ -131,7 +131,7 @@ def test_same_without_fan_in_is_rejected(bpmn):
 
 def test_a_list_or_a_function_without_fan_in_is_rejected(bpmn):
     _rejected(bpmn, r"messages.publish\[0\]: a list or a function in 'attributes' needs a fan_in",
-              attributes=[{"item_ids": "object_id"}])
+              attributes=[{"item_ids": "item"}])
 
 
 def test_fan_in_on_a_consume_entry_is_rejected(bpmn):

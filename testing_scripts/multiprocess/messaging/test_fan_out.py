@@ -12,13 +12,14 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
+from testing_scripts.multiprocess.messaging.object_helpers import collected_orders, order_settings, orders
 
 ASSETS = "testing_scripts/assets/messaging"
 # an order arrives every hour from 09:00; after Take order (10 minutes) it publishes one ItemOrdered per item
 # (items = 3), so order 0 publishes at 09:10
 SALES = f"{ASSETS}/orders_with_items.bpmn"
-SALES_JSON = f"{ASSETS}/orders_with_items.json"
-# every ItemOrdered starts a picking case, which copies case_id into order_id and index into item
+SALES_JSON = order_settings()
+# every ItemOrdered starts a picking case, which copies order into order_id and index into item
 PICKING = f"{ASSETS}/picking.bpmn"
 PICKING_JSON = f"{ASSETS}/picking.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -66,7 +67,7 @@ def _published(report):
 def test_an_order_with_3_items_publishes_three_item_ordered_with_index_1_2_3_at_the_same_time():
     report, _, _ = _run()
 
-    assert _published(report) == [("ItemOrdered", {"object_id": "Sales-0", "index": index}, TEN_PAST_NINE)
+    assert _published(report) == [("ItemOrdered", {"order": orders(report)[0], "index": index}, TEN_PAST_NINE)
                                   for index in (1, 2, 3)]
 
 
@@ -76,7 +77,7 @@ def test_a_message_started_picking_process_starts_three_cases_each_with_its_own_
     assert [(row[0], row[1]) for row in picking_log.rows] == [(0, "Pick item"), (1, "Pick item"), (2, "Pick item")]
     case_values = picking._env.sim_setup.bpmn_graph.all_attributes
     assert [(case_values[case]["order_id"], case_values[case]["item"]) for case in (0, 1, 2)] == [
-        ("Sales-0", 1), ("Sales-0", 2), ("Sales-0", 3)]
+        (orders(report)[0], 1), (orders(report)[0], 2), (orders(report)[0], 3)]
     assert report.stalled == []
 
 
@@ -100,8 +101,8 @@ def test_a_fan_out_that_is_not_a_whole_number_publishes_one_message_with_one_war
     report, _, _ = _run(_settings(tmp_path, _items(2.5)), orders=2)
 
     assert _published(report) == [
-        ("ItemOrdered", {"object_id": "Sales-0", "index": 1}, TEN_PAST_NINE),
-        ("ItemOrdered", {"object_id": "Sales-1", "index": 1}, START.replace(hour=10, minute=10))]
+        ("ItemOrdered", {"order": orders(report)[0], "index": 1}, TEN_PAST_NINE),
+        ("ItemOrdered", {"order": orders(report)[1], "index": 1}, START.replace(hour=10, minute=10))]
     assert report.engine_warnings == [  # once per event and attribute, though both orders had 2.5
         ("Sales", "case 0 passes Throw_Items with no valid items (got 2.5); it publishes one ItemOrdered message")]
 
@@ -122,7 +123,7 @@ def test_index_on_an_entry_without_fan_out_is_rejected(tmp_path):
 
 @pytest.mark.parametrize("bpmn_path, base, where", [
     (PICKING, PICKING_JSON, "the start event"),
-    (f"{ASSETS}/orders_and_items.bpmn", f"{ASSETS}/orders_and_items.json", "a catch event"),
+    (f"{ASSETS}/orders_and_items.bpmn", collected_orders(), "a catch event"),
 ])
 def test_fan_out_on_a_start_or_catch_event_is_rejected(tmp_path, bpmn_path, base, where):
     def fanned_out(settings):

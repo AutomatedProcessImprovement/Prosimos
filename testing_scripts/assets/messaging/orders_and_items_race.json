@@ -108,6 +108,7 @@
       }
     }
   ],
+  "objects": {"order": {"single": true, "created_by": "Start"}},
   "messages": {
     "consume": [
       {
@@ -118,7 +119,7 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "case_attribute": "object_id"
+              "case_attribute": "order"
             }
           ]
         ],

@@ -10,10 +10,11 @@ from datetime import timedelta
 
 import pytest
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
 from testing_scripts.multiprocess.bpmn.test_end_events import START, _model
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
 
@@ -35,15 +36,15 @@ def _warehouse(tmp_path, polish, test, model=(ELEMENTS, FLOWS), seed=1):
     bpmn, json_path = _model(tmp_path, *model, hours={"Clean": 1 / 6, "Test": 0.5, "Pack": 0.5},
                              probabilities={"Split": [("to_polish", polish), ("to_test", test)]},
                              messages={"consume": [{"event_id": "Shelf", "type": "ItemQuote"}]})
-    return ProsimosEngine(ProcessSpec("Warehouse", str(bpmn), str(json_path), 1, "item"), START, seed=seed)
+    return ProsimosEngine(warehouse_spec(str(bpmn), str(json_path), 1), START, seed=seed)
 
 
 def _slots(engine, now=START):
     """Steps the engine through everything due before now, then its slots for a one-line quote."""
     while engine.next_event_time() is not None and engine.next_event_time() < now:
         engine.step()
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", now,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", now,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, now)["l1"]
 
@@ -100,7 +101,7 @@ def _graded(tmp_path):
                                                                             "values": [{"key": "good", "value": 0.5},
                                                                                        {"key": "bad", "value": 0.5}]}]}]
     json_path.write_text(json.dumps(settings))
-    return ProsimosEngine(ProcessSpec("Warehouse", str(bpmn), str(json_path), 4, "item"), START, seed=4)
+    return ProsimosEngine(warehouse_spec(str(bpmn), str(json_path), 4), START, seed=4)
 
 
 def test_branches_with_conditions_on_data_not_known_yet_and_no_history_are_taken(tmp_path):

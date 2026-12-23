@@ -64,13 +64,14 @@
     }
   ],
   "gateway_branching_probabilities": [],
+  "objects": {"item": {"single": true, "created_by": "Shelf"}},
   "messages": {
     "consume": [
       {
         "event_id": "Shelf",
         "type": "ItemQuote",
         "copy": {
-          "order_id": "object_id",
+          "order_id": "order",
           "portion_size": "portion_size"
         }
       }
@@ -88,7 +89,7 @@
         "attributes": [
           "order_id",
           {
-            "item_ids": "object_id"
+            "item_ids": "item"
           }
         ]
       }

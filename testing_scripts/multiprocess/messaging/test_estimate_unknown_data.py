@@ -8,9 +8,10 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -21,7 +22,7 @@ ASSETS = "testing_scripts/assets/quotes"
 
 
 def _engine():
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/quality_check.bpmn", f"{ASSETS}/quality_check.json", 8, "item")
+    spec = warehouse_spec(f"{ASSETS}/quality_check.bpmn", f"{ASSETS}/quality_check.json", 8)
     return ProsimosEngine(spec, START, seed=10)
 
 
@@ -29,8 +30,8 @@ def _slots(engine, now):
     """Steps the engine through everything due before now, then its slots for a one-line quote."""
     while engine.next_event_time() is not None and engine.next_event_time() < now:
         engine.step()
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", now,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", now,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, now)["l1"]
 
@@ -68,7 +69,7 @@ def test_data_a_task_ahead_sets_again_is_not_known_yet():
     # again. With seed 12 items 0 and 1 are good and item-2 bad: at 11:45 it is queued at Inspect again, its quality
     # still bad from before. Inspect sets it anew: by the history, it loops back with chance 1/3, 0.5 times on
     # average: inspected by 13:10, half a rework and half an inspection more, packed by 14:25
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/rework_loop_graded.json", 3, "item")
+    spec = warehouse_spec(f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/rework_loop_graded.json", 3)
     engine = ProsimosEngine(spec, START, seed=12)
 
     assert _slots(engine, START + 2 * HOUR + 45 * MINUTE) == [START + 70 * MINUTE, START + 2 * HOUR + 10 * MINUTE,
@@ -95,8 +96,8 @@ def test_an_engine_without_a_consume_entry_keeps_no_history(tmp_path):
     settings["event_distribution"] = [{"event_id": "Shelf", "distribution_name": "fix",
                                        "distribution_params": [{"value": 0}]}]
     (tmp_path / "warehouse.json").write_text(json.dumps(settings))
-    engine = ProsimosEngine(ProcessSpec("Warehouse", f"{ASSETS}/quality_check.bpmn", str(tmp_path / "warehouse.json"),
-                                        8, "item"), START, seed=10)
+    engine = ProsimosEngine(warehouse_spec(f"{ASSETS}/quality_check.bpmn", str(tmp_path / "warehouse.json"),
+                                        8), START, seed=10)
     while engine.next_event_time() is not None and engine.next_event_time() < START + 4 * HOUR:
         engine.step()
 

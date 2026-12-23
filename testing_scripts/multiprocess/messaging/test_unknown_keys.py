@@ -18,9 +18,9 @@ from prosimos.orchestration.catalogue.model import CataloguePool
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
-from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, sales_picking
-from testing_scripts.multiprocess.messaging.test_messaging_parser import (  # noqa: F401 (bpmn is a fixture)
-    bpmn, consume, publish)
+from testing_scripts.multiprocess.messaging.object_helpers import management_settings
+from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn,  # noqa: F401 (bpmn is a fixture)
+                                                                          consume, publish)
 from testing_scripts.multiprocess.messaging.test_quote_load_errors import QUOTE
 from testing_scripts.multiprocess.messaging.test_quote_settings import section as quote_section
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
@@ -29,8 +29,8 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 OM_SALES = "testing_scripts/assets/order_management/sales.bpmn"
 
 
-def _config_rejected(tmp_path, message, change):
-    path = config_with(tmp_path)
+def _config_rejected(tmp_path, message, change, config=management_settings):
+    path = config(tmp_path)
     data = json.loads(path.read_text())
     change(data)
     path.write_text(json.dumps(data))
@@ -71,8 +71,7 @@ def test_a_process_entry(tmp_path):
     _config_rejected(tmp_path, r"processes\[2\]: unknown key 'object_typ'; allowed: arrivals, bpmn_path, "
                                r"json_path, name, object_type, ocel_attributes, qualifier, "
                                r"qualifier_by_activity, references$",
-                     misspelled)
-
+                     misspelled, config=config_with)
 
 def test_an_object_of_a_listed_catalogue(tmp_path):
     def misspelled(data):
@@ -135,8 +134,7 @@ def test_a_reference(tmp_path):
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown keys 'link_event', 'revers'; allowed: "
                                r"catalogue, link_events, o2o, object_attribute, pick, quantity, reverse, tag_along, "
-                               r"with$", misspelled)
-
+                               r"with$", misspelled, config=config_with)
 
 def test_count_is_no_key_of_a_reference(tmp_path):
     # quantity says how many objects a pick chooses
@@ -172,11 +170,11 @@ def test_a_reference_names_no_process_its_entry_is_its_process(tmp_path):
 
 def _messages_rejected(section, bpmn_path, message):
     with pytest.raises(InvalidSimScenarioException, match=message):
-        parse_messages(section, bpmn_path, {"items", "city"})
+        parse_messages(section, bpmn_path, {"items", "city"}, object_types=("order",), single_types=("order",))
 
 
 def test_a_publish_entry(bpmn):
-    _messages_rejected(publish(atributes=["object_id"]), bpmn,
+    _messages_rejected(publish(atributes=["order"]), bpmn,
                        r"messages.publish\[0\]: unknown key 'atributes'; allowed: attributes, carry, deadline, "
                        r"event_id, fan_in, fan_out, o2o, object_attributes, qualifier, quote, same, type$")
 
@@ -215,7 +213,7 @@ def test_fan_out_on_a_consume_entry_keeps_its_own_reason(bpmn):
 
 # a process's JSON settings
 
-SALES = "testing_scripts/assets/order_management_old_form/sales"
+SALES = "testing_scripts/assets/order_management/sales"
 
 
 def _settings_rejected(tmp_path, message, change):
@@ -258,7 +256,7 @@ def test_case_attribute_is_no_key_of_a_reference(tmp_path):
         reference["case_attribute"] = reference.pop("object_attribute")
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'case_attribute'; allowed: catalogue, ",
-                     prosimos_name)
+                     prosimos_name, config=config_with)
 
 
 # case values are case attributes, as in Prosimos: object_attributes and object_attribute are no keys for them
@@ -272,7 +270,7 @@ def test_object_attributes_is_no_section_of_a_processs_settings(tmp_path):
 
 @pytest.mark.parametrize("section, where", [
     (publish(fan_out={"object_attribute": "items"}), r"messages.publish\[0\].fan_out"),
-    (publish(fan_in={"object_attribute": "items"}, same=["object_id"]), r"messages.publish\[0\].fan_in"),
+    (publish(fan_in={"object_attribute": "items"}, same=["order"]), r"messages.publish\[0\].fan_in"),
     (consume(collect={"object_attribute": "items"}), r"messages.consume\[0\].collect"),
     (consume(collect={"min": {"object_attribute": "items"}}), r"messages.consume\[0\].collect.min"),
     (consume(condition=[[{"attribute": "order_id", "comparison": "=", "object_attribute": "order_id"}]]),
@@ -294,7 +292,11 @@ def test_object_attribute_is_no_key_of_an_object_types_quantity():
 def test_object_attribute_is_no_key_of_a_references_quantity(tmp_path):
     with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'object_attribute'; "
                                          r"allowed: case_attribute$"):
-        sales_picking(tmp_path, {**PRODUCTS, "quantity": {"object_attribute": "items"}})
+        path = management_settings(tmp_path)
+        data = json.loads(path.read_text())
+        data["organizations"][0]["processes"][0]["references"][1]["quantity"] = {"object_attribute": "items"}
+        path.write_text(json.dumps(data))
+        SimulationConfig.from_json(path)
 
 
 def test_case_id_is_no_reserved_name_of_a_message(bpmn):

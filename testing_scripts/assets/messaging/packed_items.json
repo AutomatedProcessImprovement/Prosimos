@@ -14,13 +14,14 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
+  "objects": {"item": {"single": true, "created_by": "Pick"}},
   "messages": {
     "publish": [
-      {"event_id": "Throw_Picked", "type": "ItemPicked", "attributes": ["object_id"]}
+      {"event_id": "Throw_Picked", "type": "ItemPicked", "attributes": ["item"]}
     ],
     "consume": [
       {"event_id": "Catch_Packed", "type": "Packed",
-       "condition": [[{"attribute": "item_id", "comparison": "=", "case_attribute": "object_id"}]]}
+       "condition": [[{"attribute": "item_id", "comparison": "=", "case_attribute": "item"}]]}
     ]
   }
 }

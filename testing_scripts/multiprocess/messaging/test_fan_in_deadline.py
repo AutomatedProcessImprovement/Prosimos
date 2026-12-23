@@ -7,13 +7,12 @@ from datetime import timedelta
 
 import pytest
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.test_fan_in import (ORDERS, START, _order_picked, _picked, _run,
-                                                              _specs)
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from prosimos.orchestration.protocol import Message
+from testing_scripts.multiprocess.messaging.object_helpers import held, item_cases, items
+from testing_scripts.multiprocess.messaging.test_fan_in import ORDERS, START, _order_picked, _picked, _run, _specs
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 HOUR = timedelta(hours=1)
@@ -34,7 +33,7 @@ def expected_messages(picked, fewest=1, deadline=HOUR):
     A group is sent at its third part ("max"), at its deadline, 1 µs late, if it has fewest parts then
     ("deadline"), else at its fewest-th part ("min"); a later part opens the next group."""
     expected, rules, never_sent = [], [], []
-    for order in (f"order-{number}" for number in range(ORDERS)):
+    for order in sorted({order for _, order, _ in picked.values()}):
         parts = sorted((time, item) for item, (time, of, _) in picked.items() if of == order)
         while parts:
             due, group, sent = parts[0][0] + deadline, [], None
@@ -60,7 +59,7 @@ def expected_messages(picked, fewest=1, deadline=HOUR):
 def test_a_group_is_sent_when_complete_or_at_its_deadline_with_the_parts_so_far(deadline_run):
     report, log = deadline_run
 
-    expected, _, _ = expected_messages(_picked(log))
+    expected, _, _ = expected_messages(_picked(report, log))
     sent = sorted((time, attributes["order_id"], attributes["item_ids"]) for time, attributes in _order_picked(report))
     assert sent == expected
     assert any(len(items) == 3 for _, _, items in expected) and any(len(items) < 3 for _, _, items in expected)
@@ -74,8 +73,10 @@ def test_a_message_sent_at_its_deadline_has_every_part_handed_in_before_it_as_pu
     item_ids = {message.id: message.attributes["item_ids"] for message in report.published
                 if message.type == "OrderPicked"}
 
+    cases = item_cases(report)
     for record in (record for record in report.message_records if record.type == "OrderPicked"):
-        assert [publisher.object_id for publisher in record.publishers] == item_ids[record.message_id]
+        assert [publisher.object_id for publisher in record.publishers] == [
+            cases[item] for item in item_ids[record.message_id]]
 
 
 def test_a_part_handed_in_exactly_at_the_deadline_is_in_its_message(tmp_path):
@@ -91,8 +92,8 @@ def test_a_part_handed_in_exactly_at_the_deadline_is_in_its_message(tmp_path):
 
     report, log = _run(tmp_path, one_picker, orders=1)
 
-    in_time = [item for _, item in sorted((time, item) for item, (time, _, _) in _picked(log).items())]
-    assert sorted(time for time, _, _ in _picked(log).values()) == [at("09:40"), at("10:10"), at("10:40")]
+    in_time = [item for _, item in sorted((time, item) for item, (time, _, _) in _picked(report, log).items())]
+    assert sorted(time for time, _, _ in _picked(report, log).values()) == [at("09:40"), at("10:10"), at("10:40")]
     # the deadline of the group opened at 09:40 is 10:10, when the second item is handed in
     assert [(time, attributes["item_ids"]) for time, attributes in _order_picked(report)] == [
         (at("10:10") + MICROSECOND, in_time[:2]), (at("11:10") + MICROSECOND, in_time[2:])]
@@ -128,25 +129,27 @@ def released(tmp_path, fan_in, deadline, releases, needed=None):
     "index" to copy it from its ItemOrdered's index (1, 2, 3)."""
     drawn = [] if needed in (None, "index") else [{"name": "needed", "type": "continuous", "values": {
         "distribution_name": "fix", "distribution_params": [{"value": needed}]}}]
-    copy = {"order_id": "object_id", "items": "items", **({"needed": "index"} if needed == "index" else {})}
+    copy = {"order_id": "order", "items": "items", **({"needed": "index"} if needed == "index" else {})}
     (tmp_path / "released_items.bpmn").write_text(RELEASED_ITEMS)
     (tmp_path / "released_items.json").write_text(json.dumps({
         "resource_profiles": [], "gateway_branching_probabilities": [], "task_resource_distribution": [],
-        "resource_calendars": [], "case_attributes": drawn, "messages": {
+        "resource_calendars": [], "case_attributes": drawn,
+        "objects": {"item": {"created_by": "Start_Item", "single": True}},
+        "messages": {
             "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "copy": copy},
                         {"event_id": "Catch_Released", "type": "Released",
-                         "condition": [[{"attribute": "item", "comparison": "=", "case_attribute": "object_id"}]]}],
+                         "condition": [[{"attribute": "item", "comparison": "=", "case_attribute": "item"}]]}],
             "publish": [{"event_id": "Throw_OrderPicked", "type": "OrderPicked", "fan_in": fan_in,
                          "same": ["order_id"], "deadline": deadline,
-                         "attributes": ["order_id", {"item_ids": "object_id"}, {"picked": {"count": "object_id"}}]}]}}))
+                         "attributes": ["order_id", {"item_ids": "item"}, {"picked": {"count": "item"}}]}]}}))
+    sales, _, _ = _specs(tmp_path, orders=1)
+    spec = ProcessSpec("Warehouse", str(tmp_path / "released_items.bpmn"), str(tmp_path / "released_items.json"))
+    warehouse = ProsimosEngine(spec, START, None, seed=1)
     dispatch = ScriptedEngine("Dispatch")
     for number, hh_mm in enumerate(releases):
-        dispatch.publish_at(at(hh_mm), "Released", item=f"item-{number}")
-    sales, _, _ = _specs(tmp_path, orders=1)
-    config = SimulationConfig(one_organization([
-        sales, ProcessSpec("Warehouse", str(tmp_path / "released_items.bpmn"), str(tmp_path / "released_items.json"),
-                           None, "item")]), START, 1, extra_processes=["Dispatch"])
-    return run_multiprocess_simulation(config, None, {"Dispatch": dispatch})
+        dispatch.at(at(hh_mm), lambda now, case=number: [Message("Released", {"item": held(warehouse, case, "item")})])
+    return orchestrate({"Sales": ProsimosEngine(sales, START, None, seed=1), "Warehouse": warehouse,
+                        "Dispatch": dispatch}, None, 1)
 
 
 def test_a_part_whose_member_another_process_resumes_exactly_at_the_deadline_is_in_its_message(tmp_path):
@@ -154,7 +157,7 @@ def test_a_part_whose_member_another_process_resumes_exactly_at_the_deadline_is_
 
     # the group opened at 09:40 is due at 10:10, when Dispatch releases item-1
     assert [(time, attributes["item_ids"]) for time, attributes in _order_picked(report)] == [
-        (at("10:10") + MICROSECOND, ["item-0", "item-1"]), (at("11:10") + MICROSECOND, ["item-2"])]
+        (at("10:10") + MICROSECOND, items(report)[:2]), (at("11:10") + MICROSECOND, items(report)[2:])]
 
 
 def test_a_deadline_no_longer_due_doesnt_keep_the_warehouse_going(tmp_path):

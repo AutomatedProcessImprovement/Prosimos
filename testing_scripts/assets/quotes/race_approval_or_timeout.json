@@ -105,6 +105,7 @@
       ]
     }
   ],
+  "objects": {"item": {"single": true, "created_by": "Make"}},
   "messages": {
     "consume": [
       {
@@ -115,7 +116,7 @@
             {
               "attribute": "item",
               "comparison": "=",
-              "case_attribute": "object_id"
+              "case_attribute": "item"
             }
           ]
         ]

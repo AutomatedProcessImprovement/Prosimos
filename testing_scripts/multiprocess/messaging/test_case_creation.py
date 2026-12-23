@@ -12,7 +12,7 @@ from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -62,14 +62,14 @@ def _run_until_idle(engine):
 
 
 def order(case_id, city):
-    return Message("OrderPlaced", {"object_id": case_id, "city": city}, source="Sales")
+    return Message("OrderPlaced", {"order": scripted_id("order", case_id), "city": city}, source="Sales")
 
 
 def test_a_claimed_start_message_creates_exactly_one_case_starting_at_the_claim_time():
     engine, log = _warehouse()
     assert engine.next_event_time() is None  # nothing to do before a message starts a case
 
-    assert engine.deliver(order("Sales-0", "Tartu"), at("09:30")) is Verdict.CLAIMED
+    assert engine.deliver(order(0, "Tartu"), at("09:30")) is Verdict.CLAIMED
     assert engine.next_event_time() == at("09:30")
     _run_until_idle(engine)
 
@@ -80,7 +80,7 @@ def test_a_claimed_start_message_creates_exactly_one_case_starting_at_the_claim_
 def test_a_message_that_doesnt_match_the_start_condition_is_discarded():
     engine, log = _warehouse()
 
-    assert engine.deliver(order("Sales-1", "Tallinn"), at("09:30")) is Verdict.DISCARDED
+    assert engine.deliver(order(1, "Tallinn"), at("09:30")) is Verdict.DISCARDED
     assert engine.next_event_time() is None and log.rows == []
 
 
@@ -104,15 +104,16 @@ def test_the_next_message_after_that_starts_a_new_case_with_drawn_case_attribute
 
     assert log.cases("Handle") == {0: at("09:00"), 1: at("13:00")}
     assert [row[-1] for row in log.rows] == ["high"] * len(log.rows)  # the case attribute column
-    assert [case.object_id for case in engine.finish().stalled] == ["Updates-1"]
+    report = engine.finish()
+    assert [case.object_id for case in report.stalled] == [report.objects[1].object_id]
 
 
 def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
     warehouse, log = _warehouse()
     sales = ScriptedEngine("Sales")
-    for hh_mm, case_id, city in (("09:10", "Sales-0", "Tartu"), ("09:20", "Sales-1", "Tallinn"),
-                                 ("09:40", "Sales-2", "Tapa")):
-        sales.publish_at(at(hh_mm), "OrderPlaced", object_id=case_id, city=city)
+    for hh_mm, case_id, city in (("09:10", 0, "Tartu"), ("09:20", 1, "Tallinn"),
+                                 ("09:40", 2, "Tapa")):
+        sales.publish_at(at(hh_mm), "OrderPlaced", order=sales.create("order", case_id), city=city)
 
     report = orchestrate({"Sales": sales, "TartuWarehouse": warehouse}, None, 1)
 
@@ -122,7 +123,7 @@ def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
     assert [process for _, process, _ in report.discards] == ["TartuWarehouse"]
 
 
-def _updates_correlated(tmp_path):
+def _updates_correlated(tmp_path, *, received=False):
     """started_and_waiting, but started by an Open message, and waiting for the Update meant for it."""
     with open(f"{ASSETS}/started_and_waiting.json") as file:
         settings = json.load(file)
@@ -130,6 +131,11 @@ def _updates_correlated(tmp_path):
         {"event_id": "Start_Update", "type": "Open"},
         {"event_id": "Catch_Update", "type": "Update",
          "condition": [[{"attribute": "for_case", "comparison": "=", "case_attribute": "object_id"}]]}]
+    if received:
+        settings["objects"] = {"request": {"single": True}}
+        start, catch = settings["messages"]["consume"]
+        start["objects"] = ["request"]
+        catch["condition"][0][0]["case_attribute"] = "request"
     path = tmp_path / "updates.json"
     path.write_text(json.dumps(settings))
     log = _Log()
@@ -139,10 +145,11 @@ def _updates_correlated(tmp_path):
 def test_a_message_for_a_case_a_start_message_will_create_is_claimed_once_the_case_exists(tmp_path):
     # the Update for Updates-0 comes at 09:00, before any case exists; Open starts case 0 at 09:30,
     # which handles it for 10 minutes and then claims the pooled Update when it starts waiting
-    updates, log = _updates_correlated(tmp_path)
+    updates, log = _updates_correlated(tmp_path, received=True)
     feed = ScriptedEngine("Feed")
-    feed.publish_at(at("09:00"), "Update", for_case="Updates-0")
-    feed.publish_at(at("09:30"), "Open")
+    request = feed.create("request", 0)
+    feed.publish_at(at("09:00"), "Update", for_case=request)
+    feed.publish_at(at("09:30"), "Open", request=request)
 
     report = orchestrate({"Feed": feed, "Updates": updates}, None, 1)
 

@@ -12,7 +12,9 @@ from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import held, orders
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -47,13 +49,14 @@ def _case_values(engine, case):
 
 
 def test_a_case_created_by_a_start_message_has_the_copied_attribute():
-    # the Tartu warehouse copies the order's case_id into its new case's order_id
+    # the Tartu warehouse copies the order's id into its new case's order_id
     warehouse, _ = _engine("TartuWarehouse", "tartu_warehouse.bpmn", "tartu_warehouse.json")
 
-    warehouse.deliver(Message("OrderPlaced", {"object_id": "Sales-3", "city": "Tartu"}, source="Sales"), START)
+    order = scripted_id("order", 3)
+    warehouse.deliver(Message("OrderPlaced", {"order": order, "city": "Tartu"}, source="Sales"), START)
 
-    assert _case_values(warehouse, 0)["order_id"] == "Sales-3"
-    assert [(m.type, m.attributes) for m in _run_until_idle(warehouse)] == [("Shipment", {"order_id": "Sales-3"})]
+    assert _case_values(warehouse, 0)["order_id"] == order
+    assert [(m.type, m.attributes) for m in _run_until_idle(warehouse)] == [("Shipment", {"order_id": order})]
     assert warehouse.finish().warnings == []
 
 
@@ -64,14 +67,14 @@ def test_a_waiting_case_gets_the_copied_value_at_the_claim_time_and_publishes_it
     _run_until_idle(sales)
     assert [_case_values(sales, case)["tracking_no"] for case in (0, 1)] == ["unknown", "unknown"]
 
-    shipment = Message("Shipment", {"order_id": "Sales-0", "tracking_no": "TRK-1"}, source="Warehouse")
+    shipment = Message("Shipment", {"order_id": held(sales), "tracking_no": "TRK-1"}, source="Warehouse")
     assert sales.deliver(shipment, NOON) is Verdict.CLAIMED
 
     # replaced right at the claim, before the case moves on, and only in the claiming case
     assert [_case_values(sales, case)["tracking_no"] for case in (0, 1)] == ["TRK-1", "unknown"]
     published = _run_until_idle(sales)
     assert [(m.type, m.attributes) for m in published] == [
-        ("OrderClosed", {"object_id": "Sales-0", "tracking_no": "TRK-1"})]
+        ("OrderClosed", {"order": held(sales), "tracking_no": "TRK-1"})]
     # the log's case attribute column shows the value from the claim on
     assert [(row[1], row[-1]) for row in log.rows if row[0] == 0] == [("Take order", "unknown"),
                                                                      ("Close order", "TRK-1")]
@@ -81,7 +84,7 @@ def test_a_missing_message_attribute_leaves_the_value_unchanged_with_one_warning
     sales, _ = _engine("Sales", "sales_closing.bpmn", "sales_closing.json", cases=2)
     _run_until_idle(sales)
 
-    for case_id in ("Sales-0", "Sales-1"):  # neither shipment has a tracking_no
+    for case_id in (held(sales), held(sales, 1)):  # neither shipment has a tracking_no
         assert sales.deliver(Message("Shipment", {"order_id": case_id}, source="Warehouse"), NOON) is Verdict.CLAIMED
     published = _run_until_idle(sales)
 
@@ -93,17 +96,18 @@ def test_a_missing_message_attribute_leaves_the_value_unchanged_with_one_warning
 
 
 def test_the_warehouses_copied_order_id_appears_in_the_merged_log(tmp_path):
-    # real Sales (Order Routing example, in the old form) and the real Tartu warehouse, which starts a case for every
-    # Tartu or Tapa order and copies the order's case_id into order_id, a name it doesn't declare
-    sales = ProcessSpec("Sales", "testing_scripts/assets/order_routing_old_form/sales.bpmn",
-                        "testing_scripts/assets/order_routing_old_form/sales.json", 10)
+    # real Sales (Order Routing example) and the real Tartu warehouse, which starts a case for every
+    # Tartu or Tapa order and copies the order's id into order_id, a name it doesn't declare
+    sales = ProcessSpec("Sales", "testing_scripts/assets/order_routing/sales.bpmn",
+                        "testing_scripts/assets/order_routing/sales.json", 10)
     warehouse = ProcessSpec("TartuWarehouse", f"{ASSETS}/tartu_warehouse.bpmn", f"{ASSETS}/tartu_warehouse.json")
-    run_multiprocess_simulation(SimulationConfig(one_organization([sales, warehouse]), START, seed=1),
+    report = run_multiprocess_simulation(SimulationConfig(one_organization([sales, warehouse]), START, seed=1),
                                 tmp_path / "merged_log.csv")
 
     with open(tmp_path / "merged_log.csv", encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
-    city = {f"Sales-{row['case_id']}": row["city"] for row in rows if row["process"] == "Sales"}
+    ids = orders(report)
+    city = {ids[int(row["case_id"])]: row["city"] for row in rows if row["process"] == "Sales"}
     packed = [row["order_id"] for row in rows if row["process"] == "TartuWarehouse"]
 
     assert "order_id" in rows[0]
@@ -122,7 +126,7 @@ def test_a_copied_name_gets_a_log_column_that_stays_empty_until_the_value_is_cop
     spec = ProcessSpec("Sales", f"{ASSETS}/sales_closing.bpmn", str(tmp_path / "sales_closing.json"), 1)
     sales = ProsimosEngine(spec, START, log)
     _run_until_idle(sales)
-    sales.deliver(Message("Shipment", {"order_id": "Sales-0", "tracking_no": "TRK-1"}, source="Warehouse"), NOON)
+    sales.deliver(Message("Shipment", {"order_id": held(sales), "tracking_no": "TRK-1"}, source="Warehouse"), NOON)
     _run_until_idle(sales)
 
     assert log.header[-2:] == ["city", "tracking_no"]

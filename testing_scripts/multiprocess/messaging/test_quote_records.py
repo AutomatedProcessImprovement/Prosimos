@@ -13,6 +13,7 @@ import pytz
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.protocol import ORCHESTRATOR, CaseElement
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import quote_settings
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 ASSETS = "testing_scripts/assets/quotes"
@@ -41,12 +42,16 @@ def _records(report, message_type):
 
 
 def test_a_reply_is_published_by_the_orchestrator_and_claimed_by_the_case_that_caught_it(tmp_path):
-    report, _ = _run(tmp_path)
+    sales = ProcessSpec("Sales", SALES_MODEL, quote_settings(tmp_path, "sales_quote"), 2)
+    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/shelf_and_ship.bpmn", quote_settings(tmp_path, "shelf_and_ship"), 2)
+    config = SimulationConfig([Organization("Shop", [sales, warehouse])], START, 1)
+    report = run_multiprocess_simulation(config, tmp_path / "log.csv", ocel_out_path=tmp_path / "ocel.json")
+    first, second = [join.case for join in report.object_links["Sales"][0] if join.object_type == "order"]
 
     assert [(record.publishers, [(claimer.object_id, claimer.element_id) for claimer in record.claimers])
             for record in _records(report, "QuoteAccepted")] == [
-        ([CaseElement("", "", process=ORCHESTRATOR)], [("order-0", "Catch_Reply")]),
-        ([CaseElement("", "", process=ORCHESTRATOR)], [("order-1", "Catch_Reply")])]
+        ([CaseElement("", "", process=ORCHESTRATOR)], [(first, "Catch_Reply")]),
+        ([CaseElement("", "", process=ORCHESTRATOR)], [(second, "Catch_Reply")])]
 
 
 def test_an_item_that_took_a_line_claims_the_quote_and_is_linked_with_the_order(tmp_path):

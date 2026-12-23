@@ -10,9 +10,10 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -36,20 +37,20 @@ def _warehouse(tmp_path, items=5, model="check_then_scrap", graded=False):
             {"id": grade, "rules": [[{"attribute": "grade", "comparison": "=", "value": grade}]]} for grade in "AB"]
         json_path = tmp_path / "warehouse.json"
         json_path.write_text(json.dumps(settings))
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/{model}.bpmn", str(json_path), items, "item")
+    spec = warehouse_spec(f"{ASSETS}/{model}.bpmn", str(json_path), items)
     return ProsimosEngine(spec, START, seed=1)
 
 
 def _quote(message_id, request, lines=1):
     """A stamped quote of request from Sales with lines identical lines: m1 asks m1.1, m1.2, ..."""
-    return Message("ItemQuote", {"object_id": request}, message_id, "Sales", START, Quote(
-        QuoteKind.QUOTE, "ItemQuote", request, [Line({"object_id": request}, f"{message_id}.{number}")
+    return Message("ItemQuote", {"order": request}, message_id, "Sales", START, Quote(
+        QuoteKind.QUOTE, "ItemQuote", request, [Line({"order": request}, f"{message_id}.{number}")
                                                 for number in range(1, lines + 1)],
         timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
 
 
 def _slots(engine):
-    return engine.estimate(_quote("m9", "order-9"), START)["m9.1"]
+    return engine.estimate(_quote("m9", scripted_id("order", 9)), START)["m9.1"]
 
 
 def made(index):
@@ -66,7 +67,7 @@ def test_open_lines_take_the_earliest_expected_items_first(tmp_path):
     # five open lines take an expected count of 5: items 0 to 5 (4.8) and 0.2 of item-6. What is left: 0.6 with
     # item-6, 1.4 with item-7, 2.2 with item-8, 3.0 with item-9
     engine = _warehouse(tmp_path, items=10)
-    engine.reserve(_quote("m1", "order-7", lines=5), [f"m1.{number}" for number in range(1, 6)], START)
+    engine.reserve(_quote("m1", scripted_id("order", 7), lines=5), [f"m1.{number}" for number in range(1, 6)], START)
 
     assert _slots(engine) == [made(7), made(8), made(9)]
 
@@ -97,12 +98,12 @@ def _making(tmp_path, seed, until, now=None):
     settings["gateway_branching_probabilities"][0]["probabilities"] = [{"path_id": "Good", "value": 0.9},
                                                                        {"path_id": "Bad", "value": 0.1}]
     (tmp_path / "check.json").write_text(json.dumps(settings))
-    engine = ProsimosEngine(ProcessSpec("Warehouse", f"{ASSETS}/check_then_scrap.bpmn", str(tmp_path / "check.json"),
-                                        3, "item"), START, seed=seed)
+    engine = ProsimosEngine(warehouse_spec(f"{ASSETS}/check_then_scrap.bpmn", str(tmp_path / "check.json"),
+                                        3), START, seed=seed)
     while engine.next_event_time() <= until:
         engine.step()
     queued = {event.task_id for event in engine._env.events_queue.enabled_events.entry_finder if event.p_case == 0}
-    return queued, engine.estimate(_quote("m9", "order-9"), now or until)["m9.1"]
+    return queued, engine.estimate(_quote("m9", scripted_id("order", 9)), now or until)["m9.1"]
 
 
 @pytest.mark.parametrize("seed, heading_for", [(1, "Shelf"), (19, "Fix")])

@@ -14,7 +14,17 @@ from prosimos.orchestration.config import Organization, ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
+
+ITEM_7 = scripted_id("item", "7")
+ITEM_A = scripted_id("item", "a")
+ITEM_B = scripted_id("item", "b")
+ITEM_C = scripted_id("item", "c")
+ORDER_1 = scripted_id("order", "1")
+ORDER_2 = scripted_id("order", "2")
+ORDER_3 = scripted_id("order", "3")
+PART_A = scripted_id("part", "a")
+PART_B = scripted_id("part", "b")
 
 START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 ASSETS = "testing_scripts/assets/messaging"
@@ -32,6 +42,7 @@ def _warehouse(tmp_path, objects, publish, *, received=(), received_attributes=N
     with open(_JSON) as file:
         settings = json.load(file)
     settings["objects"] = objects
+    settings["messages"]["consume"][0]["copy"]["order_id"] = "order"
     settings["messages"]["consume"][0]["copy"].update((name, name) for name in copy)
     settings["messages"]["consume"][0]["objects"] = list(received)
     if received_attributes is not None:
@@ -44,12 +55,12 @@ def _warehouse(tmp_path, objects, publish, *, received=(), received_attributes=N
     return ProsimosEngine(spec, START, seed=1, organization=organization)
 
 
-def _published(warehouse, orders=(("order-1", {}),)):
+def _published(warehouse, orders=((ORDER_1, {}),)):
     """The messages the Warehouse publishes when Sales sends an ItemOrdered for each of orders, (order id, more
     attributes) or (order id, more attributes, its objects part), a minute apart."""
     sales = ScriptedEngine("Sales")
     for minute, (order, more, *objects) in enumerate(orders):
-        message = Message("ItemOrdered", {"object_id": order, "index": 1, "items": 1, "order": order, **more},
+        message = Message("ItemOrdered", {"index": 1, "items": 1, "order": order, **more},
                           objects=objects[0] if objects else {})
         sales.at(START + timedelta(minutes=minute), lambda now, message=message: [message])
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
@@ -77,19 +88,22 @@ def test_a_received_type_and_a_catalogue_type_with_its_repeats_may_be_sent_too(t
     catalogues = {"product": [CatalogueObject("p1"), CatalogueObject("p3")]}
     warehouse = _warehouse(tmp_path, objects, {"attributes": ["order", "product"]}, received=("order", "product"),
                            catalogues=catalogues)
-    [message], _ = _published(warehouse, [("order-1", {"product": ["p3", "p3", "p1"]})])
+    [message], _ = _published(warehouse, [(ORDER_1, {"product": ["p3", "p3", "p1"]})])
 
-    assert message.attributes == {"order": "order-1", "product": ["p3", "p3", "p1"]}
+    assert message.attributes == {"order": ORDER_1, "product": ["p3", "p3", "p1"]}
 
 
 def test_a_fan_in_s_same_may_name_an_object_type_without_object_attributes(tmp_path):
-    publish = {"fan_in": 2, "same": ["order"], "attributes": ["order", {"item_ids": "object_id"}]}
-    warehouse = _warehouse(tmp_path, {"order": {"single": True}}, publish, received=("order",))
-    [message], _ = _published(warehouse, [("order-1", {}), ("order-1", {})])
+    publish = {"fan_in": 2, "same": ["order"], "attributes": ["order", {"item_ids": "item"}]}
+    warehouse = _warehouse(tmp_path, {"order": {"single": True}, "item": {"created_by": "Start_Item", "single": True}},
+                           publish, received=("order",))
+    [message], _ = _published(warehouse, [(ORDER_1, {}), (ORDER_1, {})])
 
     # the items are picked at random times, so either may hand in first
-    assert message.attributes["order"] == "order-1"
-    assert sorted(message.attributes["item_ids"]) == ["Warehouse-0", "Warehouse-1"]
+    assert message.attributes["order"] == ORDER_1
+    expected = [join.id for join in warehouse._env.object_joins if join.object_type == "item"]
+    assert len(expected) == 2
+    assert sorted(message.attributes["item_ids"]) == sorted(expected)
     assert message.objects == {}
 
 
@@ -126,7 +140,7 @@ def test_fan_out_over_a_type_s_list_sends_each_message_its_own_object(tmp_path):
     objects = {"part": {"created_by": "Pick_Item", "quantity": {"list": "sizes", "as": "size"}}}
     publish = {"fan_out": {"list": "part", "as": "part_id"}, "object_attributes": {"part": ["size"]}}
     warehouse = _warehouse(tmp_path, objects, publish, copy=("sizes",))
-    messages, _ = _published(warehouse, [("order-1", {"sizes": ["S", "L"]})])
+    messages, _ = _published(warehouse, [(ORDER_1, {"sizes": ["S", "L"]})])
 
     first, second = _values(warehouse)["part"]
     assert [message.attributes for message in messages] == [{"part_id": first}, {"part_id": second}]
@@ -137,7 +151,7 @@ def test_fan_out_over_a_catalogue_type_sends_one_message_per_unit(tmp_path):
     catalogues = {"product": [CatalogueObject("p1"), CatalogueObject("p3")]}
     publish = {"fan_out": {"list": "product", "as": "unit"}}
     warehouse = _warehouse(tmp_path, {"product": {}}, publish, received=("product",), catalogues=catalogues)
-    messages, _ = _published(warehouse, [("order-1", {"product": ["p3", "p3", "p1"]})])
+    messages, _ = _published(warehouse, [(ORDER_1, {"product": ["p3", "p3", "p1"]})])
 
     assert [message.attributes for message in messages] == [{"unit": "p3"}, {"unit": "p3"}, {"unit": "p1"}]
     assert [message.objects for message in messages] == [{}, {}, {}]
@@ -146,11 +160,11 @@ def test_fan_out_over_a_catalogue_type_sends_one_message_per_unit(tmp_path):
 def test_a_received_object_keeps_the_values_its_message_brings_on_its_row_and_not_in_the_case(tmp_path):
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, {}, received=("order",),
                            received_attributes={"order": ["volume"]})
-    _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5}})])
+    _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5}})])
 
     # set at the claim
-    assert warehouse._env.objects["order-1"].attributes == [("volume", 3.5, START)]
-    assert warehouse._env.objects["order-1"].object_type == "order"
+    assert warehouse._env.objects[ORDER_1].attributes == [("volume", 3.5, START)]
+    assert warehouse._env.objects[ORDER_1].object_type == "order"
     assert "volume" not in _values(warehouse)
 
 
@@ -158,18 +172,18 @@ def test_a_received_object_is_passed_on_with_its_values(tmp_path):
     publish = {"attributes": ["order"], "object_attributes": {"order": ["volume"]}}
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, publish, received=("order",),
                            received_attributes={"order": ["volume"]})
-    [message], _ = _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5}})])
+    [message], _ = _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5}})])
 
-    assert message.attributes == {"order": "order-1"}
-    assert message.objects == {"order-1": {"volume": 3.5}}
+    assert message.attributes == {"order": ORDER_1}
+    assert message.objects == {ORDER_1: {"volume": 3.5}}
 
 
 def test_two_received_objects_with_the_same_attribute_name_stay_apart(tmp_path):
     publish = {"attributes": ["order", "item"], "object_attributes": {"order": ["weight"], "item": ["weight"]}}
     warehouse = _warehouse(tmp_path, {"order": {"single": True}, "item": {"single": True}}, publish,
                            received=("order", "item"), received_attributes={"order": ["weight"], "item": ["weight"]})
-    brought = {"order-3": {"weight": 12.0}, "item-7": {"weight": 0.483}}
-    [message], _ = _published(warehouse, [("order-3", {"item": "item-7"}, brought)])
+    brought = {ORDER_3: {"weight": 12.0}, ITEM_7: {"weight": 0.483}}
+    [message], _ = _published(warehouse, [(ORDER_3, {"item": ITEM_7}, brought)])
 
     assert {object_id: warehouse._env.objects[object_id].values for object_id in brought} == brought
     assert message.objects == brought
@@ -179,26 +193,26 @@ def test_a_received_object_keeps_only_the_values_named_that_its_group_has(tmp_pa
     # the group has no weight, and a color that object_attributes doesn't name; another object's group is ignored
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, {}, received=("order",),
                            received_attributes={"order": ["volume", "weight"]})
-    _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5, "color": "red"}, "order-2": {"weight": 1}})])
+    _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5, "color": "red"}, ORDER_2: {"weight": 1}})])
 
-    assert warehouse._env.objects == {"order-1": warehouse._env.objects["order-1"]}
-    assert warehouse._env.objects["order-1"].values == {"volume": 3.5}
+    assert warehouse._env.objects == {ORDER_1: warehouse._env.objects[ORDER_1]}
+    assert warehouse._env.objects[ORDER_1].values == {"volume": 3.5}
 
 
 def test_a_received_object_without_values_is_known_by_its_id_alone(tmp_path):
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, {}, received=("order",))
-    _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5}})])
+    _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5}})])
 
-    assert warehouse._env.objects["order-1"].values == {}
+    assert warehouse._env.objects[ORDER_1].values == {}
 
 
 def test_a_later_message_adds_a_timed_value_and_the_latest_is_current(tmp_path):
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, {}, received=("order",),
                            received_attributes={"order": ["volume", "weight"]})
-    _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5, "weight": 12.0}}),
-                           ("order-1", {}, {"order-1": {"volume": 4.0}})])
+    _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5, "weight": 12.0}}),
+                           (ORDER_1, {}, {ORDER_1: {"volume": 4.0}})])
 
-    row = warehouse._env.objects["order-1"]
+    row = warehouse._env.objects[ORDER_1]
     assert row.attributes == [("volume", 3.5, START), ("weight", 12.0, START),
                               ("volume", 4.0, START + timedelta(minutes=1))]
     assert row.values == {"volume": 4.0, "weight": 12.0}
@@ -207,11 +221,11 @@ def test_a_later_message_adds_a_timed_value_and_the_latest_is_current(tmp_path):
 def test_a_received_value_equal_to_the_current_one_adds_no_entry(tmp_path):
     warehouse = _warehouse(tmp_path, {"order": {"single": True}}, {}, received=("order",),
                            received_attributes={"order": ["volume", "weight"]})
-    _published(warehouse, [("order-1", {}, {"order-1": {"volume": 3.5}}),
-                           ("order-1", {}, {"order-1": {"volume": 3.5, "weight": 12.0}}),
-                           ("order-1", {}, {"order-1": {"volume": 3.5, "weight": 12.0}})])
+    _published(warehouse, [(ORDER_1, {}, {ORDER_1: {"volume": 3.5}}),
+                           (ORDER_1, {}, {ORDER_1: {"volume": 3.5, "weight": 12.0}}),
+                           (ORDER_1, {}, {ORDER_1: {"volume": 3.5, "weight": 12.0}})])
 
-    assert warehouse._env.objects["order-1"].attributes == [("volume", 3.5, START),
+    assert warehouse._env.objects[ORDER_1].attributes == [("volume", 3.5, START),
                                                             ("weight", 12.0, START + timedelta(minutes=1))]
 
 
@@ -219,8 +233,8 @@ def test_of_reads_the_values_received_objects_brought(tmp_path):
     objects = {"part": {}, "box": {"created_by": "Pick_Item", "single": True,
                                    "attributes": {"volume": {"sum": "volume", "of": "part"}}}}
     warehouse = _warehouse(tmp_path, objects, {}, received=("part",), received_attributes={"part": ["volume"]})
-    _published(warehouse, [("order-1", {"part": ["part-a", "part-b"]},
-                            {"part-a": {"volume": 1.5}, "part-b": {"volume": 2.0}})])
+    _published(warehouse, [(ORDER_1, {"part": [PART_A, PART_B]},
+                            {PART_A: {"volume": 1.5}, PART_B: {"volume": 2.0}})])
 
     assert warehouse._env.objects[_values(warehouse)["box"]].values == {"volume": 3.5}
 
@@ -232,10 +246,10 @@ def test_a_fan_in_message_carries_each_member_s_own_object_whose_ids_it_gathers(
     publish = {"fan_in": 3, "same": ["order"], "attributes": ["order", {"item_ids": "item"}],
                "object_attributes": {"item": ["weight"]}}
     warehouse = _warehouse(tmp_path, objects, publish, received=("order",))
-    [message], _ = _published(warehouse, [("order-1", {})] * 3)
+    [message], _ = _published(warehouse, [(ORDER_1, {})] * 3)
 
     items = [_values(warehouse, case)["item"] for case in range(3)]
-    assert message.attributes["order"] == "order-1"
+    assert message.attributes["order"] == ORDER_1
     assert sorted(message.attributes["item_ids"]) == sorted(items)
     weights = {item: warehouse._env.objects[item].values["weight"] for item in items}
     assert len(set(weights.values())) == 3
@@ -248,7 +262,7 @@ def test_a_fan_in_member_sends_every_object_of_a_list_type_it_gathers(tmp_path):
     publish = {"fan_in": 2, "same": ["order"], "attributes": ["order", {"part_ids": "part"}],
                "object_attributes": {"part": ["size"]}}
     warehouse = _warehouse(tmp_path, objects, publish, received=("order",), copy=("sizes",))
-    [message], _ = _published(warehouse, [("order-1", {"sizes": ["S", "L"]}), ("order-1", {"sizes": ["M"]})])
+    [message], _ = _published(warehouse, [(ORDER_1, {"sizes": ["S", "L"]}), (ORDER_1, {"sizes": ["M"]})])
 
     sizes = {part: warehouse._env.objects[part].values["size"] for case in range(2)
              for part in _values(warehouse, case)["part"]}
@@ -266,10 +280,11 @@ def test_a_run_without_objects_writes_no_objects_part(tmp_path):
 
 def test_fan_in_gathers_single_type_ids_into_a_flat_list(tmp_path):
     publish = {"fan_in": 2, "attributes": [{"order_ids": "order"}]}
-    warehouse = _warehouse(tmp_path, {"order": {"single": True}}, publish, received=("order",))
-    [message], _ = _published(warehouse, [("order-1", {}), ("order-1", {})])
+    warehouse = _warehouse(tmp_path, {"order": {"single": True}, "item": {"created_by": "Start_Item", "single": True}},
+                           publish, received=("order",))
+    [message], _ = _published(warehouse, [(ORDER_1, {}), (ORDER_1, {})])
 
-    assert message.attributes["order_ids"] == ["order-1", "order-1"]
+    assert message.attributes["order_ids"] == [ORDER_1, ORDER_1]
 
 
 def test_fan_in_skips_a_member_without_a_single_type_id(tmp_path):
@@ -277,18 +292,18 @@ def test_fan_in_skips_a_member_without_a_single_type_id(tmp_path):
     warehouse = _warehouse(tmp_path, {"item": {"single": True}}, publish, received=("item",))
     sales = ScriptedEngine("Sales")
     # Space the orders beyond the longest pick so the empty member hands in second.
-    for day, items in enumerate((["item-a"], [], ["item-c"])):
-        sales.publish_at(START + timedelta(days=day), "ItemOrdered", object_id="order-1", index=1, items=1, item=items)
+    for day, items in enumerate(([ITEM_A], [], [ITEM_C])):
+        sales.publish_at(START + timedelta(days=day), "ItemOrdered", order=ORDER_1, index=1, items=1, item=items)
 
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
     [message] = [message for message in report.published if message.source == "Warehouse"]
-    assert message.attributes["item_ids"] == ["item-a", "item-c"]
+    assert message.attributes["item_ids"] == [ITEM_A, ITEM_C]
 
 
 def test_fan_in_flattens_list_type_ids_in_member_and_list_order(tmp_path):
     publish = {"fan_in": 3, "attributes": [{"orders": "order_id"}, {"item_ids": "item"}]}
     warehouse = _warehouse(tmp_path, {"item": {}}, publish, received=("item",))
-    items = {"order-1": ["item-c", "item-a"], "order-2": [], "order-3": ["item-b", "item-a"]}
+    items = {ORDER_1: [ITEM_C, ITEM_A], ORDER_2: [], ORDER_3: [ITEM_B, ITEM_A]}
     [message], _ = _published(warehouse, [(order, {"item": ids}) for order, ids in items.items()])
 
     orders = message.attributes["orders"]

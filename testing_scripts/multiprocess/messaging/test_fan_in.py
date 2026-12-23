@@ -13,6 +13,9 @@ import pytz
 
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import item_cases
+from testing_scripts.multiprocess.messaging.object_helpers import items as warehouse_items
+from testing_scripts.multiprocess.messaging.object_helpers import order_settings, orders
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -40,10 +43,15 @@ def _sends_items(settings):
 
 def _specs(tmp_path, change=lambda settings: None, warehouse=WAREHOUSE, orders=ORDERS):
     """Sales with 20 orders of 3 items, the Warehouse, its settings changed by change, and Packaging."""
-    return [ProcessSpec("Sales", SALES, _settings(tmp_path, SALES_JSON, _sends_items, "sales.json"), orders, "order"),
-            ProcessSpec("Warehouse", warehouse, _settings(tmp_path, WAREHOUSE_JSON, change, "warehouse.json"), None,
-                        "item"),
-            ProcessSpec("Packaging", PACKAGING, PACKAGING_JSON, None, "package")]
+    def picking(settings):
+        settings["objects"] = {"item": {"created_by": "Start_Item", "single": True}}
+        settings["messages"]["consume"][0]["copy"]["order_id"] = "order"
+        settings["messages"]["publish"][0]["attributes"][1] = {"item_ids": "item"}
+        change(settings)
+
+    return [ProcessSpec("Sales", SALES, _settings(tmp_path, order_settings(), _sends_items, "sales.json"), orders),
+            ProcessSpec("Warehouse", warehouse, _settings(tmp_path, WAREHOUSE_JSON, picking, "warehouse.json")),
+            ProcessSpec("Packaging", PACKAGING, PACKAGING_JSON)]
 
 
 def _run(tmp_path, change=lambda settings: None, warehouse=WAREHOUSE, orders=ORDERS):
@@ -54,10 +62,11 @@ def _run(tmp_path, change=lambda settings: None, warehouse=WAREHOUSE, orders=ORD
     return report, log
 
 
-def _picked(log):
+def _picked(report, log):
     """Item id -> (when it was picked, its order, its weight), from the log."""
     picks = log[(log["process"] == "Warehouse") & (log["activity"] == "Pick item")]
-    return {f"item-{row.case_id}": (row.end_time, row.order_id, row.weight) for row in picks.itertuples()}
+    ids = warehouse_items(report)
+    return {ids[row.case_id]: (row.end_time, row.order_id, row.weight) for row in picks.itertuples()}
 
 
 def _order_picked(report):
@@ -71,10 +80,10 @@ def items_run(tmp_path_factory):
 
 def test_every_order_sends_one_order_picked_at_its_last_items_time(items_run):
     report, log = items_run
-    picked = _picked(log)
+    picked = _picked(report, log)
 
     expected = []
-    for order in (f"order-{number}" for number in range(ORDERS)):
+    for order in orders(report):
         items = sorted((time, item) for item, (time, of, _) in picked.items() if of == order)
         weights = [picked[item][2] for _, item in items]
         expected.append((items[-1][0], order, [item for _, item in items], sum(weights)))
@@ -85,7 +94,8 @@ def test_every_order_sends_one_order_picked_at_its_last_items_time(items_run):
         (time, order, items) for time, order, items, _ in sorted(expected)]
     assert all(math.isclose(total, weight) for (*_, total), (*_, weight) in zip(sorted(sent), sorted(expected)))
     # the items of an order are picked at different times, so the last one isn't always the last created
-    assert any(items != sorted(items, key=lambda item: int(item.split("-")[1])) for _, _, items, _ in sent)
+    ids = warehouse_items(report)
+    assert any(items != sorted(items, key=ids.index) for _, _, items, _ in sent)
     assert report.engine_warnings == [] and report.stalled == []
 
 
@@ -111,11 +121,11 @@ def test_without_same_any_three_parts_make_a_message(tmp_path):
         entry = settings["messages"]["publish"][0]
         entry["fan_in"] = 3
         del entry["same"]
-        entry["attributes"] = [{"item_ids": "object_id"}]
+        entry["attributes"] = [{"item_ids": "item"}]
 
     report, log = _run(tmp_path, any_three)
 
-    in_time = sorted((time, item) for item, (time, _, _) in _picked(log).items())
+    in_time = sorted((time, item) for item, (time, _, _) in _picked(report, log).items())
     groups = [in_time[start:start + 3] for start in range(0, len(in_time), 3)]
     assert [(time, attributes["item_ids"]) for time, attributes in _order_picked(report)] == [
         (group[-1][0], [item for _, item in group]) for group in groups]
@@ -127,9 +137,9 @@ def test_a_part_after_its_group_was_sent_opens_a_new_group(tmp_path):
 
     report, log = _run(tmp_path, pairs)
 
-    picked = _picked(log)
+    picked = _picked(report, log)
     expected, never_sent = [], []
-    for order in (f"order-{number}" for number in range(ORDERS)):
+    for order in orders(report):
         items = sorted((time, item) for item, (time, of, _) in picked.items() if of == order)
         expected.append((items[1][0], order, [item for _, item in items[:2]]))
         never_sent.append(f"fan-in OrderPicked for order_id {order}: 1 of 2 parts, never sent")
@@ -172,9 +182,10 @@ def test_an_item_terminated_before_its_part_never_counts(tmp_path):
 
     # an item picked after its terminate at 40 minutes hands in no part, though its pick is logged as it ran
     checked = log[log["activity"] == "Check stock"].set_index("case_id")["end_time"]
-    picked = {item: pick for item, pick in _picked(log).items() if pick[0] < checked[int(item.split("-")[1])]}
+    ids = warehouse_items(report)
+    picked = {item: pick for item, pick in _picked(report, log).items() if pick[0] < checked[ids.index(item)]}
     expected, never_sent = [], []
-    for order in (f"order-{number}" for number in range(ORDERS)):
+    for order in orders(report):
         items = sorted((time, item) for item, (time, of, _) in picked.items() if of == order)
         if len(items) == 3:
             expected.append((items[-1][0], order, [item for _, item in items]))
@@ -194,10 +205,10 @@ def test_an_invalid_size_counts_as_1_with_one_warning(tmp_path):
 
     report, log = _run(tmp_path, half_items)
 
-    picked = _picked(log)
+    picked = _picked(report, log)
     sent = sorted(attributes["item_ids"] for _, attributes in _order_picked(report))
     assert sent == sorted([item] for item in picked)
-    first = min(picked, key=lambda item: picked[item][0]).split("-")[1]
+    first = warehouse_items(report).index(min(picked, key=lambda item: picked[item][0]))
     assert report.engine_warnings == [("Warehouse", f"case {first} passes Throw_OrderPicked with no valid items (got "
                                                     f"2.5); its part gives a group size of 1")]
 
@@ -211,7 +222,8 @@ def test_the_first_parts_size_decides_and_another_size_gets_one_warning(tmp_path
 
     size_of = log[log["process"] == "Warehouse"].groupby("case_id")["items"].first()
     sent = [attributes["item_ids"] for _, attributes in _order_picked(report)]
-    assert sent and all(len(items) == size_of[int(items[0].split("-")[1])] for items in sent)
+    ids = warehouse_items(report)
+    assert sent and all(len(items) == size_of[ids.index(items[0])] for items in sent)
     size_warnings = [warning for _, warning in report.engine_warnings if "from its first part" in warning]
     assert len(size_warnings) == 1
     assert re.fullmatch(r"case \d+ passes Throw_OrderPicked with items \d, but its fan-in group has \d from its first "
@@ -264,8 +276,9 @@ def _packages(report):
             if record.type == "OrderPicked"}
 
 
-def test_every_member_is_a_publisher_of_the_message(linked_run):
-    report, _ = linked_run
+def test_every_member_is_a_publisher_of_the_message(items_run):
+    report, _ = items_run
+    cases = item_cases(report)
     item_ids = {message.id: message.attributes["item_ids"] for message in report.published
                 if message.type == "OrderPicked"}
 
@@ -273,7 +286,7 @@ def test_every_member_is_a_publisher_of_the_message(linked_run):
     assert len(records) == ORDERS
     for record in records:
         assert [(publisher.object_id, publisher.element_id) for publisher in record.publishers] == [
-            (item, "Throw_OrderPicked") for item in item_ids[record.message_id]]
+            (cases[item], "Throw_OrderPicked") for item in item_ids[record.message_id]]
         assert [claimer.process for claimer in record.claimers] == ["Packaging"]
 
 

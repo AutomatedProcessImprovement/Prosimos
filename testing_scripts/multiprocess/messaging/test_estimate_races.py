@@ -12,6 +12,7 @@ import pytz
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -21,7 +22,7 @@ ASSETS = "testing_scripts/assets/quotes"
 
 
 def _warehouse(items, settings=f"{ASSETS}/race_approval_or_timeout.json"):
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/race_approval_or_timeout.bpmn", str(settings), items, "item")
+    spec = ProcessSpec("Warehouse", f"{ASSETS}/race_approval_or_timeout.bpmn", str(settings), items)
     return ProsimosEngine(spec, START, seed=1)
 
 
@@ -31,15 +32,16 @@ def _until(engine, now):
         engine.step()
 
 
-def _approve(engine, item, now):
+def _approve(engine, case, now):
     _until(engine, now)
+    item = engine._env.sim_setup.bpmn_graph.all_attributes[case]["item"]
     engine.deliver(Message("Approved", {"item": item}, f"m-{item}", "Quality", now), now)
 
 
 def _slots(engine, now):
     _until(engine, now)
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", now,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", now,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, now)["l1"]
 
@@ -52,8 +54,8 @@ def test_with_no_history_the_branch_on_the_way_to_the_shelf_wins_at_once():
 def test_a_race_goes_by_the_history_of_its_winners():
     # item-0 is approved after 30 minutes (09:40), item-2 too (11:40), and item-1 times out after 2 hours (12:10)
     engine = _warehouse(7)
-    _approve(engine, "item-0", START + 40 * MINUTE)
-    _approve(engine, "item-2", START + 2 * HOUR + 40 * MINUTE)
+    _approve(engine, 0, START + 40 * MINUTE)
+    _approve(engine, 2, START + 2 * HOUR + 40 * MINUTE)
 
     slots = _slots(engine, START + 3 * HOUR + 15 * MINUTE)
 
@@ -77,8 +79,8 @@ def test_an_item_in_a_race_counts_only_the_wins_that_took_longer_than_its_wait()
     # (11:50); at 13:00 item-3 has raced for 50 minutes: neither approval counts, only the timeout, certain at
     # item-3's own 2-hour mark
     engine = _warehouse(4)
-    _approve(engine, "item-1", START + HOUR + 30 * MINUTE)
-    _approve(engine, "item-2", START + 2 * HOUR + 50 * MINUTE)
+    _approve(engine, 1, START + HOUR + 30 * MINUTE)
+    _approve(engine, 2, START + 2 * HOUR + 50 * MINUTE)
 
     assert _slots(engine, START + 4 * HOUR) == [START + 2 * HOUR, START + 3 * HOUR + 20 * MINUTE]
     assert engine._env._race_wins == {"Race": [("Approve", 1200), ("Timeout", 7200), ("Approve", 2400)]}
@@ -93,8 +95,8 @@ def test_a_timer_counts_at_the_items_own_known_time(tmp_path):
         distribution_name="uniform", distribution_params=[{"value": 5400}, {"value": 9000}])
     (tmp_path / "warehouse.json").write_text(json.dumps(settings))
     engine = _warehouse(4, tmp_path / "warehouse.json")
-    _approve(engine, "item-1", START + HOUR + 30 * MINUTE)
-    _approve(engine, "item-2", START + 2 * HOUR + 50 * MINUTE)
+    _approve(engine, 1, START + HOUR + 30 * MINUTE)
+    _approve(engine, 2, START + 2 * HOUR + 50 * MINUTE)
     _until(engine, START + 4 * HOUR)
 
     [timeout] = [seconds for winner, seconds in engine._env._race_wins["Race"] if winner == "Timeout"]
@@ -107,8 +109,8 @@ def test_a_timer_counts_at_the_items_own_known_time(tmp_path):
 def test_an_item_in_a_race_longer_than_every_win_is_approved_now():
     # item-0 is approved after 20 minutes, item-1 after 40; at 12:00 item-2 has raced for 50 minutes
     engine = _warehouse(3)
-    _approve(engine, "item-0", START + 30 * MINUTE)
-    _approve(engine, "item-1", START + HOUR + 50 * MINUTE)
+    _approve(engine, 0, START + 30 * MINUTE)
+    _approve(engine, 1, START + HOUR + 50 * MINUTE)
 
     assert _slots(engine, START + 3 * HOUR) == [START + HOUR, START + 2 * HOUR + 20 * MINUTE,
                                                 START + 3 * HOUR + 30 * MINUTE]

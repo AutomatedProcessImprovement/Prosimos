@@ -12,18 +12,19 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import joined, package_settings
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
-# an item arrives every 10 minutes from 09:00; after Pick (5 min) it publishes ItemPicked with its case_id and
-# waits for the Packed whose item_id is its case_id, then is shipped
+# an item arrives every 10 minutes from 09:00; after Pick (5 min) it publishes ItemPicked with its item id and
+# waits for the Packed whose item_id is its item id, then is shipped
 ITEMS = f"{ASSETS}/packed_items.bpmn"
 ITEMS_JSON = f"{ASSETS}/packed_items.json"
-# an ItemPicked starts a package, which collects 2 more, appending each item's case_id to item_ids; after Pack
+# an ItemPicked starts a package, which collects 2 more, appending each item's id to item_ids; after Pack
 # (5 min) it publishes one Packed per entry of item_ids, as item_id
 PACKAGES = f"{ASSETS}/packages.bpmn"
-PACKAGES_JSON = f"{ASSETS}/packages.json"
+PACKAGES_JSON = package_settings()
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
@@ -47,23 +48,26 @@ def _packed(report):
 
 
 def test_a_package_of_3_items_publishes_packed_to_each_and_each_item_gets_exactly_its_own():
-    config = SimulationConfig(one_organization([ProcessSpec("Items", ITEMS, ITEMS_JSON, 6, "item"),
-                                                ProcessSpec("Packages", PACKAGES, PACKAGES_JSON, None, "package")]),
+    config = SimulationConfig(one_organization([ProcessSpec("Items", ITEMS, ITEMS_JSON, 6),
+                                                ProcessSpec("Packages", PACKAGES, PACKAGES_JSON)]),
                               START, 1)
 
     report = run_multiprocess_simulation(config, None)
 
+    packages = joined(report, "Packages", "package")
+    items = joined(report, "Items", "item")
     assert _packed(report) == [
-        ("09:30", {"object_id": "package-0", "index": 1, "item_id": "item-0"}),
-        ("09:30", {"object_id": "package-0", "index": 2, "item_id": "item-1"}),
-        ("09:30", {"object_id": "package-0", "index": 3, "item_id": "item-2"}),
-        ("10:00", {"object_id": "package-1", "index": 1, "item_id": "item-3"}),
-        ("10:00", {"object_id": "package-1", "index": 2, "item_id": "item-4"}),
-        ("10:00", {"object_id": "package-1", "index": 3, "item_id": "item-5"})]
+        ("09:30", {"package": packages[0], "index": 1, "item_id": items[0]}),
+        ("09:30", {"package": packages[0], "index": 2, "item_id": items[1]}),
+        ("09:30", {"package": packages[0], "index": 3, "item_id": items[2]}),
+        ("10:00", {"package": packages[1], "index": 1, "item_id": items[3]}),
+        ("10:00", {"package": packages[1], "index": 2, "item_id": items[4]}),
+        ("10:00", {"package": packages[1], "index": 3, "item_id": items[5]})]
     item_of = {message.id: message.attributes["item_id"] for message in report.published if message.type == "Packed"}
+    cases = {join.object_id: join.case for join in report.object_links["Items"][0]}
     assert sorted((item_of[record.message_id], [claimer.object_id for claimer in record.claimers])
-                  for record in report.message_records if record.type == "Packed") == [
-        (f"item-{item}", [f"item-{item}"]) for item in range(6)]
+                  for record in report.message_records if record.type == "Packed") == sorted(
+        (item, [cases[item]]) for item in items)
     assert report.stalled == [] and report.engine_warnings == []
 
 
@@ -79,7 +83,7 @@ def _run(tmp_path, sent, change=lambda settings: None):
 
 
 def test_the_messages_follow_the_list_in_claim_order(tmp_path):
-    report = _run(tmp_path, [{"object_id": "w17"}, {"object_id": "w23"}, {"object_id": "w12"}])
+    report = _run(tmp_path, [{"item": "w17"}, {"item": "w23"}, {"item": "w12"}])
 
     assert [(attributes["index"], attributes["item_id"]) for _, attributes in _packed(report)] == [
         (1, "w17"), (2, "w23"), (3, "w12")]
@@ -96,8 +100,9 @@ def _copying_the_list(settings):
 def test_a_list_copied_from_a_message_is_walked_too(tmp_path):
     report = _run(tmp_path, [{"items": ["w5", "w6"]}], _copying_the_list)
 
-    assert _packed(report) == [("09:05", {"object_id": "Packages-0", "index": 1, "item_id": "w5"}),
-                               ("09:05", {"object_id": "Packages-0", "index": 2, "item_id": "w6"})]
+    [package] = joined(report, "Packages", "package")
+    assert _packed(report) == [("09:05", {"package": package, "index": 1, "item_id": "w5"}),
+                               ("09:05", {"package": package, "index": 2, "item_id": "w6"})]
 
 
 @pytest.mark.parametrize("sent, kind", [
@@ -115,7 +120,7 @@ def test_a_missing_or_empty_list_publishes_nothing_with_one_warning_per_event(tm
 
 # load errors
 
-def _rejected(tmp_path, fan_out, message, attributes=("object_id", "index")):
+def _rejected(tmp_path, fan_out, message, attributes=("package", "index")):
     def change(settings):
         settings["messages"]["publish"][0]["fan_out"] = fan_out
         settings["messages"]["publish"][0]["attributes"] = list(attributes)
@@ -148,7 +153,7 @@ def test_an_invalid_fan_out_over_a_list_is_rejected(tmp_path, fan_out, message):
 
 def test_as_also_listed_in_attributes_is_rejected(tmp_path):
     def listed(settings):
-        settings["messages"]["consume"][0]["copy"] = {"item_id": "object_id"}  # so that item_id is declared
+        settings["messages"]["consume"][0]["copy"] = {"item_id": "item"}  # so that item_id is declared
         settings["messages"]["publish"][0]["attributes"].append("item_id")
 
     with pytest.raises(InvalidSimScenarioException, match=r"messages.publish\[0\]: 'item_id' is both in "

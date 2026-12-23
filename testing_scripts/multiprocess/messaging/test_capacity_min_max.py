@@ -11,11 +11,12 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import load_process
 from prosimos.orchestration.protocol import Verdict
+from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_capacity import (ASSETS, ORDERS, START, at, order_messages,
                                                                   run_until_idle, settings_with, truck, truck_ids)
 from testing_scripts.multiprocess.messaging.test_race import AFTER_TIES, TRUCK_RACE, TRUCK_RACE_JSON, race_orders
 from testing_scripts.multiprocess.messaging.test_race import settings_with as _race_settings
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 
 def _capacity(capacity):
@@ -28,7 +29,7 @@ def _with_carrier(tmp_path, capacity, cases, trucks):
     orders, log = order_messages(cases, json_path=settings_with(tmp_path, _capacity(capacity)))
     carrier = ScriptedEngine("Carrier")
     for number, (time, attributes) in enumerate(trucks):
-        carrier.publish_at(at(time), "Truck", object_id=f"Carrier-{number}", dock="Tartu", **attributes)
+        carrier.publish_at(at(time), "Truck", truck=carrier.create("truck", number), dock="Tartu", **attributes)
     return orchestrate({"Carrier": carrier, "Orders": orders}, None, 1), log
 
 
@@ -38,7 +39,7 @@ def test_2_4_with_1_order_waiting_stays_pending_then_resumes_2_when_the_2nd_orde
 
     assert [(process, time) for _, process, time in report.claims] == [("Orders", at("09:11"))]  # one truck
     assert log.loaded() == {0: at("09:11"), 1: at("09:11")}
-    assert [case.object_id for _, case in report.stalled] == ["Orders-2"]
+    assert [case.object_id for _, case in report.stalled] == [order_cases(report)[2]]
 
 
 def test_2_4_answers_pending_while_fewer_than_2_are_waiting(tmp_path):
@@ -61,7 +62,7 @@ def test_2_4_with_5_waiting_resumes_the_4_oldest(tmp_path):
 
     assert log.loaded() == {case: at("12:00") for case in range(4)}
     assert sorted(engine._env._parked_events) == [(4, "Catch_Truck")]
-    assert truck_ids(engine, range(5)) == ["Carrier-0"] * 4 + [None]
+    assert truck_ids(engine, range(5)) == [scripted_id("truck", 0)] * 4 + [None]
 
 
 def test_1_2_behaves_exactly_like_capacity_2(tmp_path):
@@ -81,7 +82,7 @@ def test_a_message_still_waiting_at_the_end_is_reported_unclaimed(tmp_path):
 
     assert report.claims == [] and log.loaded() == {}
     assert [(group, message.type) for group, message in report.unclaimed] == [("Orders", "Truck")]
-    assert [case.object_id for _, case in report.stalled] == ["Orders-0", "Orders-1"]
+    assert [case.object_id for _, case in report.stalled] == order_cases(report)
 
 
 def test_a_min_without_max_resumes_every_waiting_case(tmp_path):
@@ -99,8 +100,8 @@ def test_both_bounds_can_be_read_from_the_message(tmp_path):
     engine, log = order_messages(4, json_path=settings_with(tmp_path, _capacity(capacity)))
     run_until_idle(engine)  # orders 0..3 wait
 
-    assert engine.deliver(truck("Carrier-0", fewest=5, capacity=6), at("12:00")) is Verdict.PENDING
-    assert engine.deliver(truck("Carrier-1", fewest=2, capacity=3), at("12:00")) is Verdict.CLAIMED
+    assert engine.deliver(truck(scripted_id("truck", 0), fewest=5, capacity=6), at("12:00")) is Verdict.PENDING
+    assert engine.deliver(truck(scripted_id("truck", 1), fewest=2, capacity=3), at("12:00")) is Verdict.CLAIMED
     run_until_idle(engine)
 
     assert log.loaded() == {0: at("12:00"), 1: at("12:00"), 2: at("12:00")}
@@ -122,8 +123,8 @@ def test_an_invalid_min_in_the_message_counts_as_1_with_one_warning(tmp_path):
                                                                                  "max": 1})))
     run_until_idle(engine)
 
-    engine.deliver(truck("Carrier-0"), at("12:00"))  # no fewest
-    engine.deliver(truck("Carrier-1", fewest=0), at("13:00"))
+    engine.deliver(truck(scripted_id("truck", 0)), at("12:00"))  # no fewest
+    engine.deliver(truck(scripted_id("truck", 1), fewest=0), at("13:00"))
     run_until_idle(engine)
 
     assert log.loaded() == {0: at("12:00"), 1: at("13:00")}
@@ -160,7 +161,7 @@ def test_in_a_race_a_truck_waits_for_min_orders_while_their_deadlines_run(tmp_pa
     json_path = _race_settings(tmp_path, _capacity({"min": 3, "max": 3}), base=TRUCK_RACE_JSON)
     orders, log = race_orders(TRUCK_RACE, json_path, cases)
     carrier = ScriptedEngine("Carrier")
-    carrier.publish_at(at("08:30"), "Truck", dock="Tartu", object_id="Carrier-0")
+    carrier.publish_at(at("08:30"), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
 
     report = orchestrate({"Orders": orders, "Carrier": carrier}, None, 1)
 

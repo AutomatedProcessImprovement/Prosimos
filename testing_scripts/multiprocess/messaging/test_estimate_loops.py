@@ -9,9 +9,10 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -23,10 +24,10 @@ ASSETS = "testing_scripts/assets/quotes"
 
 def _slots(settings, items):
     """The slots at 09:00 of a one-line quote at the warehouse with the settings asset, for items."""
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/{settings}.json", items, "item")
+    spec = warehouse_spec(f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/{settings}.json", items)
     engine = ProsimosEngine(spec, START, seed=1)
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", START,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", START,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, START)["l1"]
 
@@ -53,7 +54,7 @@ def test_an_item_whose_last_pass_prosimos_decided_ahead_still_gets_it(seed, head
     # loop limit 2: item-0's first check, at 09:40, sent it to rework, and at 10:50 it is in its second inspection.
     # Prosimos drew the second check, the last allowed, when that inspection started, and counted it; the forecast
     # still gives the item that check: it leaves with chance 0.5, packed by 11:40
-    spec = ProcessSpec("Warehouse", f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/rework_loop_limited.json", 1, "item")
+    spec = warehouse_spec(f"{ASSETS}/rework_loop.bpmn", f"{ASSETS}/rework_loop_limited.json", 1)
     engine = ProsimosEngine(spec, START, seed=seed)
     now = START + 110 * MINUTE
     while engine.next_event_time() <= now:

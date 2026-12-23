@@ -14,11 +14,12 @@ from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, Verdict
+from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for, sales_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
 SALES = f"{ASSETS}/sales.bpmn"  # Take order -> throw OrderPlaced -> catch Shipment -> Close order
-SALES_JSON = f"{ASSETS}/sales.json"  # a Shipment is accepted by the case whose case_id is its order_id
+SALES_JSON = sales_settings()
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
@@ -76,7 +77,7 @@ def test_a_matching_message_resumes_the_right_case_at_now():
     _run_until_idle(engine)  # both cases now wait for their shipment
 
     assert engine.next_event_time() is None
-    assert engine.deliver(shipment("Sales-0"), at("12:00")) is Verdict.CLAIMED
+    assert engine.deliver(shipment(held(engine)), at("12:00")) is Verdict.CLAIMED
     assert engine.next_event_time() == at("12:00")
     _run_until_idle(engine)
 
@@ -170,17 +171,17 @@ def test_a_message_for_a_case_that_has_not_reached_the_catch_event_is_pending_an
     engine, log = _sales(1)
     engine.step()  # case 0 starts Take order at 09:00; it reaches the catch event when Take order ends
 
-    assert engine.deliver(shipment("Sales-0"), START) is Verdict.PENDING
+    assert engine.deliver(shipment(held(engine)), START) is Verdict.PENDING
     _run_until_idle(engine)
     reached = engine._env._parked_events[(0, "Catch_Shipment")].enabled_datetime
-    assert engine.deliver(shipment("Sales-0"), reached) is Verdict.CLAIMED
+    assert engine.deliver(shipment(held(engine)), reached) is Verdict.CLAIMED
 
 
 def test_a_message_delivered_during_the_task_before_the_catch_event_is_claimed_only_when_the_case_reaches_it():
     # the warehouse ships order Sales-0 at 09:01, while case 0 is still in Take order
     sales, log = _sales(1)
     warehouse = ScriptedEngine("Warehouse")
-    warehouse.publish_at(at("09:01"), "Shipment", order_id="Sales-0")
+    publish_for(warehouse, at("09:01"), "Shipment", sales, 0)
 
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
@@ -193,11 +194,11 @@ def test_a_message_delivered_during_the_task_before_the_catch_event_is_claimed_o
 def test_a_message_for_a_finished_case_is_discarded():
     engine, log = _sales(2)
     _run_until_idle(engine)
-    engine.deliver(shipment("Sales-0"), at("12:00"))
+    engine.deliver(shipment(held(engine)), at("12:00"))
     _run_until_idle(engine)
 
-    assert engine.deliver(shipment("Sales-0"), at("13:00")) is Verdict.DISCARDED  # case 0 is finished
-    assert engine.deliver(shipment("Sales-1"), at("13:00")) is Verdict.CLAIMED  # case 1 still waits
+    assert engine.deliver(shipment(held(engine)), at("13:00")) is Verdict.DISCARDED  # case 0 is finished
+    assert engine.deliver(shipment(held(engine, 1)), at("13:00")) is Verdict.CLAIMED  # case 1 still waits
 
 
 @pytest.mark.parametrize("message", [
@@ -206,7 +207,7 @@ def test_a_message_for_a_finished_case_is_discarded():
     Message("Shipment", {}, source="Warehouse"),  # no order_id at all
 ])
 def test_a_message_no_case_can_ever_accept_is_discarded(message):
-    engine, _ = _sales(2)
+    engine, _ = _sales(2, json_path=f"{ASSETS}/sales.json")
     _run_until_idle(engine)
 
     assert engine.deliver(message, at("12:00")) is Verdict.DISCARDED
@@ -238,7 +239,7 @@ def test_an_and_join_after_a_waiting_branch_fires_at_the_later_of_the_two_branch
     split = log.times("Pack order")[0]
     assert "Close order" not in [row[1] for row in log.rows]  # packed, but the shipment hasn't come
 
-    engine.deliver(shipment("Sales-0"), split + timedelta(minutes=shipped_after))
+    engine.deliver(shipment(held(engine)), split + timedelta(minutes=shipped_after))
     _run_until_idle(engine)
 
     assert log.times("Close order") == {0: split + timedelta(minutes=close_after)}
@@ -255,7 +256,7 @@ def test_an_or_join_after_a_waiting_branch_waits_for_it(tmp_path):
     assert "Send confirmation" in [row[1] for row in log.rows]
     assert "Close order" not in [row[1] for row in log.rows]
 
-    engine.deliver(shipment("Sales-0"), at("18:00"))
+    engine.deliver(shipment(held(engine)), at("18:00"))
     _run_until_idle(engine)
 
     assert log.times("Close order") == {0: at("18:00")}
@@ -263,7 +264,7 @@ def test_an_or_join_after_a_waiting_branch_waits_for_it(tmp_path):
 
 def test_a_message_for_a_case_that_has_not_started_yet_is_pending():
     # all cases exist from the start of the run; "no such case" means beyond the number of cases
-    engine, _ = _sales(5)
+    engine, _ = _sales(5, json_path=f"{ASSETS}/sales.json")
     engine.step()  # only case 0 has started
 
     assert engine.deliver(shipment("Sales-4"), START) is Verdict.PENDING
@@ -288,7 +289,7 @@ def test_an_offer_no_waiting_case_can_take_yet_is_pending_without_going_through_
     engine.step()
     engine._env.all_process_states = _NotToBeScanned(engine._env.all_process_states)
 
-    assert [engine.deliver(shipment(f"Sales-{n}"), START) for n in range(3)] == [Verdict.PENDING] * 3
+    assert [engine.deliver(shipment("any"), START) for n in range(3)] == [Verdict.PENDING] * 3
 
 
 def test_a_case_ended_by_a_terminate_end_event_while_waiting_discards_its_message(tmp_path):
@@ -305,7 +306,7 @@ def test_a_case_ended_by_a_terminate_end_event_while_waiting_discards_its_messag
     assert "Cancel order" in [row[1] for row in log.rows]
     assert list(engine._env._parked_events) == [(0, "Catch_Shipment")]  # the record is still there...
     assert not any(engine._env.all_process_states[0].tokens.values())  # ...but the case has ended
-    assert engine.deliver(shipment("Sales-0"), at("12:00")) is Verdict.DISCARDED
+    assert engine.deliver(shipment(held(engine)), at("12:00")) is Verdict.DISCARDED
     assert engine._env._parked_events == {}
     assert engine.next_event_time() is None
 
@@ -369,7 +370,7 @@ def test_a_shipment_for_sales_0_resumes_case_0_and_not_case_1():
     engine, log = _sales(2)
     _run_until_idle(engine)
 
-    engine.deliver(shipment("Sales-0"), at("12:00"))
+    engine.deliver(shipment(held(engine)), at("12:00"))
     _run_until_idle(engine)
 
     assert list(log.times("Close order")) == [0]
@@ -379,7 +380,7 @@ def test_a_shipment_for_sales_0_resumes_case_0_and_not_case_1():
 def test_an_engine_whose_cases_all_wait_still_claims_a_message_published_later():
     sales, log = _sales(2)
     warehouse = ScriptedEngine("Warehouse")
-    warehouse.publish_at(at("18:00"), "Shipment", order_id="Sales-1")
+    publish_for(warehouse, at("18:00"), "Shipment", sales, 1)
 
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
@@ -397,8 +398,8 @@ def test_a_claim_that_moves_a_case_to_a_second_catch_event_lets_a_pending_copy_b
     # claims the pooled invoice right after that step
     sales, log = _sales(1, bpmn=f"{ASSETS}/sales_two_waits.bpmn", json_path=f"{ASSETS}/sales_two_waits.json")
     warehouse = ScriptedEngine("Warehouse")
-    warehouse.publish_at(at("09:01"), "Invoice", order_id="Sales-0")
-    warehouse.publish_at(at("12:00"), "Shipment", order_id="Sales-0")
+    publish_for(warehouse, at("09:01"), "Invoice", sales, 0)
+    publish_for(warehouse, at("12:00"), "Shipment", sales, 0)
 
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
     published = {message.id: message.type for message in report.published}

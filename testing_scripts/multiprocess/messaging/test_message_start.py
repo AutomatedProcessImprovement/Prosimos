@@ -12,6 +12,7 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.model import ConditionTerm, ConsumePoint
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
+from testing_scripts.multiprocess.messaging.object_helpers import sales_settings
 
 ASSETS = "testing_scripts/assets/messaging"
 WAREHOUSE = f"{ASSETS}/tartu_warehouse.bpmn"  # message start -> Pack order -> throw Shipment -> end
@@ -43,7 +44,7 @@ def test_a_warehouse_started_by_orders_loads():
     assert setup.messaging.consume == (ConsumePoint(
         "Start_Order", "OrderPlaced",
         ((ConditionTerm("city", "=", value="Tartu"),), (ConditionTerm("city", "=", value="Tapa"),)),
-        copy=(("order_id", "object_id"),), starts_case=True),)
+        copy=(("order_id", "order"),), starts_case=True),)
     assert setup.messaging.publish[0].attributes == ("order_id",)  # declared by the copy
     assert setup.total_num_cases is None
 
@@ -57,9 +58,9 @@ def test_a_process_started_by_messages_takes_no_arrivals():
 def test_a_process_not_started_by_messages_needs_arrivals_and_an_arrival_distribution(tmp_path):
     with pytest.raises(InvalidSimScenarioException,
                        match="sales needs arrivals: its start event .+ is started by the arrival schedule"):
-        _load(f"{ASSETS}/sales.bpmn", f"{ASSETS}/sales.json")
+        _load(f"{ASSETS}/sales.bpmn", sales_settings())
 
-    with open(f"{ASSETS}/sales.json") as file:
+    with open(sales_settings()) as file:
         settings = json.load(file)
     del settings["arrival_time_distribution"]
     no_arrivals = tmp_path / "sales.json"
@@ -105,7 +106,7 @@ def test_without_copy_publishing_order_id_is_rejected(tmp_path):
 
 
 def test_copy_is_allowed_on_a_catch_event_too(tmp_path):
-    with open(f"{ASSETS}/sales.json") as file:
+    with open(sales_settings()) as file:
         settings = json.load(file)
     settings["messages"]["consume"][0]["copy"] = {"warehouse": "source"}
     path = tmp_path / "sales.json"

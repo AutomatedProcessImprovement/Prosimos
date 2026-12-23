@@ -7,7 +7,10 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Message, Verdict
-from testing_scripts.multiprocess.messaging.test_collect import at, order_messages, run_until_idle, settings_with
+from testing_scripts.multiprocess.messaging.object_helpers import held
+from testing_scripts.multiprocess.messaging.test_collect import at
+from testing_scripts.multiprocess.messaging.test_collect import collecting_settings as settings_with
+from testing_scripts.multiprocess.messaging.test_collect import order_messages, run_until_idle
 from testing_scripts.multiprocess.messaging.test_race import ELEVEN, QUOTE_JSON, quote_message, run_until
 from testing_scripts.multiprocess.messaging.test_race import settings_with as _race_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -42,7 +45,8 @@ def _run(tmp_path, published, collect="all", same=("customer",)):
     report = orchestrate({"Orders": orders, "Picking": picking}, None, 1)
     item_of = {message.id: message.attributes["item_id"] for message in report.published}
     case_of = {record.message_id: record.claimers[0].object_id for record in report.message_records if record.claimers}
-    taken = {item_of[message_id]: (case_of[message_id], time.strftime("%H:%M"))
+    numbers = {join.case: number for number, join in enumerate(report.object_links["Orders"][0])}
+    taken = {item_of[message_id]: (numbers[case_of[message_id]], time.strftime("%H:%M"))
              for message_id, _, time in report.claims}
     return report, log, taken
 
@@ -53,8 +57,8 @@ def test_with_anna_s_i1_i4_i7_and_bob_s_i2_waiting_a_case_takes_i1_i4_i7_and_i2_
 
     _, log, taken = _run(tmp_path, published)
 
-    assert taken == {"i1": ("Orders-0", "09:10"), "i4": ("Orders-0", "09:10"), "i7": ("Orders-0", "09:10"),
-                     "i2": ("Orders-1", "10:10")}
+    assert taken == {"i1": (0, "09:10"), "i4": (0, "09:10"), "i7": (0, "09:10"),
+                     "i2": (1, "10:10")}
     assert log.packed() == {0: at("09:10"), 1: at("10:10")}
 
 
@@ -65,7 +69,7 @@ def test_with_nothing_waiting_a_case_takes_the_next_item_and_that_customer_s_oth
     _, log, taken = _run(tmp_path, published)
 
     # order 1 then takes the oldest waiting item, Bob's i2, and so not Anna's i4
-    assert taken == {"i1": ("Orders-0", "09:30"), "i3": ("Orders-0", "09:30"), "i2": ("Orders-1", "10:10")}
+    assert taken == {"i1": (0, "09:30"), "i3": (0, "09:30"), "i2": (1, "10:10")}
     assert log.packed() == {0: at("09:30"), 1: at("10:10")}
 
 
@@ -74,7 +78,7 @@ def test_without_same_a_case_takes_every_customer_s_items(tmp_path):
 
     _, _, taken = _run(tmp_path, published, same=None)
 
-    assert taken == {"i1": ("Orders-0", "09:10"), "i2": ("Orders-0", "09:10")}
+    assert taken == {"i1": (0, "09:10"), "i2": (0, "09:10")}
 
 
 def test_same_works_with_min_and_max(tmp_path):
@@ -86,8 +90,8 @@ def test_same_works_with_min_and_max(tmp_path):
 
     _, log, taken = _run(tmp_path, published, collect={"min": 2, "max": 3})
 
-    assert taken == {"i1": ("Orders-0", "09:10"), "i4": ("Orders-0", "10:00"), "i5": ("Orders-0", "10:00"),
-                     "i2": ("Orders-1", "10:10"), "i3": ("Orders-1", "10:10")}
+    assert taken == {"i1": (0, "09:10"), "i4": (0, "10:00"), "i5": (0, "10:00"),
+                     "i2": (1, "10:10"), "i3": (1, "10:10")}
     assert log.packed() == {0: at("10:00"), 1: at("10:10")}
 
 
@@ -97,7 +101,7 @@ def test_every_listed_attribute_must_have_the_same_value(tmp_path):
 
     _, _, taken = _run(tmp_path, published, same=("customer", "channel"))
 
-    assert taken == {"i1": ("Orders-0", "09:10"), "i3": ("Orders-0", "09:10"), "i2": ("Orders-1", "10:10")}
+    assert taken == {"i1": (0, "09:10"), "i3": (0, "09:10"), "i2": (1, "10:10")}
 
 
 def test_the_first_message_sets_the_values_even_when_it_is_the_case_s_only_one(tmp_path):
@@ -106,7 +110,7 @@ def test_the_first_message_sets_the_values_even_when_it_is_the_case_s_only_one(t
 
     _, _, taken = _run(tmp_path, published, collect={"min": 1, "max": 1})
 
-    assert taken == {"i1": ("Orders-0", "09:10"), "i2": ("Orders-1", "10:10")}
+    assert taken == {"i1": (0, "09:10"), "i2": (1, "10:10")}
 
 
 def test_a_message_without_a_listed_attribute_doesn_t_match_with_one_warning_per_event_and_attribute(tmp_path):
@@ -131,7 +135,7 @@ def test_in_a_race_a_message_the_first_listed_branch_s_same_rejects_goes_to_the_
     run_until(quote, ELEVEN)
 
     for answer in ("yes", "no"):
-        assert quote.deliver(Message("Reply", {"quote_id": "Quote-0", "answer": answer}), ELEVEN) is Verdict.CLAIMED
+        assert quote.deliver(Message("Reply", {"quote_id": held(quote, 0, "quote"), "answer": answer}), ELEVEN) is Verdict.CLAIMED
     run_until_idle(quote)
 
     assert log.times("Archive quote") == {0: ELEVEN}

@@ -8,9 +8,10 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 MONDAY = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -49,7 +50,7 @@ def _warehouse(tmp_path, definition, drying):
         "resource_calendars": [{"id": "Weekdays", "name": "Weekdays", "time_periods": WEEKDAYS}],
         "event_distribution": [{"event_id": "Dry", **drying}],
         "messages": {"consume": [{"event_id": "Shelf", "type": "ItemQuote"}]}}))
-    spec = ProcessSpec("Warehouse", str(tmp_path / "warehouse.bpmn"), str(tmp_path / "warehouse.json"), 2, "item")
+    spec = warehouse_spec(str(tmp_path / "warehouse.bpmn"), str(tmp_path / "warehouse.json"), 2)
     return ProsimosEngine(spec, MONDAY, seed=1)
 
 
@@ -57,8 +58,8 @@ def _slots(engine, now):
     """Steps the engine through everything due before now, then its slots for a one-line quote."""
     while engine.next_event_time() is not None and engine.next_event_time() < now:
         engine.step()
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", now,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", now,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, now)["l1"]
 

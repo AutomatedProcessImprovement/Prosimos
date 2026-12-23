@@ -7,21 +7,27 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.prosimos_engine import load_process
 
-_WAREHOUSE = Path("testing_scripts/assets/order_management_old_form/warehouse.bpmn")
+_WAREHOUSE = Path("testing_scripts/assets/order_management/warehouse.bpmn")
 _ITEM = {"created_by": "Start_Item", "quantity": {"list": "lines", "as": "line"},
          "attributes": {"weight": {"copy": "mass"}}}
 _FAN_OUT = {"list": "item", "as": "selected"}
 
 
 def _load(tmp_path, publish, objects=None, received=None, object_type=None):
-    settings = json.loads(_WAREHOUSE.with_suffix(".json").read_text())
+    model = _WAREHOUSE
+    if object_type:
+        model = model.parents[1] / "order_management_old_form" / model.name
+    settings = json.loads(model.with_suffix(".json").read_text())
+    if not object_type:
+        settings["messages"]["consume"] = [{"event_id": "Start_Item", "type": "ProductOrdered"}]
+        settings["objects"] = {}
     if objects is not None:
         settings["objects"] = objects
     settings["messages"]["publish"] = [{"event_id": "End_Picked", "type": "ItemPicked", **publish}]
     settings["messages"]["consume"][0].update(received or {})
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
-    setup = load_process(str(_WAREHOUSE), path, None, datetime(2024, 1, 1, tzinfo=timezone.utc),
+    setup = load_process(str(model), path, None, datetime(2024, 1, 1, tzinfo=timezone.utc),
                          process="Warehouse", object_type=object_type)
     return setup.messaging.publish[0]
 

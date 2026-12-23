@@ -13,7 +13,7 @@ WHERE = r"^Invalid 'messages' section: messages\.publish\[0\]"
 
 def _rejected(bpmn, message, messages=None, **quote):
     with pytest.raises(InvalidSimScenarioException, match=WHERE + message):
-        parse_messages(messages or section(**quote), bpmn, DECLARED)
+        parse_messages(messages or section(**quote), bpmn, DECLARED, single_types=("order",))
 
 
 def test_an_unknown_key(bpmn):
@@ -91,7 +91,7 @@ def test_a_bad_within(bpmn, within, message):
 
 def test_a_quote_entry_listing_index(bpmn):
     messages = section(**QUOTE)
-    messages["publish"][0]["attributes"] = ["object_id", "index"]
+    messages["publish"][0]["attributes"] = ["order", "index"]
     _rejected(bpmn, r": a quote's lines can't carry index: modify matches lines by their attributes$", messages)
 
 
@@ -106,7 +106,7 @@ def test_a_quote_with_fan_out_or_fan_in(bpmn, key, value):
 def test_fan_out_still_allows_0(bpmn):
     messages = {"publish": [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered", "fan_out": 0}]}
 
-    assert parse_messages(messages, bpmn, DECLARED).publish[0].fan_out == 0
+    assert parse_messages(messages, bpmn, DECLARED, single_types=("order",)).publish[0].fan_out == 0
 
 
 # the replies: a catch or start event taking a quote's accepted or declined type needs a condition on request
@@ -114,7 +114,7 @@ def test_fan_out_still_allows_0(bpmn):
 NAMED = {"Throw_Quote": ("intermediateThrowEvent", "Ask quote"), "Throw_Cancel": ("intermediateThrowEvent", None),
          "Catch_Accepted": ("intermediateCatchEvent", "Quote accepted"),
          "Catch_Declined": ("intermediateCatchEvent", None)}
-BY_REQUEST = [[{"attribute": "request", "comparison": "=", "case_attribute": "object_id"}]]
+BY_REQUEST = [[{"attribute": "request", "comparison": "=", "case_attribute": "order"}]]
 
 
 @pytest.fixture
@@ -133,8 +133,8 @@ def named(tmp_path):
 
 def _replies(*consume):
     """The quote at Throw_Quote, without modify, its cancel at Throw_Cancel, and the consume entries."""
-    quote = {**{key: value for key, value in QUOTE.items() if key != "modify"}, "quantity": 1}
-    return {"publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["object_id"], "quote": quote},
+    quote = {**{key: value for key, value in QUOTE.items() if key != "modify"}, "quantity": 1, "request": "order"}
+    return {"publish": [{"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["order"], "quote": quote},
                         {"event_id": "Throw_Cancel", "type": "QuoteCanceled"}],
             "consume": list(consume)}
 
@@ -143,7 +143,7 @@ def _without_request(bpmn, index, reply, messages):
     message = rf"^Invalid 'messages' section: messages\.consume\[{index}\]: {reply} has no condition on request: it " \
               rf"would take the replies to other objects' quotes$"
     with pytest.raises(InvalidSimScenarioException, match=message):
-        parse_messages(messages, bpmn, DECLARED)
+        parse_messages(messages, bpmn, DECLARED, single_types=("order",))
 
 
 def _reply(event_id, type, condition=None):
@@ -152,7 +152,7 @@ def _reply(event_id, type, condition=None):
 
 def test_the_replies_with_a_condition_on_request_load(named):
     model = parse_messages(_replies(_reply("Catch_Accepted", "QuoteAccepted", BY_REQUEST),
-                                    _reply("Catch_Declined", "QuoteDeclined", BY_REQUEST)), named, DECLARED)
+                                    _reply("Catch_Declined", "QuoteDeclined", BY_REQUEST)), named, DECLARED, single_types=("order",))
 
     assert [point.type for point in model.consume] == ["QuoteAccepted", "QuoteDeclined"]
 
@@ -190,15 +190,15 @@ def test_another_process_may_take_the_types_without_a_condition(named):
     # only the process that asks the quote takes its replies by request
     messages = {"consume": [_reply("Catch_Accepted", "QuoteAccepted")]}
 
-    assert parse_messages(messages, named, DECLARED).consume[0].condition is None
+    assert parse_messages(messages, named, DECLARED, single_types=("order",)).consume[0].condition is None
 
 
 @pytest.mark.parametrize("where", ["attributes", "as"])
 def test_portion_size_is_reserved(bpmn, where):
     messages = section(**{**QUOTE, "quantity": {"list": "products", "as": "portion_size"}} if where == "as" else QUOTE)
     if where == "attributes":
-        messages["publish"][0]["attributes"] = ["object_id", "portion_size"]
+        messages["publish"][0]["attributes"] = ["order", "portion_size"]
     with pytest.raises(InvalidSimScenarioException, match=WHERE + r": a quote's lines can't carry portion_size, which "
                        r"is reserved: an item claims its line with the number of items in its supplier's portion under "
                        r"that name$"):
-        parse_messages(messages, bpmn, DECLARED | {"portion_size"})
+        parse_messages(messages, bpmn, DECLARED | {"portion_size"}, single_types=("order",))

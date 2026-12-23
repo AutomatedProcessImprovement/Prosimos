@@ -3,19 +3,19 @@ initial (docs/messaging.md, "aggregate", and docs/catalogue.md, "With"): a numbe
 value, which a sum, count, min or max works over together with the claimed messages (aggregate) or the picked
 objects (with).
 """
+import json
+
 import pytest
 
 from prosimos.orchestration.catalogue.picks import Brought
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
-from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMERS, PICKING, PRODUCTS_LIST
-from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCTS, SALES, at_creation, sales_picking
-from testing_scripts.multiprocess.catalogue.test_with import PRICE
-from testing_scripts.multiprocess.catalogue.test_with import run as _run_picking
-from testing_scripts.multiprocess.messaging.test_aggregate import (WEIGHTS, aggregate_history, ocel_history, rejected,
-                                                                   run, settings_with)
+from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.examples.test_order_management import _products
+from testing_scripts.multiprocess.messaging.object_helpers import management_settings
+from testing_scripts.multiprocess.messaging.test_aggregate import (WEIGHTS, aggregate_history, aggregate_items,
+                                                                   ocel_history, rejected, settings_with)
 from testing_scripts.multiprocess.messaging.test_append import run as _run_orders
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, START
 
@@ -55,33 +55,44 @@ def test_without_initial_with_stays_as_before():
             for function in ("sum", "count", "min", "max")] == [0, 0, None, None]
 
 
+def _shop(tmp_path, price):
+    path = management_settings(tmp_path)
+    data = json.loads(path.read_text())
+    shop = data["organizations"][0]
+    del shop["catalogue_changes"]
+    sales, _, packaging = shop["processes"]
+    sales["arrivals"] = packaging["arrivals"] = 100
+    sales["references"][1]["with"] = {"price": price}
+    path.write_text(json.dumps(data))
+    return SimulationConfig.from_json(path)
+
+
 def test_every_order_costs_its_products_prices_plus_a_fee(tmp_path):
-    # an order's price: the sum of its items' prices plus a fee of 5.00
-    report, _, _ = _run_picking(sales_picking(tmp_path, {**PRODUCTS, "quantity": {"case_attribute": "items"},
-                                                         "with": {"price": {"sum": "price", "initial": 5.0}}}),
-                                tmp_path)
+    shop = _shop(tmp_path, {"sum": "price", "initial": 5.0})
+    report = run_multiprocess_simulation(shop, tmp_path / "log.csv", ocel_out_path=tmp_path / "log.json")
+    objects = json.loads((tmp_path / "log.json").read_text())["objects"]
+    prices = {obj["id"]: next(attr["value"] for attr in obj["attributes"] if attr["name"] == "price")
+              for obj in objects if obj["type"] in ("product", "order")}
+    products = _products(report)
+    orders = [obj["id"] for obj in objects if obj["type"] == "order"]
+    assert len(orders) == 100
+    for order in orders:
+        assert prices[order] == pytest.approx(5.0 + sum(prices[product] for product in products[order]))
 
-    products, prices = at_creation(report, "Sales", "products"), at_creation(report, "Sales", "price")
 
-    assert len(prices) == 100
-    assert all(prices[order] == pytest.approx(5.0 + sum(PRICE[product] for product in products[order]))
-               for order in prices)
+SALES = r"processes\[0\].references\[1\]"
 
 
 @pytest.mark.parametrize("initial", ["5", True, None])
 def test_with_an_initial_that_isnt_a_number_is_rejected(tmp_path, initial):
     with pytest.raises(ValueError, match=rf"{SALES} with 'price' initial must be a number, got {initial!r}"):
-        sales_picking(tmp_path, {**PRODUCTS, "quantity": 3, "with": {"price": {"sum": "price", "initial": initial}}})
+        _shop(tmp_path, {"sum": "price", "initial": initial})
 
 
 def test_initial_on_a_plain_copy_is_rejected(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": CUSTOMERS, "product": PRODUCTS_LIST},
-                       references={"Sales": [{**PICKING, "pick": "uniform"},
-                                              {**PRODUCTS, "with": {"price": {"initial": 5}}}]})
-
     with pytest.raises(ValueError, match=rf"{SALES} with 'price' has initial but no function; initial is the first "
                                          r"value a sum, count, min or max works over, and a plain copy has none"):
-        SimulationConfig.from_json(path)
+        _shop(tmp_path, {"initial": 5})
 
 
 # aggregate: a package collects items weighing 0.8, 2.1 and 1.2, the first starting it
@@ -93,7 +104,7 @@ def test_initial_on_a_plain_copy_is_rejected(tmp_path):
     ("max", [5, 5, 5]),  # and as a floor
 ])
 def test_aggregate_works_over_initial_and_the_claimed_messages(tmp_path, function, values):
-    report, _ = run(tmp_path, WEIGHTS, {"result": {function: "weight", "initial": 5}})
+    report, _ = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight", "initial": 5}})
 
     assert aggregate_history(report, "result") == [(pytest.approx(value), at) for value, at in
                                                    zip(values, ["09:00", "09:10", "09:20"])]

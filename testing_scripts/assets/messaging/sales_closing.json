@@ -21,14 +21,15 @@
      "values": [{"key": "Tartu", "value": 0.4}, {"key": "Tallinn", "value": 0.3}, {"key": "Tapa", "value": 0.2}, {"key": "Pärnu", "value": 0.1}]},
     {"name": "tracking_no", "type": "discrete", "values": [{"key": "unknown", "value": 1}]}
   ],
+  "objects": {"order": {"single": true, "created_by": "Take_Order"}},
   "messages": {
     "publish": [
-      {"event_id": "Throw_OrderPlaced", "type": "OrderPlaced", "attributes": ["object_id", "city"]},
-      {"event_id": "Throw_OrderClosed", "type": "OrderClosed", "attributes": ["object_id", "tracking_no"]}
+      {"event_id": "Throw_OrderPlaced", "type": "OrderPlaced", "attributes": ["order", "city"]},
+      {"event_id": "Throw_OrderClosed", "type": "OrderClosed", "attributes": ["order", "tracking_no"]}
     ],
     "consume": [
       {"event_id": "Catch_Shipment", "type": "Shipment",
-       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "object_id"}]],
+       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]],
        "copy": {"tracking_no": "tracking_no"}}
     ]
   }

@@ -578,7 +578,7 @@ def test_message_start_throw_and_end_create_at_pass_time(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
     engine = ProsimosEngine(ProcessSpec("Warehouse", str(model), str(path)), _START, seed=3)
-    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", "count": 2}, "m1", "Sales"), _START)
+    engine.deliver(Message("OrderPlaced", {"order": "o1", "city": "Tartu", "count": 2}, "m1", "Sales"), _START)
     records = _run(engine)
     later = _START + timedelta(hours=1)
     assert [(element_id, at) for _, _, element_id, at in _joins(engine)] == [

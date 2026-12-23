@@ -8,9 +8,10 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -34,8 +35,8 @@ def _warehouse(tmp_path, split=False):
     """The warehouse's engine, for four items; enough staff that no task waits. split polishes the item (10 minutes)
     while it waits for approval (approval_with_polish)."""
     if split:
-        spec = ProcessSpec("Warehouse", f"{ASSETS}/approval_with_polish.bpmn", f"{ASSETS}/approval_with_polish.json",
-                           4, "item")
+        spec = warehouse_spec(f"{ASSETS}/approval_with_polish.bpmn", f"{ASSETS}/approval_with_polish.json",
+                           4)
         return ProsimosEngine(spec, START, seed=1)
     (tmp_path / "warehouse.bpmn").write_text(LINE)
     tasks = [("Make", 600), ("Pack", 1800)]
@@ -51,7 +52,7 @@ def _warehouse(tmp_path, split=False):
         "resource_calendars": [{"id": "Always", "name": "Always", "time_periods": ALWAYS}],
         "messages": {"consume": [{"event_id": "Approve", "type": "Approved"},
                                  {"event_id": "Shelf", "type": "ItemQuote"}]}}))
-    spec = ProcessSpec("Warehouse", str(tmp_path / "warehouse.bpmn"), str(tmp_path / "warehouse.json"), 4, "item")
+    spec = warehouse_spec(str(tmp_path / "warehouse.bpmn"), str(tmp_path / "warehouse.json"), 4)
     return ProsimosEngine(spec, START, seed=1)
 
 
@@ -69,8 +70,8 @@ def _approve(engine, now):
 
 def _slots(engine, now):
     _until(engine, now)
-    asked = Message("ItemQuote", {"object_id": "order-9"}, "m9", "Sales", now,
-                    Quote(QuoteKind.QUOTE, "ItemQuote", "order-9", [Line({"object_id": "order-9"}, "l1")],
+    asked = Message("ItemQuote", {"order": scripted_id("order", 9)}, "m9", "Sales", now,
+                    Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 9), [Line({"order": scripted_id("order", 9)}, "l1")],
                           timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
     return engine.estimate(asked, now)["l1"]
 

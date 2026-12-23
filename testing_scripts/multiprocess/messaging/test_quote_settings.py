@@ -10,27 +10,27 @@ from prosimos.messaging.model import QuoteSettings
 from prosimos.messaging.parser.reading import parse_messages
 from testing_scripts.multiprocess.messaging.test_messaging_parser import bpmn, publish  # noqa: F401 (a fixture)
 
-DECLARED = {"products", "items", "patience"}
+DECLARED = {"order", "products", "items", "patience"}
 TYPES = {"accepted": "QuoteAccepted", "declined": "QuoteDeclined", "cancel": "QuoteCanceled"}
 
 
 def section(**quote):
     """A quote entry at Throw_OrderPlaced, with the publish entries of its cancel and modify types."""
-    return {"publish": [{"event_id": "Throw_OrderPlaced", "type": "ItemQuote", "attributes": ["object_id"],
-                         "quote": quote},
+    return {"publish": [{"event_id": "Throw_OrderPlaced", "type": "ItemQuote", "attributes": ["order"],
+                         "quote": {"request": "order", **quote}},
                         {"event_id": "End_Closed", "type": "QuoteCanceled"},
                         {"event_id": "End_Merged", "type": "QuoteModified"}]}
 
 
 def _quote(bpmn, **quote):
-    return parse_messages(section(**quote), bpmn, DECLARED).publish[0].quote
+    return parse_messages(section(**quote), bpmn, DECLARED, single_types=("order",)).publish[0].quote
 
 
 def test_the_sheets_entry_loads(bpmn):
     assert _quote(bpmn, quantity={"list": "products", "as": "product"}, within={"days": 3}, modify="QuoteModified",
                   **TYPES) == QuoteSettings("QuoteAccepted", "QuoteDeclined", "QuoteCanceled", "QuoteModified",
                                             quantity_list="products", quantity_as="product",
-                                            within=timedelta(days=3))
+                                            within=timedelta(days=3), request="order")
 
 
 @pytest.mark.parametrize("quantity, read", [
@@ -62,4 +62,4 @@ def test_modify_is_optional(bpmn):
 
 
 def test_an_entry_without_quote_has_none(bpmn):
-    assert parse_messages(publish(), bpmn, DECLARED).publish[0].quote is None
+    assert parse_messages(publish(), bpmn, DECLARED, single_types=("order",)).publish[0].quote is None

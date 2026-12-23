@@ -16,6 +16,7 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 from prosimos.orchestration.protocol import Message, Verdict
 from prosimos.simulation_engine import run_simulation
+from testing_scripts.multiprocess.messaging.object_helpers import collected_orders, held, order_cases, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -50,8 +51,8 @@ def _time(logged):
     return logged if isinstance(logged, datetime) else datetime.fromisoformat(logged)
 
 
-def settings_with(tmp_path, change):
-    with open(ORDERS_JSON) as file:
+def settings_with(tmp_path, change, base=ORDERS_JSON):
+    with open(base) as file:
         settings = json.load(file)
     change(settings)
     path = tmp_path / "orders.json"
@@ -59,11 +60,15 @@ def settings_with(tmp_path, change):
     return str(path)
 
 
+def collecting_settings(tmp_path, change):
+    return settings_with(tmp_path, change, base=collected_orders())
+
+
 def _items(value):
     return lambda settings: settings["case_attributes"][0]["values"].update(distribution_params=[{"value": value}])
 
 
-def order_messages(cases=1, json_path=ORDERS_JSON):
+def order_messages(cases=1, json_path=collected_orders()):
     log = _Log()
     return ProsimosEngine(ProcessSpec("Orders", ORDERS, json_path, cases), START, log, seed=1), log
 
@@ -73,7 +78,7 @@ def run_until_idle(engine):
         engine.step()
 
 
-def item(order_id="Orders-0", item_id="i1"):
+def item(order_id, item_id="i1"):
     return Message("ItemReady", {"order_id": order_id, "item_id": item_id}, source="Picking")
 
 
@@ -82,22 +87,22 @@ def test_an_order_with_3_items_continues_at_the_time_of_its_third_item_not_befor
     run_until_idle(engine)  # order 0 waits at Catch_Items from 09:10
 
     for hh_mm, item_id in (("10:00", "i1"), ("10:30", "i2")):
-        assert engine.deliver(item(item_id=item_id), at(hh_mm)) is Verdict.CLAIMED
+        assert engine.deliver(item(held(engine), item_id=item_id), at(hh_mm)) is Verdict.CLAIMED
         run_until_idle(engine)
         assert log.packed() == {}  # still collecting
-    assert engine.deliver(item(item_id="i3"), at("11:00")) is Verdict.CLAIMED
+    assert engine.deliver(item(held(engine), item_id="i3"), at("11:00")) is Verdict.CLAIMED
     run_until_idle(engine)
 
     assert log.packed() == {0: at("11:00")}
 
 
-def test_items_that_arrive_before_the_order_reaches_the_event_are_claimed_when_it_parks():
+def test_items_that_arrive_before_the_order_reaches_the_event_are_claimed_when_it_parks(tmp_path):
     # two items come at 08:30 and 08:40, before the order arrives (09:00) and reaches the event (09:10);
     # both are claimed in the step where it parks, the third comes at 12:00
-    orders, log = order_messages()
+    orders, log = order_messages(json_path=collecting_settings(tmp_path, lambda s: s["messages"]["consume"][0].pop("condition")))
     picking = ScriptedEngine("Picking")
     for hh_mm, item_id in (("08:30", "i1"), ("08:40", "i2"), ("12:00", "i3")):
-        picking.publish_at(at(hh_mm), "ItemReady", order_id="Orders-0", item_id=item_id)
+        picking.publish_at(at(hh_mm), "ItemReady", item_id=item_id)
 
     report = orchestrate({"Picking": picking, "Orders": orders}, None, 1)
 
@@ -106,7 +111,7 @@ def test_items_that_arrive_before_the_order_reaches_the_event_are_claimed_when_i
 
 
 def test_an_order_with_0_items_passes_straight_on(tmp_path):
-    engine, log = order_messages(json_path=settings_with(tmp_path, _items(0)))
+    engine, log = order_messages(json_path=collecting_settings(tmp_path, _items(0)))
     run_until_idle(engine)
 
     assert log.packed() == {0: at("09:10")}  # the moment Pick ended, no message needed
@@ -115,7 +120,7 @@ def test_an_order_with_0_items_passes_straight_on(tmp_path):
 
 def test_with_0_items_the_catch_event_is_logged_with_zero_duration(tmp_path):
     log_path = tmp_path / "log.csv"
-    run_simulation(ORDERS, settings_with(tmp_path, _items(0)), 1, None, log_path, START.isoformat(),
+    run_simulation(ORDERS, collecting_settings(tmp_path, _items(0)), 1, None, log_path, START.isoformat(),
                    is_event_added_to_log=True)
 
     with open(log_path) as file:
@@ -127,29 +132,30 @@ def test_with_0_items_the_catch_event_is_logged_with_zero_duration(tmp_path):
 def test_an_order_that_gets_only_2_of_3_items_is_stalled_with_2_of_3():
     engine, _ = order_messages()
     run_until_idle(engine)
-    engine.deliver(item(item_id="i1"), at("10:00"))
-    engine.deliver(item(item_id="i2"), at("10:30"))
+    engine.deliver(item(held(engine), item_id="i1"), at("10:00"))
+    engine.deliver(item(held(engine), item_id="i2"), at("10:30"))
     run_until_idle(engine)
 
-    [stalled] = engine.finish().stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == ("Orders-0", 2, 3)
+    report = engine.finish()
+    [stalled] = report.stalled
+    assert (stalled.object_id, stalled.collected, stalled.needed) == (report.joined_objects[0].case, 2, 3)
 
 
 def test_the_summary_shows_how_many_a_stalled_case_collected():
     orders, _ = order_messages()
     picking = ScriptedEngine("Picking")
     for hh_mm, item_id in (("10:00", "i1"), ("10:30", "i2")):
-        picking.publish_at(at(hh_mm), "ItemReady", order_id="Orders-0", item_id=item_id)
+        publish_for(picking, at(hh_mm), "ItemReady", orders, item_id=item_id)
 
     report = orchestrate({"Picking": picking, "Orders": orders}, None, 1)
 
-    assert "  Orders: 1 (Orders-0 collected 2 of 3)" in run_summary(report).splitlines()
+    assert f"  Orders: 1 ({order_cases(report)[0]} collected 2 of 3)" in run_summary(report).splitlines()
 
 
 def test_the_oldest_case_that_still_needs_messages_gets_the_next_one(tmp_path):
     # without a condition every item fits every order: order 0 (waiting from 09:10) takes the first two,
     # then order 1 (waiting from 10:10) takes the next ones
-    any_order = settings_with(tmp_path, lambda settings: (settings["messages"]["consume"][0].pop("condition"),
+    any_order = collecting_settings(tmp_path, lambda settings: (settings["messages"]["consume"][0].pop("condition"),
                                                           _items(2)(settings)))
     engine, log = order_messages(cases=2, json_path=any_order)
     run_until_idle(engine)
@@ -159,8 +165,9 @@ def test_the_oldest_case_that_still_needs_messages_gets_the_next_one(tmp_path):
     run_until_idle(engine)
 
     assert log.packed() == {0: at("11:30")}
-    [stalled] = engine.finish().stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == ("Orders-1", 1, 2)
+    report = engine.finish()
+    [stalled] = report.stalled
+    assert (stalled.object_id, stalled.collected, stalled.needed) == (report.joined_objects[1].case, 1, 2)
 
 
 def test_copy_is_applied_at_every_claim_the_last_message_winning():
@@ -170,18 +177,18 @@ def test_copy_is_applied_at_every_claim_the_last_message_winning():
 
     seen = []
     for hh_mm, item_id in (("10:00", "i1"), ("10:30", "i2"), ("11:00", "i3")):
-        engine.deliver(item(item_id=item_id), at(hh_mm))
+        engine.deliver(item(held(engine), item_id=item_id), at(hh_mm))
         seen.append(values["last_item"])
 
     assert seen == ["i1", "i2", "i3"]
 
 
 def test_a_number_to_collect_that_isnt_a_whole_number_counts_as_1_with_one_warning(tmp_path):
-    engine, log = order_messages(cases=2, json_path=settings_with(tmp_path, _items(2.5)))
+    engine, log = order_messages(cases=2, json_path=collecting_settings(tmp_path, _items(2.5)))
     run_until_idle(engine)
 
-    engine.deliver(item("Orders-0"), at("12:00"))
-    engine.deliver(item("Orders-1"), at("12:00"))
+    engine.deliver(item(held(engine)), at("12:00"))
+    engine.deliver(item(held(engine, 1)), at("12:00"))
     run_until_idle(engine)
 
     assert log.packed() == {0: at("12:00"), 1: at("12:00")}
@@ -194,7 +201,7 @@ def test_a_number_to_collect_that_isnt_a_whole_number_counts_as_1_with_one_warni
      r"collect and capacity can't be combined on one entry.*Use two steps through an intermediate case"),
 ])
 def test_an_invalid_collect_is_rejected_when_the_model_is_loaded(tmp_path, change, reason):
-    settings = settings_with(tmp_path, lambda settings: change(settings["messages"]["consume"][0]))
+    settings = collecting_settings(tmp_path, lambda settings: change(settings["messages"]["consume"][0]))
 
     with pytest.raises(InvalidSimScenarioException, match=reason):
         load_process(ORDERS, settings, 1, START)
@@ -210,7 +217,7 @@ def test_collect_is_only_allowed_on_a_catch_event_with_exactly_one_consume_entry
                              r"entry, but Catch_Items has 2: a case waiting there keeps one count. To accept several "
                              r"variants of one type, use one entry with alternatives in its condition; to wait for "
                              r"several kinds, use one catch event per type"):
-        load_process(ORDERS, settings_with(tmp_path, second_entry), 1, START)
+        load_process(ORDERS, collecting_settings(tmp_path, second_entry), 1, START)
 
 
 def test_a_catch_event_with_several_entries_and_no_collect_still_loads(tmp_path):
@@ -218,7 +225,7 @@ def test_a_catch_event_with_several_entries_and_no_collect_still_loads(tmp_path)
         settings["messages"]["consume"][0].pop("collect")
         settings["messages"]["consume"].append({"event_id": "Catch_Items", "type": "ItemCancelled"})
 
-    setup = load_process(ORDERS, settings_with(tmp_path, two_entries_without_collect), 1, START)
+    setup = load_process(ORDERS, collecting_settings(tmp_path, two_entries_without_collect), 1, START)
 
     assert [point.type for point in setup.messaging.consume] == ["ItemReady", "ItemCancelled"]
 

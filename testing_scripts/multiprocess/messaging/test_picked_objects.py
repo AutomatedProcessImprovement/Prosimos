@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from prosimos.messaging.engine.objects import ObjectJoin
 from prosimos.exceptions import InvalidSimScenarioException
+from prosimos.messaging.engine.objects import ObjectJoin
 from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
@@ -145,7 +145,7 @@ def test_a_message_start_joins_its_picks_at_its_start_event(tmp_path):
     config = _config(tmp_path, {"customer": {"single": True}}, [{"catalogue": "customer", "pick": "uniform"}],
                      bpmn=_WAREHOUSE, arrivals=None)
     engine = _engine(config)
-    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu"}, "m1", "Sales"), config.start_datetime)
+    engine.deliver(Message("OrderPlaced", {"order": "o1", "city": "Tartu"}, "m1", "Sales"), config.start_datetime)
     values = _run(engine)[0]
 
     assert values["customer"] in {"c1", "c2"}
@@ -161,7 +161,7 @@ def _receiving_start(tmp_path, catalogue, received):
     settings["messages"]["consume"][0]["objects"] = [catalogue]
     (tmp_path / "warehouse.json").write_text(json.dumps(settings))
     engine = _engine(config)
-    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", catalogue: received}, "m1", "Sales"),
+    engine.deliver(Message("OrderPlaced", {"order": "o1", "city": "Tartu", catalogue: received}, "m1", "Sales"),
                    config.start_datetime)
     return engine, _run(engine)[0][catalogue]
 
@@ -191,7 +191,7 @@ def _receiving(tmp_path, objects, received):
     settings["messages"]["consume"][0]["objects"] = list(objects)
     (tmp_path / "warehouse.json").write_text(json.dumps(settings))
     engine = _engine(config)
-    engine.deliver(Message("OrderPlaced", {"object_id": "o1", "city": "Tartu", **received}, "m1", "Sales"),
+    engine.deliver(Message("OrderPlaced", {"order": "o1", "city": "Tartu", **received}, "m1", "Sales"),
                    config.start_datetime)
     return engine, _run(engine)[0]
 
