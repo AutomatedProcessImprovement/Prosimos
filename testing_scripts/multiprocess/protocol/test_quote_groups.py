@@ -9,7 +9,7 @@ import pytz
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -17,8 +17,8 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 def _engines(*suppliers):
     """Sales asks a quote for an iPhone at 09:00; each supplier answers ItemQuote from a script."""
     sales = ScriptedEngine("Sales")
-    sales.at(START, lambda now: [Message("ItemQuote", {"object_id": "order-7"}, quote=Quote(
-        QuoteKind.QUOTE, "ItemQuote", "order-7", [Line({"product": "iPhone"})], timedelta(days=3), "QuoteAccepted",
+    sales.at(START, lambda now: [Message("ItemQuote", {"order": scripted_id("order", 7)}, quote=Quote(
+        QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 7), [Line({"product": "iPhone"})], timedelta(days=3), "QuoteAccepted",
         "QuoteDeclined"))])
     engines = {"Sales": sales}
     for name in suppliers:

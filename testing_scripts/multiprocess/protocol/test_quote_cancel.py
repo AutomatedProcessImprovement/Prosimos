@@ -12,26 +12,26 @@ import pytz
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
 from prosimos.orchestration.quotes import QuoteBook, QuoteState
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 HOUR = timedelta(hours=1)
 
 
 def _quote(*products):
-    return Message("ItemQuote", {"object_id": "order-7"}, quote=Quote(
-        QuoteKind.QUOTE, "ItemQuote", "order-7", [Line({"product": product}) for product in products],
+    return Message("ItemQuote", {"order": scripted_id("order", 7)}, quote=Quote(
+        QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 7), [Line({"product": product}) for product in products],
         timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
 
 
 def modify_message(*products):
-    return Message("QuoteModified", {"object_id": "order-7"}, quote=Quote(
-        QuoteKind.MODIFY, "ItemQuote", "order-7", [Line({"product": product}) for product in products],
+    return Message("QuoteModified", {"order": scripted_id("order", 7)}, quote=Quote(
+        QuoteKind.MODIFY, "ItemQuote", scripted_id("order", 7), [Line({"product": product}) for product in products],
         timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
 
 
 def _cancel():
-    return Message("QuoteCanceled", {"object_id": "order-7"}, quote=Quote(QuoteKind.CANCEL, "ItemQuote", "order-7"))
+    return Message("QuoteCanceled", {"order": scripted_id("order", 7)}, quote=Quote(QuoteKind.CANCEL, "ItemQuote", scripted_id("order", 7)))
 
 
 def _run(script, shelves=None, moved=None):
@@ -141,7 +141,7 @@ def test_a_cancel_after_a_portion_moved_releases_nothing(tartu_moved, tallinn_mo
 
     book.cancel(canceled, engines.get, START + HOUR)
 
-    assert book.quotes[("Sales", "order-7", "ItemQuote")].state is state
+    assert book.quotes[("Sales", scripted_id("order", 7), "ItemQuote")].state is state
     assert all(engine.released == [] for engine in engines.values())
     # every member holding lines is asked, not only until the first yes
     assert [len(engine.moved_checks) for engine in engines.values()] == [1, 1]
@@ -156,7 +156,7 @@ def test_a_modify_after_full_delivery_is_declined_and_the_quote_stays_complete()
     reply = book.modify(changed, list(engines), engines.get, START + 2 * HOUR, lambda warning: None)
 
     assert (reply.type, reply.attributes["earliest"]) == ("QuoteDeclined", None)
-    assert book.quotes[("Sales", "order-7", "ItemQuote")].state is QuoteState.COMPLETE
+    assert book.quotes[("Sales", scripted_id("order", 7), "ItemQuote")].state is QuoteState.COMPLETE
 
 
 @pytest.mark.parametrize("tartu_moved, tallinn_moved, state", [
@@ -169,5 +169,5 @@ def test_a_modify_right_after_a_portion_moved_is_declined_and_marks_the_quote(ta
     reply = book.modify(changed, list(engines), engines.get, START + HOUR, lambda warning: None)
 
     assert (reply.type, reply.attributes["earliest"]) == ("QuoteDeclined", None)
-    assert book.quotes[("Sales", "order-7", "ItemQuote")].state is state
+    assert book.quotes[("Sales", scripted_id("order", 7), "ItemQuote")].state is state
     assert all(engine.released == [] for engine in engines.values())

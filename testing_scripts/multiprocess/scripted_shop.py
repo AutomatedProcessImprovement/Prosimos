@@ -21,7 +21,7 @@ import pytz
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Message, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 DAY = pytz.utc.localize(datetime(2024, 1, 1))
 TRUCK_CAPACITY = 2
@@ -40,6 +40,8 @@ TRUCKS = [  # (time, truck_id, dock)
     ("13:00", "T3", "Tartu"),
     ("16:00", "T4", "Tartu"),
 ]
+order_labels = {scripted_id("order", label): label for _, label, _, _ in ORDERS}
+truck_labels = {scripted_id("truck", label): label for _, label, _ in TRUCKS}
 CONSUMER_GROUPS = {
     "Sales": ["Sales"],
     "Billing": ["Billing"],
@@ -61,7 +63,7 @@ def sales():
     def place(order_id, city, waits_now):
         def action(now):
             engine.cases[order_id] = "waiting" if waits_now else "open"
-            return [Message("OrderPlaced", {"order_id": order_id, "city": city})]
+            return [Message("OrderPlaced", {"order": engine.create("order", order_id), "city": city})]
         return action
 
     def set_state(order_id, state):
@@ -77,7 +79,7 @@ def sales():
     engine.at(at("10:00"), set_state("ord2", "cancelled"))
 
     def shipment(message, now):
-        order_id = message.attributes["order_id"]
+        order_id = order_labels[message.attributes["order"]]
         state = engine.cases.get(order_id)
         if state == "waiting":
             engine.cases[order_id] = "closed"
@@ -106,7 +108,7 @@ def warehouse(name, cities, dock, packing_hours):
     def order_placed(message, now):
         if message.attributes["city"] not in cities:
             return Verdict.DISCARDED
-        order_id = message.attributes["order_id"]
+        order_id = order_labels[message.attributes["order"]]
         engine.at(now + timedelta(hours=packing_hours), lambda _: engine.packed.append(order_id))
         return Verdict.CLAIMED
 
@@ -117,8 +119,8 @@ def warehouse(name, cities, dock, packing_hours):
             return Verdict.PENDING
         load = engine.packed[:message.attributes["capacity"]]
         del engine.packed[:len(load)]
-        engine.loads[message.attributes["truck_id"]] = load
-        engine.at(now, lambda _: [Message("Shipment", {"order_id": order_id}) for order_id in load])
+        engine.loads[truck_labels[message.attributes["truck"]]] = load
+        engine.at(now, lambda _: [Message("Shipment", {"order": scripted_id("order", order_id)}) for order_id in load])
         return Verdict.CLAIMED
 
     engine.consume("OrderPlaced", order_placed)
@@ -129,7 +131,8 @@ def warehouse(name, cities, dock, packing_hours):
 def carrier():
     engine = ScriptedEngine("Carrier")
     for time, truck_id, dock in TRUCKS:
-        engine.publish_at(at(time), "Truck", truck_id=truck_id, dock=dock, capacity=TRUCK_CAPACITY)
+        engine.at(at(time), lambda now, label=truck_id, dock=dock: [
+            Message("Truck", {"truck": engine.create("truck", label), "dock": dock, "capacity": TRUCK_CAPACITY})])
     return engine
 
 

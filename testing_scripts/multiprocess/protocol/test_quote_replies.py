@@ -11,7 +11,7 @@ import pytz
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 DAY = timedelta(days=1)
@@ -21,8 +21,8 @@ def _run(shelves, within=timedelta(days=3), products=("iPhone", "iPad", "iPad"),
     """Sales asks a quote for products at 09:00 and takes its reply; each warehouse in shelves answers a line with
     the times of its product."""
     sales = ScriptedEngine("Sales")
-    sales.at(START, lambda now: [Message("ItemQuote", {"object_id": "order-7"}, quote=Quote(
-        QuoteKind.QUOTE, "ItemQuote", "order-7", [Line({"product": product}) for product in products], within,
+    sales.at(START, lambda now: [Message("ItemQuote", {"order": scripted_id("order", 7)}, quote=Quote(
+        QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 7), [Line({"product": product}) for product in products], within,
         accepted, "QuoteDeclined"))])
     for reply in ("QuoteAccepted", "QuoteDeclined"):
         sales.consume(reply, lambda message, now: Verdict.CLAIMED)
@@ -47,7 +47,7 @@ def test_accepted_with_its_ready_by_and_the_number_of_members_delivering():
                             "Tallinn": {"iPad": [START + DAY]}})
 
     assert _replies(report, engines) == [("QuoteAccepted", "orchestrator", START, {
-        "request": "order-7", "ready_by": START + DAY, "portions": 2})]
+        "request": scripted_id("order", 7), "ready_by": START + DAY, "portions": 2})]
 
 
 def test_the_lines_are_reserved_at_each_member_before_the_reply():
@@ -63,7 +63,7 @@ def test_declined_with_the_earliest_time_it_could_be_ready_and_nothing_reserved(
     report, engines = _run({"Tartu": {"iPhone": [START + 4 * DAY], "iPad": [START, START]}})
 
     assert _replies(report, engines) == [("QuoteDeclined", "orchestrator", START,
-                                          {"request": "order-7", "earliest": START + 4 * DAY})]
+                                          {"request": scripted_id("order", 7), "earliest": START + 4 * DAY})]
     assert engines["Tartu"].reserved == []
 
 
@@ -71,7 +71,7 @@ def test_declined_with_no_earliest_when_a_line_has_no_slot():
     report, engines = _run({"Tartu": {"iPhone": [START], "iPad": [START]}})
 
     assert _replies(report, engines) == [("QuoteDeclined", "orchestrator", START,
-                                          {"request": "order-7", "earliest": None})]
+                                          {"request": scripted_id("order", 7), "earliest": None})]
 
 
 def test_ready_exactly_at_the_limit_is_accepted():
@@ -84,7 +84,7 @@ def test_without_a_limit_any_plan_is_accepted():
     report, engines = _run({"Tartu": {"iPhone": [START + 300 * DAY]}}, within=None, products=("iPhone",))
 
     assert _replies(report, engines) == [("QuoteAccepted", "orchestrator", START, {
-        "request": "order-7", "ready_by": START + 300 * DAY, "portions": 1})]
+        "request": scripted_id("order", 7), "ready_by": START + 300 * DAY, "portions": 1})]
 
 
 @pytest.mark.parametrize("within", [timedelta(days=3), None])
@@ -93,7 +93,7 @@ def test_a_quote_without_lines_is_accepted_at_once_with_a_warning(within):
     report, engines = _run({"Tartu": {"iPhone": [START]}}, within=within, products=())
 
     assert _replies(report, engines) == [("QuoteAccepted", "orchestrator", START,
-                                          {"request": "order-7", "ready_by": START, "portions": 0})]
+                                          {"request": scripted_id("order", 7), "ready_by": START, "portions": 0})]
     assert engines["Tartu"].estimated == [] and engines["Tartu"].reserved == []
     assert report.warnings == ["ItemQuote m1 from Sales has no lines"]
 

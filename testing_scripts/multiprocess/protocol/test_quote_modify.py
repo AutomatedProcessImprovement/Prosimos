@@ -11,7 +11,7 @@ import pytz
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 LATER = START + timedelta(hours=1)
@@ -22,8 +22,8 @@ SHELVES = {"Tartu": {"iPhone": [START + HOUR], "MacBook": [START + 5 * HOUR]},
 
 
 def _ask(kind, message_type, products, within):
-    return lambda: Message(message_type, {"object_id": "order-7"}, quote=Quote(
-        kind, "ItemQuote", "order-7", [Line({"product": product}) for product in products], within,
+    return lambda: Message(message_type, {"order": scripted_id("order", 7)}, quote=Quote(
+        kind, "ItemQuote", scripted_id("order", 7), [Line({"product": product}) for product in products], within,
         "QuoteAccepted", "QuoteDeclined"))
 
 
@@ -142,5 +142,5 @@ def test_without_a_quote_a_modify_is_declined_with_a_warning():
     engines, replies, warnings = _run([(START, modify("iPhone"))])
 
     assert replies == [(START, "QuoteDeclined", {"earliest": None})]
-    assert warnings == ["order-7 has no ItemQuote to modify"]
+    assert warnings == [f"{scripted_id('order', 7)} has no ItemQuote to modify"]
     assert all(engine.estimated == [] and engine.reserved == [] for engine in engines.values())

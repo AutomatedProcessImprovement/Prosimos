@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 SHELF = {"iPhone": [START + timedelta(hours=2)], "iPad": [START + timedelta(hours=1), START + timedelta(days=1)]}
@@ -15,8 +15,8 @@ SHELF = {"iPhone": [START + timedelta(hours=2)], "iPad": [START + timedelta(hour
 
 def _quote_message(*products, quote_type="ItemQuote"):
     lines = [Line({"product": product}, f"l{number}") for number, product in enumerate(products, 1)]
-    return Message(quote_type, {"object_id": "order-7"}, "m1", "Sales", START,
-                   Quote(QuoteKind.QUOTE, quote_type, "order-7", lines, timedelta(days=3)))
+    return Message(quote_type, {"order": scripted_id("order", 7)}, "m1", "Sales", START,
+                   Quote(QuoteKind.QUOTE, quote_type, scripted_id("order", 7), lines, timedelta(days=3)))
 
 
 def _tartu():

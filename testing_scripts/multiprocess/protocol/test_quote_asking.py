@@ -9,14 +9,14 @@ import pytz
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 LATER = START + timedelta(hours=1)
 
 
-def _quote(*products, request="order-7"):
-    return Message("ItemQuote", {"object_id": request}, quote=Quote(
+def _quote(*products, request=scripted_id("order", 7)):
+    return Message("ItemQuote", {"order": request}, quote=Quote(
         QuoteKind.QUOTE, "ItemQuote", request, [Line({"product": product}) for product in products],
         timedelta(days=3), "QuoteAccepted", "QuoteDeclined"))
 
@@ -28,7 +28,7 @@ def _run():
     sales = ScriptedEngine("Sales")
     sales.consume("QuoteAccepted", lambda message, now: Verdict.CLAIMED)
     sales.at(START, lambda now: [_quote("iPhone", "iPad")])
-    sales.at(LATER, lambda now: [Message("OrderPlaced", {"order_id": "order-8"}), _quote("MacBook", request="order-8")])
+    sales.at(LATER, lambda now: [Message("OrderPlaced", {"order": scripted_id("order", 8)}), _quote("MacBook", request=scripted_id("order", 8))])
     engines = {"Sales": sales}
     for name in ("Tartu", "Tallinn"):
         engines[name] = ScriptedEngine(name)

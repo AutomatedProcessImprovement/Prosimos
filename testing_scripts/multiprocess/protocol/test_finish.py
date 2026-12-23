@@ -13,8 +13,9 @@ import pytz
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import StalledCase
+from prosimos.orchestration.protocol import Message, StalledCase
 from prosimos.warning_logger import warning_logger
+from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -38,14 +39,14 @@ def _time(logged):
     return logged if isinstance(logged, datetime) else datetime.fromisoformat(logged)
 
 
-def _sales(cases, json_path=f"{ASSETS}/sales.json"):
+def _sales(cases, json_path=messaging_settings("sales")):
     log = _Log()
     return ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales.bpmn", json_path, cases), START, log), log
 
 
 def _sales_with_a_duration(tmp_path):
     """Sales settings that give the waiting catch event a duration, so loading raises a warning."""
-    with open(f"{ASSETS}/sales.json") as file:
+    with open(messaging_settings("sales")) as file:
         settings = json.load(file)
     settings["event_distribution"] = [
         {"event_id": "Catch_Shipment", "distribution_name": "fix", "distribution_params": [{"value": 3600}]}]
@@ -63,18 +64,21 @@ def seeded():
 def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_as_stalled():
     sales, log = _sales(3)
     warehouse = ScriptedEngine("Warehouse")
-    for order_id in ("Sales-0", "Sales-2"):  # Sales-1 is never shipped
-        warehouse.publish_at(START.replace(hour=12), "Shipment", order_id=order_id)
+    def ship(now):
+        orders = sales._env.sim_setup.bpmn_graph.all_attributes
+        return [Message("Shipment", {"order": orders[case]["order"]}) for case in (0, 2)]
+
+    warehouse.at(START.replace(hour=12), ship)
 
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     reached = next(_time(row[4]) for row in log.rows if row[0] == 1 and row[1] == "Take order")
-    assert report.stalled == [("Sales", StalledCase("Sales-1", "Catch_Shipment", ["Shipment"], reached))]
+    assert report.stalled == [("Sales", StalledCase(report.object_links["Sales"][0][1].case, "Catch_Shipment", ["Shipment"], reached))]
 
 
 def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
     # Catch_Shipment is listed twice under consume: a Shipment or a Delay for the order resumes it
-    with open(f"{ASSETS}/sales.json") as file:
+    with open(messaging_settings("sales")) as file:
         settings = json.load(file)
     settings["messages"]["consume"].append(dict(settings["messages"]["consume"][0], type="Delay"))
     path = tmp_path / "sales.json"
@@ -84,7 +88,7 @@ def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
     report = orchestrate({"Sales": sales}, None, 1)
 
     assert [(process, case.object_id, case.message_types) for process, case in report.stalled] == [
-        ("Sales", "Sales-0", ["Delay", "Shipment"])]
+        ("Sales", report.object_links["Sales"][0][0].case, ["Delay", "Shipment"])]
 
 
 def test_a_warning_raised_inside_an_engine_appears_in_the_run_report_under_its_name(tmp_path):
@@ -98,9 +102,7 @@ def test_a_warning_raised_inside_an_engine_appears_in_the_run_report_under_its_n
 def test_the_warnings_of_two_engines_never_mix(tmp_path):
     # Sales warns while it is loaded, Bursts while it runs (a published attribute without a value)
     sales, _ = _sales(1, json_path=_sales_with_a_duration(tmp_path))
-    # Bursts publishes with no task before its throw events; without an object type, it is left out of the OCEL
-    # output and doesn't warn that their OCEL links are dropped
-    bursts = ProsimosEngine(ProcessSpec("Bursts", f"{ASSETS}/bursts.bpmn", f"{ASSETS}/bursts.json", 3), START)
+    bursts = ProsimosEngine(ProcessSpec("Bursts", f"{ASSETS}/bursts.bpmn", messaging_settings("bursts"), 3), START)
     warning_logger.warnings_queue[:] = ["raised outside any engine"]
 
     report = orchestrate({"Sales": sales, "Bursts": bursts}, None, 1)
@@ -115,16 +117,17 @@ def test_the_warnings_of_two_engines_never_mix(tmp_path):
 def test_the_orchestrator_merges_what_every_engine_reports_in_process_name_order():
     # given in reverse name order, so the report's order comes from the names, not the dict
     b, a, c = ScriptedEngine("B"), ScriptedEngine("A"), ScriptedEngine("C")
+    a_id, b_id = a.create("a", 0), b.create("b", 4)
     a.report.warnings.append("A noticed something")
-    a.report.stalled.append(StalledCase("A-0", "Catch_Y", ["Y"], START))
+    a.report.stalled.append(StalledCase(a_id, "Catch_Y", ["Y"], START))
     b.report.warnings.extend(["B noticed something", "B noticed something else"])
-    b.report.stalled.append(StalledCase("B-4", "Catch_X", ["X"], START))
+    b.report.stalled.append(StalledCase(b_id, "Catch_X", ["X"], START))
     # C reports nothing
 
     report = orchestrate({"B": b, "A": a, "C": c}, None, 1)
 
-    assert report.stalled == [("A", StalledCase("A-0", "Catch_Y", ["Y"], START)),
-                              ("B", StalledCase("B-4", "Catch_X", ["X"], START))]
+    assert report.stalled == [("A", StalledCase(a_id, "Catch_Y", ["Y"], START)),
+                              ("B", StalledCase(b_id, "Catch_X", ["X"], START))]
     assert report.engine_warnings == [("A", "A noticed something"), ("B", "B noticed something"),
                                       ("B", "B noticed something else")]
 

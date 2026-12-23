@@ -15,7 +15,7 @@ import pytest
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Verdict
-from testing_scripts.multiprocess.scripted_shop import at, run_shop
+from testing_scripts.multiprocess.scripted_shop import at, order_labels, run_shop, truck_labels
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 SEEDS = list(range(20))
@@ -23,7 +23,7 @@ FIXED_SEED = 1  # sends ord3 to TartuWarehouse
 
 
 def _label(message):
-    key = message.attributes.get("order_id") or message.attributes.get("truck_id")
+    key = order_labels.get(message.attributes.get("order")) or truck_labels.get(message.attributes.get("truck"))
     return f"{message.type} {key}" if key else message.type
 
 

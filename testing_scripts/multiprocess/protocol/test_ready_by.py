@@ -8,15 +8,15 @@ import pytz
 
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, Verdict
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 HOUR, DAY = timedelta(hours=1), timedelta(days=1)
 
 
 def _asked(kind, product, within):
-    return Message("ItemQuote" if kind is QuoteKind.QUOTE else "QuoteModified", {"object_id": "order-7"},
-                   quote=Quote(kind, "ItemQuote", "order-7", [Line({"product": product})], within, "QuoteAccepted",
+    return Message("ItemQuote" if kind is QuoteKind.QUOTE else "QuoteModified", {"order": scripted_id("order", 7)},
+                   quote=Quote(kind, "ItemQuote", scripted_id("order", 7), [Line({"product": product})], within, "QuoteAccepted",
                                "QuoteDeclined"))
 
 

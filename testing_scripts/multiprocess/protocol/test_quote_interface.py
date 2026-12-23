@@ -9,14 +9,14 @@ import pytz
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind, SimulationEngine
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 WAREHOUSE = "testing_scripts/assets/order_routing/tartu_warehouse"
 LINES = [Line({"product": "iPhone"}, "l1"), Line({"product": "iPad"}, "l2")]
-QUOTE = Quote(QuoteKind.QUOTE, "ItemQuote", "order-7", LINES, timedelta(days=3))
+QUOTE = Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 7), LINES, timedelta(days=3))
 # a quote message as the orchestrator stamps it
-ASKED = Message("ItemQuote", {"object_id": "order-7"}, "m1", "Sales", START, QUOTE)
+ASKED = Message("ItemQuote", {"order": scripted_id("order", 7)}, "m1", "Sales", START, QUOTE)
 
 
 def test_the_interface_has_nine_methods():
@@ -30,7 +30,7 @@ def test_every_engine_implements_them():
 
 def test_a_message_carries_no_quote_unless_its_requester_sets_one():
     assert Message("OrderPlaced").quote is None
-    assert Message("ItemQuote", {"object_id": "order-7"}, quote=QUOTE).quote.lines[1].attributes == {"product": "iPad"}
+    assert Message("ItemQuote", {"order": scripted_id("order", 7)}, quote=QUOTE).quote.lines[1].attributes == {"product": "iPad"}
 
 
 def test_a_line_has_no_id_until_the_orchestrator_stamps_it():

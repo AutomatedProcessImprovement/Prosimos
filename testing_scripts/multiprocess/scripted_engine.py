@@ -1,7 +1,14 @@
+import hashlib
 import itertools
 from heapq import heappop, heappush
 
-from prosimos.orchestration.protocol import EngineReport, Message, SimulationEngine, Verdict
+from prosimos.orchestration.protocol import CreatedObject, EngineReport, Message, SimulationEngine, Verdict
+
+
+def scripted_id(kind, label):
+    """Repeatable opaque ids for named objects in a script."""
+    suffix = hashlib.sha256(f"{kind}/{label}".encode()).hexdigest()[:16]
+    return f"{kind}-{suffix}"
 
 
 class ScriptedEngine(SimulationEngine):
@@ -14,7 +21,8 @@ class ScriptedEngine(SimulationEngine):
     of the quote has moved on.
     """
 
-    def __init__(self, name):
+    def __init__(self, name, *, creates_orders=True):
+        self.creates_orders = creates_orders
         self.name = name
         self._agenda = []
         self._sequence = itertools.count()
@@ -30,6 +38,11 @@ class ScriptedEngine(SimulationEngine):
         self.reserved = []  # (quote message, line ids, time) every reserve() call
         self.released = []  # (quote message, line ids, time) every release() call
         self.report = EngineReport()  # what finish() returns; tests may fill it in
+
+    def create(self, kind, label):
+        object_id = scripted_id(kind, label)
+        self.report.created_objects.append(CreatedObject(kind, object_id, []))
+        return object_id
 
     def at(self, time, action):
         """Run action(now) at time; it may return messages to publish."""
@@ -55,7 +68,13 @@ class ScriptedEngine(SimulationEngine):
 
     def step(self):
         now, _, action = heappop(self._agenda)
-        return list(action(now) or [])
+        messages = list(action(now) or [])
+        for message in messages:
+            if self.creates_orders and message.quote and "order" in message.attributes:
+                order = message.attributes["order"]
+                if not any(obj.id == order for obj in self.report.created_objects):
+                    self.report.created_objects.append(CreatedObject("order", order, []))
+        return messages
 
     def deliver(self, message, now):
         self.offered.append((message, now))

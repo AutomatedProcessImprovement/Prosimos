@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 import pytz
 
+from testing_scripts.multiprocess.scripted_engine import scripted_id
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, SimulationEngine, Verdict
@@ -260,7 +261,7 @@ def test_config_file_missing_a_required_field_is_rejected(tmp_path):
 
 
 def test_message_fields_set_by_the_orchestrator_start_empty():
-    first = Message("OrderPlaced", {"order_id": "ord7", "city": "Tartu"})
+    first = Message("OrderPlaced", {"order": scripted_id("order", 7), "city": "Tartu"})
     second = Message("OrderPlaced")
 
     assert (first.id, first.source, first.time) == (None, None, None)

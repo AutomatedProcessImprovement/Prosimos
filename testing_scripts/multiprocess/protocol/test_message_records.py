@@ -11,7 +11,7 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import with_qualifiers
+from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -39,11 +39,15 @@ def _claimers(records):
     return [[_where(claimer) for claimer in record.claimers] for record in records]
 
 
+def _cases(report, process):
+    return list(dict.fromkeys(join.case for join in report.object_links[process][0]))
+
+
 def verdicts_run():
     """One order with 3 items: Sales publishes ItemOrdered per item (fan_out), each starts an item case in Picking,
     which publishes ItemReady; Sales collects all 3, then sends each item its Shipped, taken at a race branch."""
-    sales = _engine("Sales", "orders_with_verdicts", f"{ASSETS}/orders_with_verdicts.json", 1)
-    picking = _engine("Picking", "items_awaiting_verdict", f"{ASSETS}/items_awaiting_verdict.json")
+    sales = _engine("Sales", "orders_with_verdicts", messaging_settings("orders_with_verdicts"), 1)
+    picking = _engine("Picking", "items_awaiting_verdict", messaging_settings("items_awaiting_verdict"))
     return orchestrate({"Sales": sales, "Picking": picking}, None, 1), picking
 
 
@@ -51,13 +55,12 @@ def test_a_message_start_records_the_new_case_as_claimer():
     report, picking = verdicts_run()
 
     records = _records(report, "ItemOrdered")
-    assert _publishers(records) == [("Sales", "Sales-0", "Throw_Items")] * 3
-    assert _claimers(records) == [[("Picking", f"Picking-{case}", "Start_Item")] for case in (0, 1, 2)]
+    assert _publishers(records) == [("Sales", _cases(report, "Sales")[0], "Throw_Items")] * 3
+    assert _claimers(records) == [[("Picking", case, "Start_Item")] for case in _cases(report, "Picking")]
     # each new case is the item its message announced
     messages = {message.id: message for message in report.published}
     case_values = picking._env.sim_setup.bpmn_graph.all_attributes
-    for record in records:
-        case = int(record.claimers[0].object_id.split("-")[1])
+    for case, record in enumerate(records):
         assert case_values[case]["index"] == messages[record.message_id].attributes["index"]
 
 
@@ -65,15 +68,15 @@ def test_collect_3_records_three_messages_with_the_same_claimer():
     report, _ = verdicts_run()
 
     records = _records(report, "ItemReady")
-    assert _publishers(records) == [("Picking", f"Picking-{case}", "Throw_Ready") for case in (0, 1, 2)]
-    assert _claimers(records) == [[("Sales", "Sales-0", "Catch_Items")]] * 3
+    assert _publishers(records) == [("Picking", case, "Throw_Ready") for case in _cases(report, "Picking")]
+    assert _claimers(records) == [[("Sales", _cases(report, "Sales")[0], "Catch_Items")]] * 3
 
 
 def test_a_race_branch_records_the_waiting_case_at_its_catch_event():
     report, _ = verdicts_run()
 
     records = _records(report, "Shipped")
-    assert _publishers(records) == [("Sales", "Sales-0", "Throw_Shipped")] * 3
+    assert _publishers(records) == [("Sales", _cases(report, "Sales")[0], "Throw_Shipped")] * 3
     messages = {message.id: message for message in report.published}
     # Shipped for item i goes to the item case started by ItemOrdered i, at its race branch
     started_by_index = {messages[r.message_id].attributes["index"]: r.claimers[0].object_id
@@ -101,15 +104,15 @@ def test_a_catch_event_records_the_waiting_case():
 
 def test_capacity_2_records_both_claimers():
     # an order arrives every 10 minutes from 09:00 and waits for a truck after 1 minute of packing
-    orders = _engine("Orders", "orders_and_trucks", f"{ASSETS}/orders_and_trucks.json", 3)
+    orders = _engine("Orders", "orders_and_trucks", messaging_settings("orders_and_trucks"), 3)
     carrier = ScriptedEngine("Carrier")
-    carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", object_id="Carrier-0")
+    carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
 
     report = orchestrate({"Orders": orders, "Carrier": carrier}, None, 1)
 
     [record] = _records(report, "Truck")
     assert record.publishers == []  # a scripted engine keeps no records
-    assert _claimers([record]) == [[("Orders", "Orders-0", "Catch_Truck"), ("Orders", "Orders-1", "Catch_Truck")]]
+    assert _claimers([record]) == [[("Orders", _cases(report, "Orders")[0], "Catch_Truck"), ("Orders", _cases(report, "Orders")[1], "Catch_Truck")]]
 
 
 def test_a_discarded_and_an_unclaimed_message_have_no_claimer():
@@ -131,29 +134,20 @@ def test_a_discarded_and_an_unclaimed_message_have_no_claimer():
     discarded, unclaimed = _records(report, "OrderPlaced")
     assert [message_id for message_id, _, _ in report.discards] == [discarded.message_id]
     assert [message.id for _, message in report.unclaimed] == [unclaimed.message_id]
-    assert _publishers([discarded, unclaimed]) == [("Sales", "Sales-0", "Throw_OrderPlaced"),
-                                                   ("Sales", "Sales-1", "Throw_OrderPlaced")]
+    assert _publishers([discarded, unclaimed]) == [("Sales", _cases(report, "Sales")[0], "Throw_OrderPlaced"),
+                                                   ("Sales", _cases(report, "Sales")[1], "Throw_OrderPlaced")]
     assert discarded.claimers == [] and unclaimed.claimers == []
 
 
 def test_the_records_are_in_the_report_as_json():
-    # both ends of each message write links: the processes have object types and every entry a qualifier
-    sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/orders_with_verdicts.bpmn",
-                                       with_qualifiers(f"{ASSETS}/orders_with_verdicts.json"), 1, "order"), START, None,
-                           seed=1)
-    picking = ProsimosEngine(ProcessSpec("Picking", f"{ASSETS}/items_awaiting_verdict.bpmn",
-                                         with_qualifiers(f"{ASSETS}/items_awaiting_verdict.json"), None, "item"), START,
-                             None, seed=1)
-    report = orchestrate({"Sales": sales, "Picking": picking}, None, 1)
-
+    report, _ = verdicts_run()
     first = report.to_dict()["message_records"][0]
-    # each end writes its own OCEL event: order-0's Items ordered, when it passed the throw after place order, and
-    # item-0's Item ordered, the message start, at the same moment
+    # The throw and the message start write separate events at the same time.
     placed = (START + timedelta(minutes=10)).isoformat()
     assert first == {"message": report.published[0].id, "type": "ItemOrdered",
-                     "publishers": [{"process": "Sales", "object_id": "order-0", "element_id": "Throw_Items",
-                                     "qualifier": "ItemOrdered", "activity": "Items ordered", "at": placed,
+                     "publishers": [{"process": "Sales", "object_id": _cases(report, "Sales")[0], "element_id": "Throw_Items",
+                                     "qualifier": "", "activity": "Items ordered", "at": placed,
                                      "enabled": placed, "o2o": None, "carry": False}],
-                     "claimers": [{"process": "Picking", "object_id": "item-0", "element_id": "Start_Item",
-                                   "qualifier": "ItemOrdered", "activity": "Item ordered", "at": placed,
+                     "claimers": [{"process": "Picking", "object_id": _cases(report, "Picking")[0], "element_id": "Start_Item",
+                                   "qualifier": "", "activity": "Item ordered", "at": placed,
                                    "enabled": placed, "o2o": None, "carry": False}]}
