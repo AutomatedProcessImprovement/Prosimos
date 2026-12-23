@@ -1,7 +1,5 @@
 """
-Object-to-object links (docs/orchestrator.md, "OCEL output"): an o2o key on a message entry links the objects of
-the cases on the two ends of each message: on a publish entry the publisher's object to each claimer's, on a
-consume entry the claimer's object to the publisher's.
+Object-to-object links in OCEL, including the old publish and consume entry keys.
 """
 import json
 from datetime import datetime
@@ -52,15 +50,14 @@ def test_every_order_comprises_exactly_its_items(order_management):
     assert sum(len(links) for links in orders.values()) > 300
 
 
-def test_every_package_contains_exactly_its_items(order_management):
-    # consume side: Packaging's ItemPicked entry has "o2o": "contains", from the package to each item whose
-    # message it claimed; a packing round that took no item has no links
-    ocel, items_of_package, _, _ = order_management
+def test_every_package_contains_exactly_its_items(management_run, packed_items):
+    # The package links the items its case claimed at Items received.
+    _, _, ocel, _ = management_run
 
     packages = _related(ocel, "package")
-    assert set(packages) >= set(items_of_package)
+    assert set(packages) >= set(packed_items)
     for package, links in packages.items():
-        assert sorted(links) == sorted((item, "contains") for item in items_of_package.get(package, []))
+        assert sorted(links) == sorted((item, "contains") for item in packed_items.get(package, []))
     assert any(len(links) > 1 for links in packages.values())
 
 
@@ -110,15 +107,14 @@ def test_no_link_to_or_from_a_process_without_objects():
     assert message_object_links([_record("sends", "from", claimer_process="Q")], PROCESSES) == {}
 
 
-def test_pm4py_reads_the_object_links(order_management):
+def test_pm4py_reads_the_object_links(management_run):
     pm4py = pytest.importorskip("pm4py")
-    ocel, _, path, _ = order_management
+    _, _, ocel, path = management_run
 
     read = pm4py.read_ocel2_json(str(path))
 
     assert len(read.o2o) == sum(len(obj["relationships"]) for obj in ocel["objects"])
-    # places and is a: from the references to the catalogue's customers and products
-    assert set(read.o2o["ocel:qualifier"]) == {"comprises", "contains", "places", "is a"}
+    assert set(read.o2o["ocel:qualifier"]) == {"part of", "contains", "places", "is a"}
 
 
 def test_an_o2o_key_must_be_a_non_empty_string(tmp_path):

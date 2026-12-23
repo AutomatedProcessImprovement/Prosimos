@@ -1,7 +1,5 @@
 """
-OCEL 2.0 output (docs/orchestrator.md): one object per case, typed by its process's object_type, and one event per
-task, linked to its case's object; a message end with a qualifier writes an event of its own per message, with no
-resource.
+OCEL 2.0 output (docs/orchestrator.md), including the legacy case-object output path.
 """
 import dataclasses
 import json
@@ -28,6 +26,14 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 ONE_MICROSECOND = timedelta(microseconds=1)
 
 
+def _sales_settings(assets):
+    settings = json.loads((assets / "sales.json").read_text())
+    # No Shipment is sent in these models.
+    del settings["messages"]["consume"][0]["condition"]
+    settings["messages"]["publish"][0]["attributes"] = ["city"]
+    return settings
+
+
 @pytest.fixture(scope="module")
 def created_objects_ocel(tmp_path_factory):
     return _orders_and_items_ocel(tmp_path_factory.mktemp("created_objects"), "Pick_Item")
@@ -37,7 +43,7 @@ def _orders_and_items_ocel(folder, create_items_at, qualifiers=None, o2o=None):
     """Sales places one order, whose ItemOrdered starts a Warehouse case, which receives the order and creates two
     items at create_items_at; qualifiers and o2o: Warehouse object type -> its qualifier or o2o setting."""
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"order": {"created_by": "Start", "single": True,
                                    "attributes": {"destination": {"copy": "city"}}}}
     sales["messages"]["publish"] = [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered",
@@ -54,8 +60,8 @@ def _orders_and_items_ocel(folder, create_items_at, qualifiers=None, o2o=None):
         warehouse["objects"][object_type]["o2o"] = links
     warehouse["messages"] = {
         "consume": [{"event_id": "Start_Item", "type": "ItemOrdered", "objects": ["order", "city"],
-                     "qualifier": "receives", "object_attributes": {"order": ["destination"]}}],
-        "publish": [{"event_id": "Throw_OrderPicked", "type": "ItemsReady", "qualifier": "sends",
+                     "object_attributes": {"order": ["destination"]}}],
+        "publish": [{"event_id": "Throw_OrderPicked", "type": "ItemsReady",
                      "attributes": ["item", "weight"]}]}
     processes = []
     for name, model, settings, arrivals in (("Sales", "sales", sales, 1),
@@ -140,7 +146,7 @@ def test_a_reverse_o2o_link_goes_to_the_row_of_the_order_another_process_created
 
 def test_a_picked_catalogue_object_s_row_gets_the_o2o_links_to_it_made_by_reverse(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"order": {"created_by": "Start", "single": True,
                                   "o2o": {"customer": {"qualifier": "places", "reverse": True}}}, "customer": {}}
     sales["messages"]["publish"][0]["attributes"] = ["order"]
@@ -152,7 +158,7 @@ def test_a_picked_catalogue_object_s_row_gets_the_o2o_links_to_it_made_by_revers
     path = tmp_path / "ocel.json"
     report = run_multiprocess_simulation(config, ocel_out_path=path)
 
-    [customer] = [obj for obj in json.loads(path.read_text())["objects"] if obj["id"] == "customer-1"]
+    [customer] = [obj for obj in json.loads(path.read_text())["objects"] if obj["type"] == "customer"]
     # in the order the orders were created, not published
     assert sorted(link["objectId"] for link in customer["relationships"]) == sorted(
         message.attributes["order"] for message in report.published)
@@ -161,7 +167,7 @@ def test_a_picked_catalogue_object_s_row_gets_the_o2o_links_to_it_made_by_revers
 
 def test_a_link_two_processes_both_make_is_written_once(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"customer": {"single": True},
                         "product": {"single": True, "o2o": {"customer": {"qualifier": "bought by"}}}}
     sales["messages"]["publish"][0]["attributes"] = ["customer", "product"]
@@ -175,14 +181,16 @@ def test_a_link_two_processes_both_make_is_written_once(tmp_path):
     path = tmp_path / "ocel.json"
     report = run_multiprocess_simulation(config, ocel_out_path=path)
 
-    assert report.o2o_links == [("product-1", "customer-1", "bought by")] * 2
-    [product] = [obj for obj in json.loads(path.read_text())["objects"] if obj["id"] == "product-1"]
-    assert product["relationships"] == [{"objectId": "customer-1", "qualifier": "bought by"}]
+    objects = json.loads(path.read_text())["objects"]
+    [product] = [obj for obj in objects if obj["type"] == "product"]
+    [customer] = [obj["id"] for obj in objects if obj["type"] == "customer"]
+    assert report.o2o_links == [(product["id"], customer, "bought by")] * 2
+    assert product["relationships"] == [{"objectId": customer, "qualifier": "bought by"}]
 
 
 def test_a_message_entry_with_only_a_type_writes_its_throw_and_start_events(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"order": {"created_by": "Start", "single": True}}
     sales["messages"] = {"publish": [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered"}],
                          "consume": [{"event_id": "Catch_Shipment", "type": "Shipment"}]}
@@ -208,7 +216,7 @@ def test_a_message_entry_with_only_a_type_writes_its_throw_and_start_events(tmp_
 
 def test_a_fan_out_without_a_qualifier_writes_one_event_for_its_messages(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"item": {"created_by": "Start", "quantity": 3}}
     sales["messages"]["publish"] = [{"event_id": "Throw_OrderPlaced", "type": "ItemOrdered",
                                      "fan_out": {"list": "item", "as": "item_id"}}]
@@ -236,7 +244,7 @@ def test_task_preceding_a_creating_throw_at_the_same_time_has_no_link(tmp_path):
 
 def test_empty_objects_section_writes_the_task_without_relationships(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    settings = json.loads((assets / "sales.json").read_text())
+    settings = _sales_settings(assets)
     settings["objects"] = {}
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(settings))
@@ -249,7 +257,7 @@ def test_empty_objects_section_writes_the_task_without_relationships(tmp_path):
 
 def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path):
     assets = Path("testing_scripts/assets/messaging")
-    sales = json.loads((assets / "sales.json").read_text())
+    sales = _sales_settings(assets)
     sales["objects"] = {"order": {"created_by": "Start", "single": True}, "customer": {}}
     sales["messages"]["publish"][0]["attributes"] = ["order", "customer"]
     path = tmp_path / "sales.json"
@@ -260,13 +268,13 @@ def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path)
     path = tmp_path / "ocel.json"
     report = run_multiprocess_simulation(config, ocel_out_path=path)
     ocel = json.loads(path.read_text())
-    assert ("customer", "customer-1") in [(obj["type"], obj["id"]) for obj in ocel["objects"]]
+    [customer] = [obj["id"] for obj in ocel["objects"] if obj["type"] == "customer"]
     for activity in ("Take order", "Order placed"):
         events = [event for event in ocel["events"] if event["type"] == activity]
         assert len(report.published) == len(events) == 2
         for event, message in zip(events, report.published):
-            assert message.attributes["customer"] == ["customer-1", "customer-1"]
-            assert event["relationships"] == [{"objectId": "customer-1", "qualifier": "customer"},
+            assert message.attributes["customer"] == [customer, customer]
+            assert event["relationships"] == [{"objectId": customer, "qualifier": "customer"},
                                               {"objectId": message.attributes["order"], "qualifier": "order"}]
 
 
@@ -284,27 +292,15 @@ def test_ocel_declares_created_object_attributes_and_writes_the_creators_timed_v
                                      "time": ready.time.strftime("%Y-%m-%dT%H:%M:%S.%fZ")}]
 
 
-@pytest.fixture(scope="module")
-def order_management(tmp_path_factory):
-    """A 100-order run of the Order Management example, written as CSV and as OCEL."""
-    folder = tmp_path_factory.mktemp("ocel")
-    report = run_multiprocess_simulation(order_management_config(100), folder / "log.csv",
-                                         ocel_out_path=folder / "log.json")
-    log = pd.read_csv(folder / "log.csv", parse_dates=["end_time"])
-    with open(folder / "log.json") as file:
-        ocel = json.load(file)
-    return report, log, ocel, folder / "log.json"
-
-
-def test_orders_items_and_packages_are_objects_one_per_case(order_management):
-    _, log, ocel, _ = order_management
+def test_orders_items_and_packages_are_objects_one_per_case(management_run):
+    _, log, ocel, _ = management_run
 
     objects = Counter(obj["type"] for obj in ocel["objects"])
     cases_in_log = log.groupby("process")["case_id"].nunique()
-    # a packing round that never took an item has no events, so it is left out
+    # A packing round that never took an item creates no package.
     assert objects == Counter({"order": cases_in_log["Sales"], "item": cases_in_log["Warehouse"],
                                "package": cases_in_log["Packaging"], "customer": 15, "product": 20})
-    assert not any(obj["id"].startswith("Customer-") for obj in ocel["objects"])  # object_type: null
+    assert not any(obj["id"].startswith("Customer-") for obj in ocel["objects"])
 
 
 def _task_events(ocel):
@@ -312,25 +308,45 @@ def _task_events(ocel):
     return [event for event in ocel["events"] if event["attributes"][0]["name"] == "resource"]
 
 
-def test_there_is_one_event_per_task_linked_to_its_case(order_management):
-    _, log, ocel, _ = order_management
+_TYPES = {"Sales": "order", "Warehouse": "item", "Packaging": "package"}
 
-    events = Counter((event["type"], event["time"], event["attributes"][0]["value"],
-                      event["relationships"][0]["objectId"]) for event in _task_events(ocel))
-    object_type = {"Sales": "order", "Warehouse": "item", "Packaging": "package"}
+
+def _task_objects(report):
+    """Match CSV case numbers and OCEL task links through the object created by each process."""
+    return {(process, int(join.case.rsplit("-", 1)[1])): join.object_id
+            for process, kind in _TYPES.items() for join in report.object_links[process][0]
+            if join.object_type == kind}
+
+
+def _task_owners(log, ocel):
+    # The activities of the three processes have distinct names. Packaging tasks link items as well as a package.
+    owner_type = {row.activity: _TYPES[row.process] for row in log.itertuples()}
+    kinds = {obj["id"]: obj["type"] for obj in ocel["objects"]}
+    for event in _task_events(ocel):
+        [owner] = [link["objectId"] for link in event["relationships"]
+                   if kinds[link["objectId"]] == owner_type[event["type"]]]
+        yield event, owner
+
+
+def test_there_is_one_event_per_task_linked_to_its_case(management_run):
+    report, log, ocel, _ = management_run
+    by_case = _task_objects(report)
+    events = Counter((event["type"], event["time"], event["attributes"][0]["value"], owner)
+                     for event, owner in _task_owners(log, ocel))
     rows = Counter((row.activity, row.end_time.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"), row.resource,
-                    f"{object_type[row.process]}-{row.case_id}") for row in log.itertuples())
+                    by_case[row.process, row.case_id]) for row in log.itertuples())
     assert events == rows
     assert [event["id"] for event in ocel["events"]] == [f"e{n}" for n in range(1, len(ocel["events"]) + 1)]
     assert [event["time"] for event in ocel["events"]] == sorted(event["time"] for event in ocel["events"])
 
 
-def test_object_and_event_types_are_listed_with_their_attributes(order_management):
-    _, _, ocel, _ = order_management
+def test_object_and_event_types_are_listed_with_their_attributes(management_run):
+    _, _, ocel, _ = management_run
 
-    # only the listed attributes: none of the attributes that route messages (order_id, item_index, item_ids, items)
+    # Only the declared object attributes, including the product copied onto each item.
     assert {t["name"]: t["attributes"] for t in ocel["objectTypes"]} == {
-        "item": [{"name": "price", "type": "float"}, {"name": "weight", "type": "float"}],
+        "item": [{"name": "price", "type": "float"}, {"name": "product", "type": "string"},
+                 {"name": "weight", "type": "float"}],
         "order": [{"name": "price", "type": "float"}],
         "package": [{"name": "weight", "type": "float"}],
         "customer": [],
@@ -339,15 +355,15 @@ def test_object_and_event_types_are_listed_with_their_attributes(order_managemen
     times = [{"name": "start_time", "type": "time"}, {"name": "enable_time", "type": "time"}]
     tasks = {"confirm order", "payment reminder", "pay order", "item out of stock", "reorder item", "pick item",
              "create package", "send package", "failed delivery", "package delivered"}
-    # the message ends with a qualifier: Sales's place order and Packaging's items received, performed by nobody
+    # Message events have times and no resource.
     assert {t["name"]: t["attributes"] for t in ocel["eventTypes"]} == {
         **{task: [{"name": "resource", "type": "string"}, *times] for task in tasks},
-        "place order": times, "items received": times}
+        "place order": times, "item ordered": times, "item picked": times, "items received": times}
 
 
-def test_pm4py_reads_the_file(order_management):
+def test_pm4py_reads_the_file(management_run):
     pm4py = pytest.importorskip("pm4py")  # not a dependency of Prosimos
-    _, log, ocel, path = order_management
+    _, log, ocel, path = management_run
 
     read = pm4py.read_ocel2_json(str(path))
 
@@ -363,22 +379,22 @@ def _times(event):
     return event["time"], attributes["start_time"], attributes["enable_time"]
 
 
-def test_every_event_has_the_start_and_enable_time_of_its_log_row(order_management):
-    _, log, ocel, _ = order_management
+def test_every_event_has_the_start_and_enable_time_of_its_log_row(management_run):
+    report, log, ocel, _ = management_run
 
     def utc(column):
         return pd.to_datetime(log[column], format="ISO8601").dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
-    object_type = {"Sales": "order", "Warehouse": "item", "Packaging": "package"}
-    rows = Counter(zip(log["activity"], log["resource"], [f"{object_type[p]}-{c}" for p, c in zip(log["process"],
-                       log["case_id"])], utc("end_time"), utc("start_time"), utc("enable_time")))
-    events = Counter((event["type"], event["attributes"][0]["value"], event["relationships"][0]["objectId"],
-                      *_times(event)) for event in _task_events(ocel))
+    by_case = _task_objects(report)
+    owners = [by_case[row.process, row.case_id] for row in log.itertuples()]
+    rows = Counter(zip(log["activity"], log["resource"], owners, utc("end_time"), utc("start_time"), utc("enable_time")))
+    events = Counter((event["type"], event["attributes"][0]["value"], owner, *_times(event))
+                     for event, owner in _task_owners(log, ocel))
     assert events == rows
 
 
-def test_an_event_is_enabled_before_it_starts_and_starts_before_it_completes(order_management):
-    _, _, ocel, _ = order_management
+def test_an_event_is_enabled_before_it_starts_and_starts_before_it_completes(management_run):
+    _, _, ocel, _ = management_run
 
     times = [tuple(map(datetime.fromisoformat, _times(event))) for event in ocel["events"]]
     assert all(start <= time for time, start, _ in times)
@@ -388,17 +404,17 @@ def test_an_event_is_enabled_before_it_starts_and_starts_before_it_completes(ord
     assert any(enable < start < time for time, start, enable in times)
 
 
-def test_an_instant_task_has_all_three_times_equal(order_management):
-    _, _, ocel, _ = order_management
+def test_an_instant_task_has_all_three_times_equal(management_run):
+    _, _, ocel, _ = management_run
 
     # recording a delivery takes no time, and System is there around the clock
     instant = [event for event in ocel["events"] if event["type"] in ("failed delivery", "package delivered")]
     assert instant and all(len(set(_times(event))) == 1 for event in instant)
 
 
-def test_pm4py_reads_start_time_and_enable_time_as_times(order_management):
+def test_pm4py_reads_start_time_and_enable_time_as_times(management_run):
     pm4py = pytest.importorskip("pm4py")
-    _, _, ocel, path = order_management
+    _, _, ocel, path = management_run
 
     events = pm4py.read_ocel2_json(str(path)).events
 
@@ -592,8 +608,8 @@ def test_only_a_value_written_before_is_cleared(tmp_path):
         ("color", "red", "09:00"), ("color", None, "09:30")]
 
 
-def test_every_order_management_package_with_items_has_one_weight_the_sum_of_its_items(order_management):
-    _, _, ocel, _ = order_management
+def test_every_order_management_package_with_items_has_one_weight_the_sum_of_its_items(management_run):
+    _, _, ocel, _ = management_run
     weights = {obj["id"]: [value["value"] for value in obj["attributes"] if value["name"] == "weight"]
                for obj in ocel["objects"]}
     packages = [obj for obj in ocel["objects"] if obj["type"] == "package" and obj["relationships"]]

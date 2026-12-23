@@ -1,7 +1,5 @@
 """
-One event linked to many objects (docs/orchestrator.md, "OCEL output"): a message end whose entry has a qualifier
-writes an event of its own per message, which links the objects at the other end of the message; with carry on the
-entry, every later event of the case, or those it names, links them too.
+OCEL event links, including the old message qualifiers and carry rules.
 """
 import dataclasses
 import json
@@ -19,7 +17,7 @@ from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import CaseObject
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.order_management_old_form import order_management_config, package_items
-from testing_scripts.multiprocess.messaging.test_append import run as _run_orders
+from testing_scripts.multiprocess.output.test_message_events import collected_events
 from testing_scripts.multiprocess.messaging.test_item_verdicts import PICKING, PICKING_JSON, SALES, SALES_JSON
 from testing_scripts.multiprocess.orchestrator_settings import one_organization, with_qualifiers
 
@@ -68,10 +66,6 @@ def items_of_orders(report):
     return items
 
 
-def _without_products(event):
-    return [link for link in event["relationships"] if link["qualifier"] != "product"]
-
-
 def test_every_place_order_links_exactly_its_orders_items(order_management):
     # Sales's ItemOrdered entry has a qualifier: its throw event, place order, writes one event for the messages it
     # sends at once
@@ -87,18 +81,17 @@ def test_every_place_order_links_exactly_its_orders_items(order_management):
     assert sum(len(items) for items in items_of_order.values()) > 300  # with this seed, orders have items
 
 
-def test_every_create_package_is_linked_to_exactly_the_items_its_package_collected(order_management):
-    # by carry from its items received, one event per item it collected
-    _, ocel, items_of_package = order_management
+def test_every_create_package_is_linked_to_exactly_the_items_its_package_collected(management_run, packed_items):
+    _, _, ocel, _ = management_run
 
     events = _events(ocel, "create package")
     assert events
     for event in events:
-        package, qualifier = _owner(event)
-        assert qualifier == "creates"
-        assert _linked(event, "item") == items_of_package[package]
-        assert len(_without_products(event)) == 1 + len(items_of_package[package])
-    assert any(len(items_of_package[_owner(event)[0]]) > 1 for event in events)
+        [package] = [link["objectId"] for link in event["relationships"] if link["qualifier"] == "creates"]
+        items = [link["objectId"] for link in event["relationships"] if link["qualifier"] == "item"]
+        assert sorted(items) == sorted(packed_items[package])
+        assert len(event["relationships"]) == 1 + len(items)
+    assert any(len(event["relationships"]) > 2 for event in events)
 
 
 def test_carried_the_later_events_of_a_package_link_its_items_too(order_management):
@@ -134,10 +127,9 @@ def test_not_carried_an_event_links_only_what_its_own_messages_linked(order_mana
                for event in events)
 
 
-def test_an_items_events_link_neither_its_order_nor_its_package(order_management):
-    # the order links its items from place order and the package from create package; the Warehouse's ItemOrdered
-    # and ItemPicked entries have no qualifier, so the item's end of those messages writes no link
-    _, ocel, _ = order_management
+def test_an_items_events_link_neither_its_order_nor_its_package(management_run):
+    # Warehouse holds the order but excludes it from event links. Packaging receives the item later.
+    _, _, ocel, _ = management_run
     item_events = [event for event in ocel["events"] if event["type"] in ("item out of stock", "reorder item", "pick item")]
 
     object_type = {obj["id"]: obj["type"] for obj in ocel["objects"]}
@@ -165,16 +157,14 @@ def test_a_process_without_objects_writes_no_message_events_and_warns_nothing():
 
 def test_a_case_still_waiting_at_the_end_writes_an_event_for_the_message_it_took(tmp_path):
     # order 0 waits at Catch_Items from 09:10 for 3 items and gets one, at 09:20; it never reaches Pack
-    def appending_with_links(settings):
-        settings["messages"]["consume"][0].update(append={"item_ids": "item_id"}, qualifier="item")
+    report, events = collected_events(tmp_path, (20,))
 
-    report, _, ocel = _run_orders(tmp_path, [{"item_id": "i17"}], appending_with_links)
-
-    assert [case.object_id for _, case in report.stalled] == ["order-0"]
+    [order] = [join for join in report.object_links["Orders"][0] if join.object_type == "order"]
+    assert [case.object_id for _, case in report.stalled] == [order.case]
     assert report.engine_warnings == []
     [claimer] = [claimer for record in report.message_records for claimer in record.claimers]
     assert (claimer.at, claimer.enabled) == (START.replace(minute=20), START.replace(minute=10))
-    assert [event["type"] for event in ocel["events"] if event["attributes"][0]["name"] != "resource"] == [
+    assert [event["type"] for event in events if event["attributes"][0]["name"] != "resource"] == [
         claimer.activity]
 
 
