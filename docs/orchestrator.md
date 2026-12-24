@@ -44,7 +44,8 @@ packed by one of two warehouses, which are started by those orders, so they have
 Run it from the repository's root folder:
 
 ```
-poetry run prosimos start-orchestration --config testing_scripts/assets/order_routing/simulation.json --log_out_path merged_log.csv --report_out_path report.json --ocel_out_path order_routing.json
+poetry run prosimos start-orchestration --config testing_scripts/assets/order_routing/simulation.json \
+  --log_out_path merged_log.csv --report_out_path report.json --ocel_out_path order_routing.json
 ```
 
 `--log_out_path` (the merged event log), `--report_out_path` (the run report as JSON) and
@@ -58,7 +59,9 @@ Stalled cases:
 Warnings: none
 ```
 
-or from Python:
+The summary uses `Sales-2` for the CSV pair `process=Sales`, `case_id=2`.
+
+The same configuration also runs from Python.
 
 ```python
 from prosimos.orchestration.config import SimulationConfig
@@ -78,14 +81,14 @@ Extra engines (see "Configuration") can only be passed from Python.
 `run_multiprocess_simulation` takes a `SimulationConfig`, built in code or loaded with
 `SimulationConfig.from_json(path)`:
 
-| Field             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-|-------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `organizations`   | one entry per organization, a business: a unique `name`, its `processes` and, optionally, its `catalogues`, objects with no events of their own that its processes share, its `catalogue_changes`, which change their attributes on the clock, and its `catalogue_access`, which of its processes may use a catalogue ([catalogue.md](catalogue.md)). Every process belongs to exactly one organization; a business with one process is an organization with one process (see "Organizations" below)                                                                                                                                                                                                                                  |
-| `processes`       | the organization's process models, arrivals, and catalogue references |
-| `start_time`      | the simulation's start, shared by all processes; a time without a time zone is taken as UTC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `seed`            | optional; the same seed gives the same run. Each Prosimos engine gets its own random generators, seeded from the seed and its process name, so adding or changing one process doesn't change the others' draws. Without a seed, every run draws different random values                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `consumer_groups` | optional; group name → processes in it. Without it, every process is its own group (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `load_balancing`  | optional; group name → its policy, the order its members are offered a message: `{"weighted": {member: weight}}` or `{"preferred": [members]}`. A group without one is offered in random order (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Field | Meaning |
+|---|---|
+| `organizations` | Each has a unique name, processes and optional shared [catalogues](catalogue.md). |
+| `processes` | the organization's process models, arrivals, and catalogue references |
+| `start_time` | the simulation's start, shared by all processes; a time without a time zone is taken as UTC |
+| `seed` | Optional. Each process has its own random generators based on the seed and process name. |
+| `consumer_groups` | Optional mapping of groups to processes. Each process defaults to its own group. |
+| `load_balancing` | Optional routing policy per group. Defaults to random order. |
 
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
 Its OCEL objects are those of its `objects` section (see "Output" below).
@@ -107,8 +110,8 @@ and every message names where the key is:
 share its catalogues; between organizations, only messages pass. Messages, routing and consumer groups don't
 depend on organizations: a group may name processes of any organization, e.g. a partner's warehouse competing
 with a business's own (the Order Routing example's Warehouses group holds Shop's TartuWarehouse and Tallinn partner's
-TallinnWarehouse). Engines never learn their organization: catalogues and picks are handled before the engines
-are built, and each process still draws its picks from its own generator. The organization isn't written in
+TallinnWarehouse). Engines receive catalogue data at setup. Each process draws its own picks.
+The organization isn't written in
 the output yet. Ready-made engines passed from Python (`extra_processes`) belong to no organization and read no
 catalogues.
 
@@ -119,59 +122,89 @@ rejected: `sales.json: top level: unknown key 'case_atributes'; allowed: arrival
 entry's `arrivals` is Prosimos's `total_cases`, which single-process Prosimos (`start-simulation`) takes as
 `--total_cases`.
 
-The optional `objects` section maps type names to settings, for example
-`"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
-`created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity`,
+### Objects and links
+
+The optional `objects` section of each process's settings JSON defines all its object types and links.
+Objects join a case by creation, receipt in a message, or a catalogue pick. In Order Management, Packaging
+receives items and creates a package. Its weight is the sum of the received items' weights.
+
+From `testing_scripts/assets/order_management/packaging.json`
+
+```json
+{
+  "objects": {
+    "package": {
+      "created_by": "Create_Package",
+      "single": true,
+      "attributes": {
+        "weight": {
+          "sum": "weight",
+          "of": "item"
+        }
+      },
+      "qualifier": {
+        "default": "shipped package",
+        "by_activity": {
+          "Create_Package": "creates"
+        }
+      },
+      "o2o": {
+        "item": {
+          "qualifier": "contains"
+        }
+      }
+    },
+    "item": {}
+  }
+}
+```
+
+Each entry accepts
+`created_by`, an optional BPMN id for a task, start event, intermediate event, or end event, and optional `quantity`,
 `attributes`, `link_events`, `qualifier`, `o2o`, and `single` settings.
 An empty `objects` section is valid, and a process without one is read as one with an empty section.
 
 The optional boolean `single` defaults to `false`. A type with `"single": true` requires a fixed quantity of 1,
 which can be written explicitly or supplied by the default.
 
-Quantity defaults to 1. Its five forms are a non-negative whole number, an inclusive range such as
-`{"between": [0, 3]}`, relative weights such as `{"weights": {"0": 1, "2": 3}}`, a case attribute such as
-`{"case_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
+Quantity defaults to 1. Specify a nonnegative integer, an inclusive range with `between`, relative
+`weights` by count, a `case_attribute`, or a `list` with an `as` name to create one object per entry.
 Range bounds and weighted counts are non-negative whole numbers. Weights must be non-negative with at least
 one positive weight. Attribute and list names must be non-empty, and `as` reserves `index`.
 
 The `attributes` setting maps each attribute name to its source. For a drawn attribute, use the same `type` and
-`values` as a process `case_attributes` entry. The map key supplies its `name`. For example,
-`"color": {"type": "discrete", "values": [{"key": "blue", "value": 1}]}` declares a drawn color, and
-`"price": {"copy": "unit_price"}` copies the price from the case attribute `unit_price`. On a type with a list quantity,
+`values` as a process `case_attributes` entry. The map key supplies its name. Use `copy` to read a case value.
+On a type with a list quantity,
 the `as` name is reserved for the list entry and cannot also be declared in `attributes`.
 
-A catalogue pick such as `"product": {"pick": "parts", "with": {"mass": "weight"}}` selects from the process's
-organization catalogue `parts`. The optional `how` defaults to `"uniform"`. To weight individual catalogue IDs,
-use `"how": {"weights": {"p1": 1, "p2": 3}}`. Weights must be non-negative with at least one positive weight.
-Pool picks must be uniform.
+A `pick` attribute selects an object from a named organization catalogue. The optional `how` defaults to
+`uniform`. For a list catalogue, `weights` can assign relative weights to ids. Weights must be nonnegative
+and at least one must be positive. Pool picks must be uniform.
 
 On a pick or a copy, the optional `with` maps each additional attribute name to a plain catalogue attribute name.
-On a copy, `catalogue` and `with` must appear together. For example,
-`"item": {"copy": "chosen_product", "catalogue": "product", "with": {"mass": "weight"}}` reads the ID from the
-case attribute `chosen_product` and looks it up in the `product` catalogue. Catalogue access applies to both forms.
+On a copy, `catalogue` and `with` must appear together. In `testing_scripts/assets/order_management/warehouse.json`,
+Warehouse copies the product id and looks up its weight and price. Catalogue access applies to both forms.
 Every object in the catalogue must have each attribute named on the right of `with`.
 
 A computed attribute specifies one function (`sum`, `count`, `min`, or `max`), the attribute it reads, and the
-object type in `of`. For example, `"price": {"sum": "price", "of": "item", "initial": 5.00}` describes the sum
-of the prices of the case's items starting from 5.00. The numeric `initial` is optional, as in `aggregate`.
+object type in `of`, as in the package weight above. The numeric `initial` is optional, as in `aggregate`.
 
-The optional `link_events` list restricts event links to the listed element IDs. Each ID must be unique and
-identify a task or a message event with a `publish` or `consume` entry in the process. The entry may omit its qualifier.
+The optional `link_events` list restricts event links to the listed element ids. Each id must be unique and
+identify a task or a message event with a `publish` or `consume` entry in the process.
 An empty list specifies no event links. The optional `qualifier` names the event-to-object link role. Use a
-non-empty string for one role, or use `{"default": "order", "by_activity": {"Pay_Order": "paid order"}}` for
-overrides keyed by the same eligible IDs. The object form requires `by_activity`. Without a `default`, unlisted
+nonempty string for one role or supply a `default` with `by_activity`
+overrides keyed by the same eligible ids. The object form requires `by_activity`. Without a `default`, unlisted
 activities use the type's name, as does every link of a type without a `qualifier` (see "Output").
 
-The optional `o2o` setting maps each target object type to a link definition. For example, on an item,
-`"o2o": {"order": {"qualifier": "part of"}}` describes a link from the item to the order. Each definition
-requires a non-empty `qualifier`. The optional boolean `reverse` defaults to `false`. With `"reverse": true`,
+The optional `o2o` setting maps each target object type to a link definition. The package above links to each
+item with the label `contains`. Each definition requires a nonempty `qualifier`. The optional boolean `reverse`
+defaults to `false`. With `reverse` enabled,
 the link points from the target object to the object declaring it.
 
 Links are made when an object joins a case: created, received, or picked. Each `o2o` line of its type then links
 it to every object of the target type the case holds at that moment, including objects that joined at the same
-element. A received object can link to an object the case created earlier, e.g. with
-`"item": {"o2o": {"package": {"qualifier": "contains", "reverse": true}}}` the package created at packing links each
-item received later. An object created from an entry of a list (`quantity` with `list`) links only to its own entry
+element. A received object can link to an object the case created earlier. An object created from a list
+entry (`quantity` with `list`) links only to its own entry
 when the target type is that list's type. An object never links to itself, and a link already made, e.g. declared
 on both types, isn't made again.
 
@@ -188,8 +221,8 @@ creation time. An invalid count creates zero objects and gives one warning per t
 attribute at creation time too and creates one object per entry, in list order; each object gets its own entry as an
 attribute named after `as`, e.g. `product = "Kindle"`. An empty list creates no objects. A missing attribute, or a
 value that isn't a list, creates none and gives one warning per type.
-Each case keeps its created IDs in a list named after the type, which starts empty. A type marked `single` holds a
-plain ID instead: its case attribute starts as `None` and holds the ID once its object is created. A second object
+Each case keeps its created ids in a list named after the type, which starts empty. A type marked `single` holds a
+plain id instead: its case attribute starts as `None` and holds the id once its object is created. A second object
 of a single type created in the same case, e.g. by its `created_by` in a loop, stops the run with an error naming the
 process, the case, the type and the element: `process 'Warehouse', case 0: Inspect creates a second inspection,
 which is single: the case already holds inspection-...`.
@@ -198,37 +231,42 @@ attribute draws a value of its own for every object, so two objects created toge
 attribute takes the case attribute's value at that moment. A copy of a case attribute that has no value, or is
 `None`, leaves the object's attribute unset and gives one warning per type and attribute.
 A picked attribute picks one object of its catalogue for every object: uniformly, by `how`'s weights, or for a pool
-uniformly over its IDs, and stores that object's ID. Its `with`, and a copy's `with` with `catalogue`, copy the
-catalogue values of that object as valid at the creation, catalogue changes included. A copied ID the catalogue
+uniformly over its ids, and stores that object's id. Its `with`, and a copy's `with` with `catalogue`, copy the
+catalogue values of that object as valid at the creation, catalogue changes included. A copied id the catalogue
 doesn't have leaves the `with` values unset and gives one warning per type and attribute.
 A computed attribute is worked out once, at the object's creation, after every object of every type its element
 creates has been created, so an order made by the same task as its items sees them, whatever order the types are
-declared in. It runs over the objects of the `of` type the case holds at that moment, its list or its single ID,
+declared in. It runs over the objects of the `of` type the case holds at that moment, its list or its single id,
 reading each one's value, and works like `aggregate`: objects without the value are skipped (and for `sum`, `min`, and
 `max`, those whose value isn't a number); `sum` and `count` give 0, or `initial`, over no values; a `min` or `max`
 over none gives `initial`, or without it leaves the attribute unset and gives one warning per type and attribute.
 Objects created later don't change it.
 The engine keeps each object it knows, created or received, in its objects table, with only the object's own data:
-its type, ID, and attributes, for a list quantity its entry under the `as` name, and its drawn and copied values.
+its type, id, and attributes, for a list quantity its entry under the `as` name, and its drawn and copied values.
 Each value is kept with the time it was set, as (attribute, value, time), like a case's attributes over time: a
 created object's values at its creation, its computed ones included. An attribute's current value is the latest
-set. Which case it joined, at which element and when, is in the joins recorded below. IDs have the
-form `item-3f9a2c71a812cd09` and are reproducible with a fixed seed and process order. The run supports at most
+set. The engine records when and where each object joins a case.
+
+Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
+assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
+`<type>-<16 hex>`. A received or picked object keeps its original id.
+
+With a fixed seed and process order, Prosimos reproduces its ids. It supports at most
 65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
 
 Objects also join a case when it receives them. A consume entry's `objects` names types whose values in the message
-are IDs of objects of those types, one ID or a list of IDs. When the entry takes a message, at a catch event or a
-message start event, and once per message of a `collect`, those IDs join the case: they are appended to the type's
-list, or set a single type's plain ID. An object joins a case once. A case holds an object of most types once: an ID
+are ids of objects of those types, one id or a list of ids. When the entry takes a message, at a catch event or a
+message start event, and once per message of a `collect`, those ids join the case: they are appended to the type's
+list, or set a single type's plain id. An object joins a case once. A case holds an object of most types once: an id
 it already holds, received again or named twice in one message, is ignored. A type named like a catalogue of the
-process's organization is the exception: its list keeps every ID, repeats included, since a repeat is one unit more
-of the object (see docs/catalogue.md, "References with an objects section"). A single type holds one object, and
+process's organization is the exception: its list keeps every id, repeats included, since a repeat is one unit more
+of the object (see docs/catalogue.md, "References"). A single type holds one object, and
 another one stops the run with an error naming the process, the case, the type and the event, as for a created
 one.
 A message without the value adds nothing and gives one warning per entry and type. A message start event that is
 also a `created_by` both receives and creates. Catalogue objects a reference picks join the case at its start (see
-docs/catalogue.md, "References with an objects section"). The engine records every object joining a case,
-created, received, or picked, with the case, type, ID, element, time, and how it joined. A received object keeps
+docs/catalogue.md, "References"). The engine records every object joining a case,
+created, received, or picked, with the case, type, id, element, time, and how it joined. A received object keeps
 the values its consume entry's `object_attributes` names, from the message's objects part ([messaging.md](messaging.md),
 "Objects in messages"); a picked object has no attribute values in the table.
 
@@ -242,8 +280,8 @@ pass the engines to `run_multiprocess_simulation(config, log_out_path, extra_eng
 
 **Merged log.** With `log_out_path`, the events of every configured process are written to one CSV,
 sorted by start time. The first column is the process name; the other columns are the union of the
-processes' log columns (`case_id`, the case's number in its process, e.g. 7 for `order-7`, `activity`,
-`enable_time`, `start_time`, `end_time`, `resource`, plus attribute and batch columns where a model has them). A process leaves blank the columns it
+processes' log columns (`case_id`, the case's number within that process, `activity`, `enable_time`,
+`start_time`, `end_time`, `resource`, plus any attribute and batch columns). A process leaves blank the columns it
 doesn't produce. Extra engines get no log writer, so their events aren't in the merged log.
 
 **OCEL 2.0 output.** With `ocel_out_path` (`--ocel_out_path` on the command line), the run is also
@@ -251,7 +289,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 `pm4py.read_ocel2_json`:
 
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
-  links it. The creating process supplies its type, its original ID, and each attribute value with the time it
+  links it. The creating process supplies its type, its original id, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
 - **Events of every process.** Each task completion and each message event links the objects its case holds. A
   process without an `objects` section writes its events as one with an empty section, linking nothing. There are no
@@ -259,7 +297,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the string,
   the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or without a `default`
   at an element `by_activity` doesn't list, the type's name. A type's `link_events` limits its links to those element
-  IDs. With `[]`, the event still appears and has no link to that type. A catalogue object that joins a case is written
+  ids. With `[]`, the event still appears and has no link to that type. A catalogue object that joins a case is written
   like the other catalogue objects.
 - **Relationships:** an object's links to other objects, from the `o2o` links of an `objects` section's types (see
   above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue's
@@ -284,10 +322,8 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 
 **Objects without events: the catalogue.** Some objects never have events of their own: customers,
 products, suppliers. An organization's `catalogues` declare them (each a list or a generated pool), shared by
-its processes, and each of a process's `references` says that one of its attributes' value
-is the id of an object of one of its organization's catalogues, and, with `pick`, chooses the value when a case
-is created. A process
-never refers to another organization's catalogue: what it knows of another organization's objects comes in
+its processes. Each reference picks objects when a case starts. The process declares links in its settings
+under `objects`. A process learns about another organization's objects through
 messages. Each catalogue object is written once, whichever processes link it.
 The catalogue's objects are written with the catalogue name as type. All keys, with examples, the Order
 Management configuration as a worked example, and every error and warning are in
@@ -298,7 +334,8 @@ start or end event) writes an OCEL event of its own per case, element and moment
 after the event's BPMN name (its id without one), and that event links the objects its case holds, as a task's does:
 
 - **Publishing** (throw or end event): one event for the messages a case sends at once. In Order Management,
-  place order sends ItemOrdered ×3, so it writes one event. With `fan_in`, each member writes its own event for its
+  place order sends one ProductOrdered per product and writes one event. With `fan_in`, each member writes its own
+event for its
   part.
 - **Claiming** (start or catch event): one event per moment the case takes messages. Items received collecting
   ItemPicked ×6 writes one event if the 6 come at once, or one per arrival, all enabled when the package began
@@ -311,27 +348,28 @@ The CSV log stays a log of tasks: message events are only in the OCEL file.
 `RunReport.to_dict()` gives it as plain lists and dicts with times as ISO strings, which is what
 `--report_out_path` saves:
 
-| Field              | Content                                                                                                                                                                                                                  |
-|--------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `executed`         | (time, process) for every step                                                                                                                                                                                           |
-| `published`        | every message, as stamped by the orchestrator; its `objects` only when it isn't empty                                                                                                                                    |
-| `copies`           | (message id, group) for every copy put in the pool                                                                                                                                                                       |
-| `claims`           | (message id, process, time) for every claim                                                                                                                                                                              |
-| `discards`         | (message id, process, time) for every discard                                                                                                                                                                            |
-| `unclaimed`        | (group, message) for the copies still in the pool at the end                                                                                                                                                             |
-| `warnings`         | the orchestrator's warnings: a message nobody but its publisher subscribes to; a message every recipient discarded                                                                                                       |
-| `stalled`          | (process, `StalledCase`) for every case still waiting for a message at the end                                                                                                                                           |
-| `engine_warnings`  | (process, warning) for the warnings raised inside each engine                                                                                                                                                            |
-| `discarded_counts` | discards per (message type, process)                                                                                                                                                                                     |
-| `message_records`  | per message, in publishing order: who published it and who took it (see below)                                                                                                                                           |
-| `quotes`           | per quote type, how often each outcome came: `accepted`, `declined`, `canceled`, `cancel_too_late`, `modified_accepted`, `modified_declined`, `declined_as_second`                                                       |
-| `broken_promises`  | per quote type: `count` of the portions that moved on after their quote's `ready_by`, `average_late`, `most_late`; `undelivered`, the portions past their `ready_by` not moved on by the end, `most_overdue` (see below) |
+| Field | Content |
+|---|---|
+| `executed` | (time, process) for every step |
+| `published` | every message, as stamped by the orchestrator; its `objects` only when it isn't empty |
+| `copies` | (message id, group) for every copy put in the pool |
+| `claims` | (message id, process, time) for every claim |
+| `discards` | (message id, process, time) for every discard |
+| `unclaimed` | (group, message) for the copies still in the pool at the end |
+| `warnings` | Messages with no other subscribers or discarded by all recipients |
+| `stalled` | (process, `StalledCase`) for every case still waiting for a message at the end |
+| `engine_warnings` | (process, warning) for the warnings raised inside each engine |
+| `discarded_counts` | discards per (message type, process) |
+| `message_records` | per message, in publishing order: who published it and who took it (see below) |
+| `quotes` | Outcome counts per quote type (see below) |
+| `broken_promises` | Late and undelivered portions per quote type (see below) |
 
 A `StalledCase` has `case_id` (the case's number, as in the CSV log's `case_id` column), `event_id` (the
 catch event it waits at, or the event-based gateway for a case waiting in a race, reported once with the types of
 all its message branches), `message_types` (the types it waits for: any one of them resumes it), `waiting_since`,
 and `collected` of `needed` (how many messages it had collected there of the ones it needed; more than one
-with `collect`, see [messaging.md](messaging.md)). The "discarded by every recipient" warning appears even when the discard
+with `collect`, see [messaging.md](messaging.md)). The "discarded by every recipient" warning appears even when the
+discard
 is expected, for example a shipment for an order that was canceled.
 
 **Quotes in the report.** `quotes` and `broken_promises` are only in the report of a run with quotes, so a run
@@ -359,7 +397,7 @@ boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publish
   has no claimers.
 - **quotes**: a reply's publisher is the orchestrator (`process` `orchestrator`, `case_id` null, no element) and
   its claimer the case that caught it; a quote's or modify's claimers are the items that took its lines, at the
-  moment their portion moved on, so the OCEL links each item to the order as for an ordinary message. A case that
+  moment their portion moved on. The warehouse settings define the links. A case that
   ends with an open quote publishes its cancel where it ended, at the end event (or the terminate end event, or
   the timer's branch it was on), not at the cancel's own throw event, which it never passed.
 
@@ -403,11 +441,11 @@ its `source` process and the `time` of the step that published it; it never read
 a copy; the round itself is the same for every policy (only subscribed members, never the publisher or a member
 that discarded the copy, one by one, the first claim wins, a PENDING answer passes it to the next):
 
-| Policy           | The order of the members asked                                             | Example                                                                                    |
-|------------------|----------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
-| random (default) | a fresh shuffle                                                            | Tartu or Tallinn first, 50/50                                                              |
-| `weighted`       | the first member drawn by weight, then the next by weight among those left | `{"weighted": {"TartuWarehouse": 8, "TallinnWarehouse": 2}}`: Tartu first in 80% of offers |
-| `preferred`      | a fixed ranking, the fallback chain                                        | `{"preferred": ["TartuWarehouse", "RigaWarehouse", "TallinnWarehouse"]}`                   |
+| Policy | The order of the members asked | Example |
+|---|---|---|
+| random (default) | a fresh shuffle | Tartu or Tallinn first, 50/50 |
+| `weighted` | Draw by weight from remaining members | Weights of 8 and 2 give Tartu an 80% chance to go first |
+| `preferred` | Fixed ranking | Try Tartu first, then Tallinn |
 
 - **A weight is a preference, not a quota:** it says how often a member is asked first. Weights are relative
   (8 and 2 mean 80% and 20%), and members with weight 0 are asked last, in random order. A member that discards
@@ -448,10 +486,10 @@ get ids of their own (`l1`, `l2`, ...), but it isn't put in the pool. In the sam
 Asking, comparing, and booking happen at one moment, so no answer is stale. `load_balancing` plays no part: it
 orders the offers of ordinary messages only.
 
-| Reply                          | Attributes                                                                                  |
-|--------------------------------|---------------------------------------------------------------------------------------------|
+| Reply | Attributes |
+|---|---|
 | accepted, e.g. `QuoteAccepted` | `request`, `ready_by`, and `portions` (how many members hold lines) |
-| declined, e.g. `QuoteDeclined` | `request`; `earliest`, when every line could be ready, or `None` when some line has no slot |
+| Declined | `request` and `earliest`, the first feasible time or `None` if any line has no slot |
 
 Replies are ordinary messages, published by the orchestrator: their source is `orchestrator`, and they are routed
 like any message, in the same step; the requester catches them with a condition on `request`. A process named
@@ -459,7 +497,7 @@ like any message, in the same step; the requester catches them with a condition 
 the orchestrator under that name`). A quote without lines is accepted at once, ready by its own time, with
 `portions` 0 and a warning (`ItemQuote m1 from Sales has no lines`).
 
-The reply's `request` is the ID of the quote's named single object.
+The reply's `request` is the id of the quote's named single object.
 
 **The book.** The orchestrator keeps each quote by its requesting process, the requester's object, and the quote
 type: its state, its limit date, and which member holds each line, booked by which message. It never learns that
@@ -468,7 +506,7 @@ message that reserved the lines there) when a second quote, a modify, or a cance
 and the quote is locked; every portion, and it is complete.
 
 - **A second quote** of the same type from a case whose quote is open, nothing of it moved on, is declined at
-  once, with a warning (`order-7 already has an open ItemQuote; use modify`). After a decline, or once something
+  once, with a warning to use modify. After a decline, or once something
   of the first has moved on, as for an order that loops and quotes again, the second is answered as usual and
   replaces the first.
 - **A modify** (a message of the quote's modify type, with its new list) is declined once some portion has moved
@@ -477,8 +515,7 @@ and the quote is locked; every portion, and it is complete.
   kept and added lines, checked against the original limit date. Within it, the dropped lines are released, the
   added ones reserved, and the reply is accepted, with the new `ready_by` and `portions`; otherwise nothing
   changes and it is declined, with `earliest`. After a declined quote, a modify is a fresh quote of its list
-  against the original limit date; without a quote before it, it is declined, with a warning (`order-7 has no
-  ItemQuote to modify`).
+  against the original limit date. A modify without a previous quote is declined with a warning.
 - **A cancel** (a message of the cancel type) releases every line at its member (`release()`), unless some
   portion has moved on: then it is too late, and nothing is released. A cancel of a declined, complete, or
   unknown quote does nothing. A cancel gets no reply. A case that ends with an open quote cancels it
@@ -500,22 +537,26 @@ Orchestrator Protocol (kept outside this repository). In code it is the `Simulat
 `prosimos/orchestration/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
 add another kind of engine, implement these nine methods.
 
+Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
+assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
+`<type>-<16 hex>`. A received or picked object keeps its original id.
+
 Each engine is a black box: no process may read or change another process's cases, queues,
 resources, attributes or logs, and the orchestrator doesn't look inside engines either. Anything
 that passes between processes is a message: it leaves an engine as the result of `step()` and enters
 another through `deliver()`. Engines never call the orchestrator.
 
-| Method                            | Returns                                                                     | Called                                  |
-|-----------------------------------|-----------------------------------------------------------------------------|-----------------------------------------|
-| `subscriptions()`                 | list of message types                                                       | once, at the start                      |
-| `next_event_time()`               | date and time, or `None`                                                    | before every step                       |
-| `step()`                          | list of published messages                                                  | to perform one event                    |
-| `deliver(message, now)`           | `CLAIMED`, `DISCARDED` or `PENDING`                                         | to offer one message to an engine       |
-| `estimate(message, now)`          | its slots: per line id, when the engine could have it ready                 | to ask a member about a quote           |
-| `moved(message, now)`             | `True` or `False`: whether some line of the quote has already moved on here | to ask a member holding a quote's lines |
-| `reserve(message, line_ids, now)` | nothing                                                                     | to book a quote's lines at a member     |
-| `release(message, line_ids, now)` | nothing                                                                     | to free lines a member booked           |
-| `finish()`                        | an `EngineReport`                                                           | once, after the loop stops              |
+| Method | Returns | Called |
+|---|---|---|
+| `subscriptions()` | list of message types | once, at the start |
+| `next_event_time()` | date and time, or `None` | before every step |
+| `step()` | list of published messages | to perform one event |
+| `deliver(message, now)` | `CLAIMED`, `DISCARDED` or `PENDING` | to offer one message to an engine |
+| `estimate(message, now)` | Earliest ready time per line id | Ask a member about a quote |
+| `moved(message, now)` | Whether any line has moved on here | Check a reservation |
+| `reserve(message, line_ids, now)` | nothing | to book a quote's lines at a member |
+| `release(message, line_ids, now)` | nothing | to free lines a member booked |
+| `finish()` | an `EngineReport` | once, after the loop stops |
 
 The first four are the messaging calls; `estimate()`, `moved()`, `reserve()`, and `release()` are the quote
 calls, for a process that asks the members of a group whether they could deliver. Like `deliver()`, they take
@@ -564,8 +605,8 @@ its items take in order, and returns a freed line's item to the shelf ([messagin
 **`finish()`**: called once on every engine after the loop stops, i.e. when no engine has a next
 event. It returns an `EngineReport` with the engine's stalled cases, the warnings it raised during the
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
-the message id, object id, element id, and the end's `activity`, `at`, and `enabled`),
-its cases as objects, the objects it created (`created_objects`), the element id of each log row
+the message id, case id, element id, and the end's `activity`, `at`, and `enabled`),
+the objects it created (`created_objects`), the element id of each log row
 (`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
 of each log row's event among the events at its time (`logged_orders`), and each type's `link_events`,
 and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).

@@ -24,8 +24,9 @@ class Pick:
     generator is its own (seed, process, attribute), so it doesn't change the engine's other draws."""
 
     def __init__(self, name: str, ids: List[str], weights: Optional[List[float]], seed: Optional[int], process: str,
-                 quantity: Union[None, int, QuantityFrom] = None):
+                 quantity: Union[None, int, QuantityFrom] = None, *, description: Optional[str] = None):
         self.name, self._ids, self._weights, self.quantity = name, ids, weights, quantity
+        self._description = description or f"the {name} pick"
         self.last = None  # the id picked for the latest case
         self._drawn_quantity = None  # the value of quantity's attribute drawn for the latest case
         self._warned = False
@@ -58,7 +59,7 @@ class Pick:
         if not self._warned:
             self._warned = True
             warning_logger.add_warning(f"{self.quantity.case_attribute} is {self._drawn_quantity!r}, no whole number "
-                                       f"of at least 0; the pick of {self.name} picks one")
+                                       f"of at least 0; {self._description} picks one")
         return 1
 
 
@@ -97,7 +98,8 @@ def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[
     for reference in spec.references:
         ids = [obj.id for obj in catalogues[reference.catalogue]]
         weights = None if reference.pick == "uniform" else [dict(reference.pick).get(object_id, 0) for object_id in ids]
-        pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity)
+        description = f"the {reference.catalogue} pick (reference {reference.number + 1} of {spec.name})"
+        pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity, description=description)
         picks.append(pick)
         for name, source in reference.with_attributes:
             function, attribute, initial = ((source.function, source.source, source.initial)

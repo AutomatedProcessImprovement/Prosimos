@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from prosimos.orchestration.catalogue.model import QuantityFrom
-from prosimos.orchestration.catalogue.picks import Pick
+from prosimos.orchestration.catalogue.picks import Pick, picks_of
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
@@ -117,17 +117,20 @@ def test_a_quantity_read_from_an_attribute_takes_the_value_drawn_for_the_same_ca
     assert [(quantity, len(products)) for quantity, products in drawn] == [(3, 3), (1, 1), (4, 4)]
 
 
-def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(monkeypatch):
+def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(monkeypatch, tmp_path):
     warnings = []
     monkeypatch.setattr("prosimos.orchestration.catalogue.picks.warning_logger.add_warning", warnings.append)
-    items = _Drawn("items", [2.5, -1])
-    pick = Pick("products", ["a", "b"], None, seed=1, process="P", quantity=QuantityFrom("items"))
+    items = _Drawn("item_count", [2.5, -1])
+    config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
+    _, pick = picks_of(config.processes[0], config.seed, config.catalogue, timetable=None)
     pick.read_quantity_from(items)
 
     picked = [(items.get_next_value(), pick.get_next_value())[1] for _ in range(2)]
 
     assert [len(products) for products in picked] == [1, 1]
-    assert warnings == ["items is 2.5, no whole number of at least 0; the pick of products picks one"]
+    assert warnings == [
+        "item_count is 2.5, no whole number of at least 0; the product pick (reference 2 of Sales) picks one"
+    ]
 
 
 # in a run: Sales picks one product per item, the quantity read from item_count, which sales.json draws

@@ -14,11 +14,11 @@ subscribes to nothing.
 
 ## BPMN: where
 
-| BPMN element                                        | Meaning                                   |
-|-----------------------------------------------------|-------------------------------------------|
-| intermediate message throw event, message end event | the case publishes a message here         |
-| intermediate message catch event                    | the case waits here for a message         |
-| message start event                                 | a message starts a new case               |
+| BPMN element | Meaning |
+|---|---|
+| intermediate message throw event, message end event | the case publishes a message here |
+| intermediate message catch event | the case waits here for a message |
+| message start event | a message starts a new case |
 
 An event is a message event when it has a `messageEventDefinition`.
 
@@ -40,18 +40,40 @@ Start ──> Place order ──> (Throw_OrderPlaced) ──> (Catch_Shipment) �
                               OrderPlaced             Shipment of this order
 ```
 
+From `testing_scripts/assets/order_routing/sales.json`
+
 ```json
-"objects": {"order": {"created_by": "Place_Order", "single": true}},
-"messages": {
-  "publish": [
-    {"event_id": "Throw_OrderPlaced", "type": "OrderPlaced",
-     "attributes": ["order", "city"]}
-  ],
-  "consume": [
-    {"event_id": "Catch_Shipment", "type": "Shipment",
-     "condition": [[{"attribute": "order", "comparison": "=",
-                     "case_attribute": "order"}]]}
-  ]
+{
+  "messages": {
+    "publish": [
+      {
+        "event_id": "Throw_OrderPlaced",
+        "type": "OrderPlaced",
+        "attributes": [
+          "order",
+          "city"
+        ]
+      }
+    ],
+    "consume": [
+      {
+        "event_id": "Catch_Shipment",
+        "type": "Shipment",
+        "objects": [
+          "shipment"
+        ],
+        "condition": [
+          [
+            {
+              "attribute": "order",
+              "comparison": "=",
+              "case_attribute": "order"
+            }
+          ]
+        ]
+      }
+    ]
+  }
 }
 ```
 
@@ -59,85 +81,59 @@ Start ──> Place order ──> (Throw_OrderPlaced) ──> (Catch_Shipment) �
 message carries (optional, default none). Their values are copied from the case when it passes the
 event. In a process with an `objects` section, `attributes` may also name any of its object types, created,
 received, or picked, and the message carries the case's value for it: a single type's plain id, else the type's
-list (a catalogue type's with its repeats). Sales sends the ID of the order it created at Place order, so that the
+list (a catalogue type's with its repeats). Sales sends the id of the order it created at Place order, so that the
 shipment can name it. See "Objects in messages" for the values of those objects.
 
 **consume**: each entry names a catch event (or the start event, see "Processes started by
 messages"), the message `type` it accepts, and an optional `condition`; without one, any message of
 that type is accepted. The process subscribes to every type listed under `consume`.
 
-**copy** (optional, on any `consume` entry) maps case attributes to message attributes: when the
-entry accepts a message, the listed message attributes are written into the case.
-`"copy": {"order_id": "order"}` sets the case's `order_id` to the message's `order`; `source`
-can be copied too. A copied name counts as declared, so the process can publish it later (e.g.
-`Shipment{order_id}`).
+**copy** maps destination case attributes to message fields, including `source`. A message start sets
+values after the case draws its attributes. A catch updates the waiting case on each claim. Missing fields
+leave the value unchanged, with one warning per event and attribute. Copy targets are available to gateways,
+conditions, later messages and the CSV log. A column stays blank until its attribute has a value.
 
-- **At a start event**, the values go into the new case, on top of its drawn case attributes, before
-  it starts: the Tartu warehouse's case gets `order_id = order-3` and later publishes
-  `Shipment{order_id: order-3}`.
-- **At a catch event**, they go into the waiting case that claims the message, at the time of the
-  claim, replacing earlier values. Sales waiting for `Shipment{order_id, tracking_no}` with
-  `"copy": {"tracking_no": "tracking_no"}` can then publish `OrderClosed{order, tracking_no}`.
+For example, Warehouse copies the customer value but receives the product and order as objects.
 
-Copied values are ordinary case attribute values from then on: later gateways, conditions,
-published messages and the log see them. To make a copied value such as a customer id an OCEL object,
-see [catalogue.md](catalogue.md). Every copy target gets a column in the event log, even when
-it isn't a declared attribute (like the warehouse's `order_id`); the cell stays empty until a value
-is copied. A message without one of the listed attributes
-leaves that case attribute unchanged, with one warning per event and attribute.
+From `testing_scripts/assets/order_management/warehouse.json`
+
+```json
+{
+  "event_id": "Start_Item",
+  "type": "ProductOrdered",
+  "objects": [
+    "product",
+    "order"
+  ],
+  "copy": {
+    "customer": "customer"
+  }
+}
+```
 
 **append** (optional, on any `consume` entry) keeps every value instead of the last one. With `collect`,
-`copy` overwrites: a package that collected items 12, 17 and 23 only remembers 23. `append` maps case
-attributes to message attributes like `copy`, but adds the message attribute's value of every claimed
-message to a list in the case. In Order Management, each item sends its own id, `item`, and a package that
-appends it keeps them all:
-
-```
-warehouse.json:  "publish": [{"event_id": "End_Picked", "type": "ItemPicked", "attributes": ["item", "customer"], ...}]
-packaging.json:  "consume": [{"event_id": "Catch_Items", "type": "ItemPicked", ..., "append": {"item_ids": "item"}}]
-```
-
-After the collect, `item_ids = ["item-12", "item-17", "item-23"]`, in claim order.
+each claim adds a value in claim order. Appending an id alone does not join the object to the case.
 
 - Each message carries one value; the list exists only inside the receiving case.
 - The list starts empty when the case is created, and grows by one value per claimed message, at a start
   event (the message that starts the case) and at a catch event alike. A message without the attribute adds
   nothing, with one warning per event and attribute.
 - The list is an ordinary case attribute value: messages can publish it, and the log has a column for it,
-  holding the list as JSON text, e.g. `["item-12", "item-17"]` (`[]` before the first claim).
-- If the list holds catalogue ids, a reference on it links each of them ([catalogue.md](catalogue.md), "A list
-  of ids").
+  holding the list as JSON text (`[]` before the first claim).
 - An appended attribute can't also be in the entry's `copy`, in another entry's `copy` (which would
   overwrite the list), or in the process's `case_attributes` (whose value is drawn, not a list that starts
   empty).
 
 **aggregate** (optional, on any `consume` entry) writes a value computed over the messages claimed into
-the case: `sum`, `count`, `min` or `max` of a message attribute. A package's weight is the sum of its
-items' weights:
-
-```
-packaging.json:  "consume": [{"event_id": "Catch_Items", ..., "aggregate": {"weight": {"sum": "weight"}}}]
-```
-
-With items weighing 1.2, 0.8 and 2.1, the package weighs 1.2 after the first claim, then 2.0, then 4.1.
+the case. Apply `sum`, `count`, `min`, or `max` to a flat message attribute. To total values attached to
+objects, use a computed object attribute as in Order Management's package (see "Objects in messages").
 
 - The value is updated at every claim, so it is right after the last one. Entries aggregating into the same
   case attribute share its values, as with `append`: in a package started by its first item and collecting
   the rest at a catch event, the first item counts too. Each must use the same function.
-- A sum or count starts at 0 when the case is created; a min or max has no value until the first message. The
-  OCEL output leaves the starting 0 out, and writes only the last of several values at the same moment
-  ([orchestrator.md](orchestrator.md), "Output").
-- **initial** (optional, next to the function) is a number already in the pile before any message: the case
-  starts with it, and the function works over it and the messages claimed. A count adds the messages to it; a
-  sum, min or max takes it as one more value, so for a min it works as a ceiling, for a max as a floor. A
-  package that weighs 0.5 empty:
-
-  ```
-  "aggregate": {"weight": {"sum": "weight", "initial": 0.5}}
-  ```
-
-  With items weighing 1.2, 0.8 and 2.1, it weighs 0.5 when created, then 1.7, 2.5 and 4.6. It is still a
-  starting value no message wrote, so the OCEL output leaves it out until the first message, as the starting 0.
+- A sum or count starts at zero. A minimum or maximum has no value until the first claim.
+- An optional numeric `initial` supplies a starting value. A count adds the number of messages to it.
+  For a minimum it acts as a ceiling and for a maximum as a floor.
   Any number, negative too; every entry aggregating into one attribute gives the same initial, or none.
 
   | Function | `"initial": 5`, messages 476 and 99.99         | `"initial": 5`, no messages |
@@ -158,32 +154,16 @@ With items weighing 1.2, 0.8 and 2.1, the package weighs 1.2 after the first cla
 
 **Starting fresh on a loop back.** A case that reaches a catch event it already reached before, back through a
 loop, starts the `append` lists and `aggregate` values of that event's entries over: `[]`, or the aggregate's
-`initial` (0 for a sum or count without one, no value for a min or max), as at the first wait, and a `with` over a
-restarted list follows it ([catalogue.md](catalogue.md)). A truck that loads packages, delivers them, and comes back
-for more takes P1, P2 and P3 (30 kg) in round 1, and in round 2 `package_ids = ["P4", "P5"]` and `load = 12`, not
-the five and 42. Values other entries, `copy`, or `with` wrote otherwise stay as they are. There is no setting: a
-running total across rounds would need an attribute of its own.
+`initial` (0 for a sum or count without one, no value for a min or max), as at the first wait.
+Other entries' values and copied attributes stay as they are.
 
 **capacity** (optional, on a catch event's entry) says how many waiting cases one message resumes, as a
 min and a max, the mirror of `collect`: while fewer than min cases are waiting, the message waits; with min
 waiting, it resumes them and any others waiting, up to max, oldest first. It never waits to fill up to max.
 Without `capacity`, a message resumes one case.
 
-```
-"capacity": {"min": 2, "max": 4}                   each bound a number, or {"attribute": ...} read from the message
-"capacity": {"min": 2}                             without max: no limit
-"capacity": 2                                      (1, 2)
-"capacity": {"attribute": "capacity"}              (1, capacity)
-```
-
-For example, orders waiting at the dock and a truck taking at least 2 of them, up to its capacity:
-
-```json
-{"event_id": "Catch_Truck", "type": "Truck",
- "condition": [[{"attribute": "dock", "comparison": "=", "value": "Tartu"}]],
- "capacity": {"min": 2, "max": {"attribute": "capacity"}},
- "objects": ["truck"]}
-```
+A number or a message `attribute` specifies the maximum, with a minimum of one. Use `min` and optional
+`max` for explicit bounds. Each can be a number or a message attribute. Omitting `max` removes the limit.
 
 **collect** (optional, on a catch event's entry) says how many matching messages a case claims there
 before it continues, as a min and a max: the case waits until it has claimed min messages; at that moment
@@ -191,31 +171,37 @@ it also takes every other matching message offered then, up to max, and continue
 up to max; to wait for more but leave after a while, race the catch event with a timer (see "Races at
 event-based gateways"). Without `collect`, one message is enough.
 
-```
-"collect": {"min": 2, "max": 5}                   each bound a number, or {"case_attribute": ...} read from the case
-"collect": {"min": {"case_attribute": "items"}}   without max: no limit
-"collect": 3                                      (3, 3)
-"collect": {"case_attribute": "items"}            (items, items)
-"collect": "all"                                  (1, no limit): the next message, and every other one offered then
-"collect": 0                                      (0, 0): passes straight on
-```
-
-For example, an order waiting until an `ItemReady` has come for each of its items:
-
-```json
-{"event_id": "Catch_Items", "type": "ItemReady",
- "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]],
- "collect": {"case_attribute": "items"}}
-```
+A number or a `case_attribute` specifies an exact count. Zero passes immediately. Explicit `min` and
+`max` bounds can each use a number or a case attribute. Omitting `max` removes the limit. The value
+`all` takes the next matching message and all other matches offered then.
 
 **same** (optional, with `collect`) lists message attributes that every message a case collects there must
 share: the first message it claims (the oldest waiting, or the first to arrive) sets their values, and every
 later one must have the same. It works with any min and max. For example, a package taking the oldest
 waiting item and then all waiting items of the same customer:
 
+From `testing_scripts/assets/order_management/packaging.json`
+
 ```json
-{"event_id": "Catch_Items", "type": "ItemPicked",
- "collect": "all", "same": ["customer"], "copy": {"customer": "customer"}}
+{
+  "event_id": "Catch_Items",
+  "type": "ItemPicked",
+  "collect": "all",
+  "same": [
+    "customer"
+  ],
+  "copy": {
+    "customer": "customer"
+  },
+  "objects": [
+    "item"
+  ],
+  "object_attributes": {
+    "item": [
+      "weight"
+    ]
+  }
+}
 ```
 
 With items i1, i4 and i7 of customer c3 and i2 of customer c8 waiting, in that order, a package takes i1, i4
@@ -223,41 +209,34 @@ and i7; i2 stays for the next package. A message without one of the listed attri
 warning per event and attribute.
 
 **fan_out** (optional, on a `publish` entry) publishes several messages at once, one per object: a
-fixed number such as `3`, or `{"case_attribute": "items"}` to read it from the case when it passes the
+fixed number such as `3`, or a `case_attribute` to read it from the case when it passes the
 event. Without it, the entry publishes one message. `index` is a reserved name for the message's
-number, 1..N, and can only be listed on an entry with `fan_out`; together with the order's ID it identifies
-the item (item 2 of the order), e.g. for the receiver to copy into its new case. For example, an order
-announcing each of its items, so that Picking starts one case per item:
+number, 1..N, and can only be listed on an entry with `fan_out`; together with the order's id it identifies
+the item (item 2 of the order). The receiver can copy this number.
+
+For a list, specify `list` and `as`. Each message includes its entry under the `as` name. The list can
+come from a copy, an append, a reference, or a type held by the case. Order Management sends one
+ProductOrdered per product, including repeated picks.
+
+From `testing_scripts/assets/order_management/sales.json`
 
 ```json
-{"event_id": "Throw_Items", "type": "ItemOrdered",
- "fan_out": {"case_attribute": "items"},
- "attributes": ["order", "index"]}
+{
+  "event_id": "Throw_ItemOrdered",
+  "type": "ProductOrdered",
+  "fan_out": {
+    "list": "product",
+    "as": "product"
+  },
+  "attributes": [
+    "order",
+    "customer"
+  ]
+}
 ```
 
-This is how an object-centric event log records it: one event (e.g. Place order) linked to N new
-objects. A loop publishing one message per round would put N extra events and a counter task into
-the log, and would be discovered as a loop rather than as one event creating N objects. The fan-out
-stays on the sending side: a start event still starts exactly one case per message.
-
-The third form, `{"list": <case attribute>, "as": <attribute name>}`, is the mirror of `append`: it
-publishes one message per entry of a list in the publishing case, each carrying its own entry under the
-name `as`. The list is one that `append` filled, one copied from a message that carried a list, or one picked
-by a reference with `quantity` ([catalogue.md](catalogue.md), "Quantity"), as Order Management's Sales sends one
-`ItemOrdered` per product it picked, or an object type's list, where a catalogue type's repeats each send a
-message of their own. For example, a package telling each of its items that it was packed, while
-each item waits for its own:
-
-```
-packages.json:      "publish": [{"event_id": "Throw_Packed", "type": "Packed",
-                                 "fan_out": {"list": "item_ids", "as": "item_id"}, "attributes": ["package", "index"]}]
-packed_items.json:  "consume": [{"event_id": "Catch_Packed", "type": "Packed",
-                                 "condition": [[{"attribute": "item_id", "comparison": "=", "case_attribute": "item"}]]}]
-```
-
-With `item_ids = ["item-0", "item-1", "item-2"]`, the package publishes 3 messages:
-`Packed{package: package-0, index: 1, item_id: item-0}`, then `index: 2, item_id: item-1` and
-`index: 3, item_id: item-2`, in the order of the list. Each item takes the one with its own id.
+The throw writes one OCEL event. Each message starts a separate Warehouse case. Its start event creates
+an item and links it to the received order and product.
 
 - `as` is added to every message; it isn't listed in `attributes`, and can't be `index`.
 - `index` is the entry's position, 1..N, as with the other forms; list it in `attributes` to send it.
@@ -265,36 +244,48 @@ With `item_ids = ["item-0", "item-1", "item-2"]`, the package publishes 3 messag
 
 **fan_in** (optional, on a `publish` entry) is the mirror of `fan_out`: the parts of several cases make one
 message. Each case that passes the event hands in its part and moves on, and a group's message goes out once
-it has `fan_in` parts: a fixed number, or `{"case_attribute": "items"}`, read from the case. With `same`, the
+it has `fan_in` parts: a fixed number, or a `case_attribute`, read from the case. With `same`, the
 cases with the same values of its attributes form a group, one group per value. Without it, all parts of the
-entry form one group at a time ("any 5 parcels"); once it is sent, the next part opens a new group. For
-example, the items of an order, picked separately, sending one `OrderPicked` once all of them are picked:
+entry form one group at a time. Once sent, the next part opens a new group. In Stock Reservation each
+warehouse sends one shipment per portion, grouping by order.
+
+From `testing_scripts/assets/stock_reservation/tartu_warehouse.json`
 
 ```json
-{"event_id": "Throw_OrderPicked", "type": "OrderPicked",
- "fan_in": {"case_attribute": "items"}, "same": ["order_id"],
- "attributes": ["order_id", {"item_ids": "item"}, {"total_weight": {"sum": "weight"}}]}
+{
+  "event_id": "Throw_Shipment",
+  "type": "Shipment",
+  "fan_in": {
+    "case_attribute": "portion_size"
+  },
+  "same": [
+    "order"
+  ],
+  "attributes": [
+    "order",
+    {
+      "item": "item"
+    }
+  ]
+}
 ```
 
 The attributes take the shapes of `copy` and `with` ([catalogue.md](catalogue.md)):
 
 - a plain name, which must be in `same`, is sent once, since every member has the same value; without `same`,
   no attribute is sent by its plain name;
-- `{"weights": "weight"}` sends a list of the members' values, in the order their parts came in;
-- `{"item_ids": "item"}` gathers IDs of the object type `item` in that same order. For a single type, each member
-  contributes its ID if it holds one. For a list type, each member contributes its IDs in list order to one flat list.
-  An empty list contributes no IDs, and repeated IDs are kept;
-- `{"total_weight": {"sum": "weight"}}` sends a function over the members' values: `sum`, `count`, `min` or
-  `max`, with an optional `initial`, as for `aggregate`.
+- a mapping from an output name to a case attribute gathers the members' values in arrival order.
+  In the example, `item` gathers ids of the object type `item` in that same order. For a single type, each member
+  contributes its id if it holds one. For a list type, each member contributes its ids in list order to one flat list.
+  An empty list contributes no ids, and repeated ids are kept;
+- a mapping to a function computes `sum`, `count`, `min`, or `max` with an optional `initial`, as for `aggregate`.
 
-`index` isn't sent: the message is one message, not one of a numbered series. A member's own object goes
-into a list, as `item_ids` above. Each member is a publisher of the message, as for an ordinary message: each
-item's throw event writes an event of its own for its part.
+Each member's throw writes its own event. The combined message has no `index`.
 
 `deadline` (optional, with `fan_in`) sends a group that isn't complete in time with the parts it has:
 `{"weeks" | "days" | "hours": n}`, as for catalogue changes ([catalogue.md](catalogue.md)). A group isn't a case,
 since its members have moved on, so BPMN has nowhere to draw the timer; the deadline is a setting of the entry.
-Its clock starts at the group's first part. With `"deadline": {"hours": 1}`, an order whose items are picked
+Its clock starts at the group's first part. With a one-hour deadline, an order whose items are picked
 at 10:00, 10:40 and 11:20 sends `OrderPicked` with the first two at 11:00; the third opens a new group, which
 is sent at 12:20 with that one item. A part handed in exactly at the deadline is in that message: the deadline
 is inclusive, as a catalogue change is valid from its moment on, inclusive. Like a race timer, a deadline is due
@@ -304,23 +295,19 @@ With a deadline, `fan_in` can also be `{"min": a, "max": b}`, each a whole numbe
 as for `collect`.
 "Wait until 3 parcels are gathered, or leave with what you have after 2 days, but with at least 2":
 
-```json
-"fan_in": {"min": 2, "max": 3}, "same": ["route"], "deadline": {"days": 2}
-```
-
 1. a group with max parts is sent at once;
 2. when the deadline passes with at least min parts, it is sent at the deadline;
 3. when the deadline passes with fewer, it stays open and is sent the moment its min-th part comes in:
 
 ```
-Mon 10:00  parcel-1 -> group opens, deadline Wed 10:00
-Wed 10:00  deadline, only 1 parcel (< min 2) -> keeps waiting
-Wed 16:00  parcel-2 -> min reached after the deadline -> the message goes out at Wed 16:00 with 2
+Mon 10:00  First parcel opens the group. The deadline is Wednesday at 10:00.
+Wed 10:00  Only one parcel has arrived. The group stays open.
+Wed 16:00  The second parcel reaches the minimum. The group sends both parcels.
 ```
 
 A plain number or `case_attribute` means min = max, except that with a deadline min is 1 (any group is sent at
 its deadline). The receiver can tell a short group from a full one by counting its parts, e.g.
-`{"parcels": {"count": "weight"}}` in the attributes.
+the `count` function in the attributes.
 
 Every message end writes its own OCEL event, linking the objects its case holds ([orchestrator.md](orchestrator.md),
 "Message events"); the objects' links to each other come from the `objects` section's `o2o`.
@@ -334,49 +321,37 @@ for all of them, use one catch event per message.
 A condition uses the same format as Prosimos's branch rules: a list of alternatives, each a list of
 terms. A message is accepted when all the terms of at least one alternative hold. Each term reads
 "the message's `attribute` `comparison` X", where X is either a fixed `value` or an attribute of the
-waiting case:
+waiting case.
 
-| Term                                                                          | Reads as                                                 |
-|-------------------------------------------------------------------------------|----------------------------------------------------------|
-| `{"attribute": "source", "comparison": "=", "value": "TartuWarehouse"}`       | the message was published by TartuWarehouse              |
-| `{"attribute": "weight", "comparison": "in", "value": [5, 10]}`               | the message's `weight` is between 5 and 10               |
-| `{"attribute": "order", "comparison": "=", "case_attribute": "order"}`        | the message's `order` is this case's order (correlation) |
-| `{"attribute": "price", "comparison": "<=", "case_attribute": "budget"}`      | the message's `price` is at most this case's `budget`    |
+For example, compare `source` to a process name, check a weight against an inclusive range, or compare
+the order id in the message to the order the case holds.
 
 `attribute` is a message attribute, or `source` for the process that published the message.
 Comparisons are those of branch rules: `=`, `!=`, `<`, `<=`, `>`, `>=` and `in` (with a fixed
 `[low, high]`).
 
-When `case_attribute` names a type in the process's `objects` section, `=` compares object IDs.
-For a single type, the message value must equal the ID the case holds. For a list type, the message
-may carry one ID or a list of IDs. It matches if the case holds at least one of them.
+When `case_attribute` names a type in the process's `objects` section, `=` compares object ids.
+For a single type, the message value must equal the id the case holds. For a list type, the message
+may contain one id or a list of ids. It matches if the case holds at least one of them.
 
-```json
-"condition": [
-  [ {"attribute": "order_id", "comparison": "=", "case_attribute": "order"},
-    {"attribute": "status", "comparison": "!=", "value": "cancelled"} ],
-  [ {"attribute": "source", "comparison": "=", "value": "HeadOffice"} ]
-]
-```
-
-reads: (the shipment is for this case AND isn't cancelled) OR (it comes from HeadOffice).
+For example, the Tartu warehouse accepts either Tartu or Tapa in the city field. See its start event below.
 
 ## Validation
 
 The section is checked when the model is loaded. An invalid section stops loading with an
 `InvalidSimScenarioException` that names the entry, e.g.
-`Invalid 'messages' section: messages.consume[0]: event_id 'Timer_Cancel' is an intermediateCatchEvent, expected an intermediate message catch event`.
+For example, the loader rejects a timer used as a message catch event.
 
 - The section holds only `publish` and `consume`, each a list.
 - No key is unknown: in the section, its entries, their `fan_out`, `fan_in`, `collect` and `capacity`, and
   condition terms. A misspelled key would otherwise be ignored and change the run without any message:
-  `messages.consume[0]: unknown key 'colect'; allowed: aggregate, append, capacity, collect, condition, copy, event_id, object_attributes, objects, same, type`.
+  the loader reports the unknown key and lists the allowed keys.
 - Every `event_id` exists in the BPMN model.
 - A `publish` event is an intermediate message throw event or a message end event.
 - A `consume` event is an intermediate message catch event or a message start event.
 - `type` is a non-empty string.
 - `attributes` is a list of names, each `index` (only with `fan_out`) or a declared case, global or event
-  attribute, and not fan_out's `as`.
+  attribute or an object type. Omit the name supplied by `fan_out` through `as`.
 - `fan_out` is either a whole number of at least 0, `{"case_attribute": <declared attribute>}` or
   `{"list": <declared attribute>, "as": <name other than index>}`, and only on a `publish`
   entry: only throw and end events publish, and a start event starts exactly one case per message.
@@ -399,18 +374,17 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - After an event-based gateway with a branch that waits for a message (a race, see "Races at
   event-based gateways"), every branch is a message catch event or a timer, and no branch has a fixed
   `collect` of 0.
-- A consume entry may declare `"objects": ["item", "order"]`. Each named message field holds one object ID or a list
-  of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. The loader
-  currently only records these names.
-- On a publish entry, `"object_attributes": {"item": ["weight"]}` declares the message values belonging to an
-  object of each named type. Include a single type's ID in `attributes`. For a list type, use `fan_out` over
-  that type's list. A fan-in entry may instead gather a type's ids from its members, e.g. `{"item_ids": "item"}` in
+- A consume entry lists received types in `objects`. Each corresponding message field contains one id
+  or a list of ids. Names must be distinct nonempty strings. On claim the objects join the case.
+- On a publish entry, `object_attributes` declares the message values belonging to an
+  object of each named type. Include a single type's id in `attributes`. For a list type, use `fan_out` over
+  that type's list. A fan-in entry may instead gather a type's ids from its members in
   `attributes`. The process must know each value from creating the object (including its list-entry attribute)
   or from a consume entry for that type. Different types may both name `weight`. Each type's list must contain
   distinct, non-empty names. The mapping defaults to empty.
   The values travel in the message's objects part (see "Objects in messages").
-- On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
-  the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
+- On a consume entry, `object_attributes` identifies values to keep for each received object.
+  Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
   non-empty strings. The mapping defaults to empty.
   The values come from each received object's group in the message's objects part (see "Objects in messages").
   `copy`, `append`, and `aggregate` read only the flat attributes.
@@ -446,12 +420,11 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - `quantity` takes the forms of `fan_out`, a fixed number of at least 1 (a quote of zero lines makes no sense),
   and its `as` isn't `index`; `within` is a period as for a `deadline`, or one unit, weeks, days, or
   hours, with a `case_attribute` that is a declared case, global, or event attribute.
-- A `quote` isn't on an entry with `fan_out` or `fan_in`, and its lines carry neither `index` (a modify matches
+- A `quote` isn't on an entry with `fan_out` or `fan_in`, and its lines include neither `index` (a modify matches
   lines by their attributes) nor `portion_size`, which is reserved for the item's claim, in `attributes` or as
   `as`.
 - A `consume` entry for a quote's accepted or declined type, in the requesting process, has a condition on
-  `request` in every alternative, else it would take the replies to other objects' quotes:
-  `messages.consume[0]: QuoteAccepted at 'Quote accepted' has no condition on request: it would take the replies to other objects' quotes`.
+  `request` in every alternative to avoid taking replies to other objects' quotes.
 - `condition` is a non-empty list of non-empty lists of terms.
 - A term has `attribute`, a known `comparison`, and exactly one of `value` and `case_attribute`;
   `in` takes a fixed `value` `[low, high]`.
@@ -476,14 +449,7 @@ warning per event.
 An entry with `fan_in` publishes nothing for a single case. A case passing its event doesn't wait there: at
 that time it hands in its part, its values of `same` and of the attributes the message lists or computes over,
 and goes on. The part goes on the pile of its group, and the part that completes the pile publishes the one
-message, at its own time:
-
-```
-item-1 picked 10:00 -> hands in its part, moves on
-item-2 picked 11:30 -> hands in its part, moves on
-item-3 picked 14:00 -> hands in its part -> at 14:00:
-                       OrderPicked {order_id: "order-7", item_ids: ["item-1", "item-2", "item-3"], total_weight: 1.7}
-```
+message at its own time. For a portion of three items, the third part triggers one Shipment with all three ids.
 
 - The first part of a group decides its size, and its min and max. A size that isn't a whole number of at
   least 1 (or no value) gives a size of 1 when its part opens a group, so that part goes out alone; a later part
@@ -496,21 +462,72 @@ item-3 picked 14:00 -> hands in its part -> at 14:00:
   per event and attribute; a `min` or `max` over no numbers has no value.
 - A case ended by a terminate end event before it reaches the event hands in no part.
 - At the end of the run, each group still short of its size, or past its deadline and short of its min, is
-  one warning, e.g. `fan-in OrderPicked for order_id order-7: 2 of 3 parts, never sent`, or
-  `fan-in Loaded for route r1: 1 of 3 parts (min 2), never sent`.
+  reported in a warning with the group and the number of parts received.
 
 ### Objects in messages
 
-A message has, next to its flat `attributes`, an objects part: object id -> {attribute: value}. A publish entry's
-`object_attributes` fills it with the values of the objects the message is about, so two objects may send attributes
-with the same name:
+Each process defines objects and links in its settings JSON under `objects`. An object joins a case by
+creation (`created_by` with optional `quantity` and `attributes`), receipt, or catalogue pick. A `single`
+type holds at most one id. Use `link_events` and `qualifier` for event links and `o2o` for object links.
 
+Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
+assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
+`<type>-<16 hex>`. A received or picked object keeps its original id.
+
+The message's flat `attributes` identify objects. Its separate `objects` part maps each id to its values.
+In Order Management, Warehouse sends an item id and customer in the flat attributes. The publish entry's
+`object_attributes` sends the weight under that item's id.
+
+From `testing_scripts/assets/order_management/warehouse.json`
+
+```json
+{
+  "event_id": "End_Picked",
+  "type": "ItemPicked",
+  "attributes": [
+    "item",
+    "customer"
+  ],
+  "object_attributes": {
+    "item": [
+      "weight"
+    ]
+  }
+}
 ```
-warehouse.json:  "publish": [{"event_id": "End_Picked", "type": "ItemPicked", "attributes": ["item", "order"],
-                              "object_attributes": {"item": ["weight"], "order": ["weight"]}}]
 
-ItemPicked {item: "item-7", order: "order-3"}
-  objects: item-7 -> {weight: 0.483}, order-3 -> {weight: 12.0}
+Packaging's consume entry above lists `item` in `objects` and requests its weight in `object_attributes`.
+The package computes its weight from those items and links to them when it is created.
+
+From `testing_scripts/assets/order_management/packaging.json`
+
+```json
+{
+  "objects": {
+    "package": {
+      "created_by": "Create_Package",
+      "single": true,
+      "attributes": {
+        "weight": {
+          "sum": "weight",
+          "of": "item"
+        }
+      },
+      "qualifier": {
+        "default": "shipped package",
+        "by_activity": {
+          "Create_Package": "creates"
+        }
+      },
+      "o2o": {
+        "item": {
+          "qualifier": "contains"
+        }
+      }
+    },
+    "item": {}
+  }
+}
 ```
 
 - A message is about a single type's one object, and with `fan_out` over a type's list, about its own entry of
@@ -520,8 +537,7 @@ ItemPicked {item: "item-7", order: "order-3"}
   in the part. A received object has the values its messages brought, so it can be sent on with them.
 - A fan-in message's objects part is the union of its members' parts, each taken when its member handed in its
   part. A member's part is about the objects of the types named in `same` and of those whose ids the message
-  gathers, its own: a shipment of three items with `"attributes": ["order", {"item_ids": "item"}]` and
-  `"object_attributes": {"item": ["weight"]}` carries three items, each with its own weight.
+  gathers. If several items have weights, each weight stays with its own item id.
 - `copy`, `append`, `aggregate`, and conditions read only the flat attributes. The orchestrator stamps and routes
   the message as any other, without reading or changing its objects part.
 - The run report writes the objects part of a published message only when it isn't empty.
@@ -535,16 +551,13 @@ value; the others stay current. A value equal to the current one adds nothing. R
 known by their ids alone. Their current values are read like a created object's: by a later publish entry's
 `object_attributes`, and by a computed attribute's `of`.
 
-Publishing doesn't change the simulation itself: the log is the same with or without the `publish`
-entries.
-
 ## Waiting
 
 A case reaching a catch event listed under `consume` waits there until a matching message is
 delivered, instead of getting a delay. It needs no `event_distribution` entry; one given anyway is
 ignored, with a warning when the model is loaded (`duration of Catch_Shipment is ignored: it waits
 for a message`). Catch events not listed under `consume` keep their delay drawn from
-`event_distribution`. While a case waits, the process's other cases carry on.
+`event_distribution`. While a case waits, the process's other cases continue.
 
 Each message delivered to the process gets one of three answers:
 
@@ -563,7 +576,7 @@ Each message delivered to the process gets one of three answers:
   "Processes started by messages").
 - **`DISCARDED`**: no case can ever accept it: it fails every condition on the message alone (fixed
   values, `source`), or its condition compares with `=` an object type that stays with the case that created
-  it (no `consume` entry receives that type and no reference picks it), the message names IDs this process
+  it (no `consume` entry receives that type and no reference picks it), the message names ids this process
   created, and no unfinished case holds them. A start event whose condition fails never accepts it either.
 - **`PENDING`**: otherwise, e.g. its case hasn't reached the catch event yet, fewer cases than its
   `capacity` min are waiting, or its case doesn't exist yet in a process started by messages (if it never
@@ -608,8 +621,8 @@ expresses it as **two simple steps through an intermediate case**. The intermedi
 messages (many → one), then publishes one message per target (one → many). For example, a truck
 collects packages, then sends one Shipment per package.
 
-The intermediate case is usually a real object (a truck, a package, a pallet). Making it explicit
-puts it in the log with its own links, and keeps each step readable and discoverable.
+The intermediate process can create an object, such as a truck, and link it to the collected packages
+through its `objects` section.
 
 ## Races at event-based gateways
 
@@ -622,20 +635,9 @@ Order placed --> <event-based gateway>                    <XOR> --> end
                  +--> (timer 6 h)      --> Cancel order --+
 ```
 
-A race needs no new keys: the message branch is listed under `consume` like any catch event, and the timer
-gets its delay from `event_distribution` (model: `testing_scripts/assets/messaging/sales_with_deadline`):
-
-```json
-"messages": {
-  "consume": [
-    {"event_id": "Catch_Shipment", "type": "Shipment",
-     "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]]}
-  ]
-},
-"event_distribution": [
-  {"event_id": "Deadline", "distribution_name": "fix", "distribution_params": [{"value": 21600}]}
-]
-```
+List the message branch under `consume` and set the timer delay in `event_distribution`. In
+`testing_scripts/assets/messaging/sales_with_deadline.json`, the Deadline timer has a fixed delay of
+21,600 seconds.
 
 When a case reaches the gateway, every branch is armed at once: each timer is set to fire after its
 delay (from `event_distribution`, as for any timer), and the case waits at the message branch as at
@@ -694,15 +696,34 @@ the shortest.
 
 A `consume` entry on the model's start event (a message start event) makes messages start the
 process's cases, instead of an arrival schedule. The Tartu warehouse, for example, starts a case for
-every order from Tartu or Tapa and keeps the order's id (model: `testing_scripts/assets/messaging/tartu_warehouse.*`):
+every order from Tartu or Tapa. The order joins the new case at its start.
+
+From `testing_scripts/assets/order_routing/tartu_warehouse.json`
 
 ```json
-"consume": [
-  {"event_id": "Start_Order", "type": "OrderPlaced",
-   "condition": [[{"attribute": "city", "comparison": "=", "value": "Tartu"}],
-                 [{"attribute": "city", "comparison": "=", "value": "Tapa"}]],
-   "copy": {"order_id": "order"}}
-]
+{
+  "event_id": "Start_Order",
+  "type": "OrderPlaced",
+  "objects": [
+    "order"
+  ],
+  "condition": [
+    [
+      {
+        "attribute": "city",
+        "comparison": "=",
+        "value": "Tartu"
+      }
+    ],
+    [
+      {
+        "attribute": "city",
+        "comparison": "=",
+        "value": "Tapa"
+      }
+    ]
+  ]
+}
 ```
 
 A process may have several message start events, each with its own `consume` entry (type,
@@ -718,12 +739,12 @@ events; a kitchen, for example, is opened every morning by its schedule and by e
 in the simulation configuration, and the `arrival_time_distribution` and `arrival_time_calendar` of the
 JSON settings are for the scheduled start only:
 
-| Start events                   | `arrivals` and the arrival settings                                                                     |
-|--------------------------------|---------------------------------------------------------------------------------------------------------|
-| one, scheduled                 | required                                                                                                |
-| message starts only            | `arrivals` not allowed (an error, so nobody thinks it limits anything); the arrival settings not needed |
-| one scheduled + message starts | required, for the scheduled start only                                                                  |
-| two or more scheduled          | a load error: model each schedule as its own process                                                    |
+| Start events | `arrivals` and the arrival settings |
+|---|---|
+| one, scheduled | required |
+| message starts only | Omit `arrivals`. Arrival settings are unnecessary. |
+| one scheduled + message starts | required, for the scheduled start only |
+| two or more scheduled | a load error: model each schedule as its own process |
 
 Each message a start event accepts starts exactly one new case, at the time the message is
 claimed, with its case attributes drawn as usual. A message that a waiting case also accepts goes to
@@ -748,16 +769,12 @@ Item (Picking):  start ItemOrdered (receive order, copy index) -> Pick -> (throw
                         | (catch Cancelled, order = order and index = index) -> Return to stock
 ```
 
-- **The order** publishes `ItemOrdered` with `"fan_out": {"case_attribute": "items"}` and attributes
-  `order` (the ID of the order it created) and `index`; after its race, `Shipped` or `Cancelled` the same way,
+- **The order** publishes `ItemOrdered` with `fan_out` based on `items` and attributes
+  `order` (the id of the order it created) and `index`; after its race, `Shipped` or `Cancelled` the same way,
   so verdict *i* carries the same `order` and `index` as item *i*'s `ItemOrdered`.
 - **The item** starts on `ItemOrdered`, receives the order (`"objects": ["order"]`), and copies the index
-  (`"copy": {"index": "index"}`). Its two catch events accept only the verdict for this order and this item:
-
-  ```json
-  "condition": [[{"attribute": "order", "comparison": "=", "case_attribute": "order"},
-                 {"attribute": "index", "comparison": "=", "case_attribute": "index"}]]
-  ```
+  into an attribute of the same name. Both catch events check the order and index, as shown in
+  `testing_scripts/assets/messaging/items_awaiting_verdict.json`.
 
 - **Late items:** an item still being picked when its order is canceled isn't waiting yet, so its
   `Cancelled` is pending: it stays in the pool and is claimed as soon as the item reaches its race. The
@@ -775,41 +792,50 @@ members that answer and hold the items. The [Stock Reservation example](stock-re
 **The requester.** In the Stock Reservation example, Sales quotes the products of each order, within the
 order's own patience, and may later change or cancel the quote:
 
+From `testing_scripts/assets/stock_reservation/sales.json`
+
 ```json
-"publish": [
-  {"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["order"],
-   "quote": {"request": "order", "quantity": {"list": "products", "as": "product"},
-             "within": {"days": {"case_attribute": "patience"}},
-             "accepted": "QuoteAccepted", "declined": "QuoteDeclined",
-             "cancel": "QuoteCanceled", "modify": "QuoteModified"}},
-  {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["order"]},
-  {"event_id": "Throw_Cancel", "type": "QuoteCanceled", "attributes": ["order"]}
-],
-"consume": [
-  {"event_id": "Catch_Accepted", "type": "QuoteAccepted",
-   "condition": [[{"attribute": "request", "comparison": "=", "case_attribute": "order"}]],
-   "copy": {"portions": "portions"}},
-  {"event_id": "Catch_Declined", "type": "QuoteDeclined",
-   "condition": [[{"attribute": "request", "comparison": "=", "case_attribute": "order"}]]}
-]
+{
+  "event_id": "Throw_Quote",
+  "type": "ItemQuote",
+  "attributes": [
+    "order"
+  ],
+  "quote": {
+    "request": "order",
+    "quantity": {
+      "list": "products",
+      "as": "product"
+    },
+    "within": {
+      "days": {
+        "case_attribute": "patience"
+      }
+    },
+    "accepted": "QuoteAccepted",
+    "declined": "QuoteDeclined",
+    "cancel": "QuoteCanceled",
+    "modify": "QuoteModified"
+  }
+}
 ```
 
-| Key        | Required | Meaning                                                                                                                                                                                                                                     |
-|------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `request`  | yes      | the single object type whose ID identifies the quote                                                                                                                                                                                        |
-| `quantity` | yes      | the lines, read from the case when it passes the event, as for `fan_out`: a whole number of at least 1 of identical lines, `{"case_attribute": ...}`, or `{"list": ..., "as": ...}`, one line per entry of the list, carrying it under `as` |
-| `within`   | no       | the limit: `{"weeks" \| "days" \| "hours": n}`, or the unit with a case attribute for n, `{"days": {"case_attribute": "patience"}}`; without it, there is no limit (a backorder)                                                            |
-| `accepted` | yes      | the type of the reply when the quote is accepted                                                                                                                                                                                            |
-| `declined` | yes      | the type of the reply when it is declined                                                                                                                                                                                                   |
-| `cancel`   | yes      | the type of the message that cancels it                                                                                                                                                                                                     |
-| `modify`   | no       | the type of the message that changes its list                                                                                                                                                                                               |
+| Key | Required | Meaning |
+|---|---|---|
+| `request` | yes | the single object type whose id identifies the quote |
+| `quantity` | yes | A fixed count, a case attribute, or one line per list entry under `as` |
+| `within` | no | Weeks, days or hours as a number or case attribute. Omit for a backorder. |
+| `accepted` | yes | the type of the reply when the quote is accepted |
+| `declined` | yes | the type of the reply when it is declined |
+| `cancel` | yes | the type of the message that cancels it |
+| `modify` | no | the type of the message that changes its list |
 
 - With `"request": "order"`, the case must hold its single `order` when it asks the quote. Replies, modifications,
-  cancellations, and supplier portions use that order's ID. To catch the reply, compare its `request` with the
-  case's `order` using `{"attribute": "request", "comparison": "=", "case_attribute": "order"}`.
+  cancellations, and supplier portions use that order's id. To catch the reply, compare its `request` with the
+  case's `order` as in the consume entries of `testing_scripts/assets/stock_reservation/sales.json`.
 - **Lines.** A quote is a shopping list: each line carries the entry's `attributes`, read when the case passes the
   event, and over a list its entry under `as`; with Sales's products `["iPhone", "iPad", "iPad"]`, three lines
-  `{order: order-7, product: iPhone}`, `{..., product: iPad}` twice. All or nothing over the lines: the quote
+  share the same order id. One requests an iPhone and two request an iPad. The quote
   is ready when its slowest line is. A missing list gives the quote no lines, and a count that isn't a whole number
   of at least 0 gives it one line, each with one warning per event and attribute.
 - **The limit** is fixed once, when the quote is made: its time plus `within`. A `within` attribute that isn't a
@@ -819,7 +845,7 @@ order's own patience, and may later change or cancel the quote:
   carries the lines read again from the quote entry's `quantity` now, e.g. after a task added an item to
   `products`.
 - **The replies** are messages from the orchestrator: the accepted type with `request` (the requesting object's
-  ID), `ready_by`, and `portions`, how many members hold lines; the declined type with `request` and
+  id), `ready_by`, and `portions`, how many members hold lines; the declined type with `request` and
   `earliest` (`None` when some line can't be served at all). A modify gets the same replies. The requester catches
   them like any message, usually in a race, with a condition on `request`; `copy` can keep `portions`, e.g. to
   collect that many shipments.
@@ -832,12 +858,28 @@ order's own patience, and may later change or cancel the quote:
 where its items wait. The Stock Reservation warehouses make items on a schedule, and an item waits on the shelf
 until a line takes it:
 
+From `testing_scripts/assets/stock_reservation/tartu_warehouse.json`
+
 ```json
-"consume": [
-  {"event_id": "Shelf", "type": "ItemQuote",
-   "condition": [[{"attribute": "product", "comparison": "=", "case_attribute": "product"}]],
-   "copy": {"portion_size": "portion_size"}, "objects": ["order"]}
-]
+{
+  "event_id": "Shelf",
+  "type": "ItemQuote",
+  "condition": [
+    [
+      {
+        "attribute": "product",
+        "comparison": "=",
+        "case_attribute": "product"
+      }
+    ]
+  ],
+  "copy": {
+    "portion_size": "portion_size"
+  },
+  "objects": [
+    "order"
+  ]
+}
 ```
 
 - **Matching.** A line is matched by the member's own condition for the quote type, like a message of that
@@ -851,15 +893,8 @@ until a line takes it:
   line's values, so `copy` applies, and they move on together. From then on the quote is locked
   ([orchestrator.md](orchestrator.md), "Quotes"). The lines a modify adds at the member join the same portion.
 - **`portion_size`.** An item claims its line with one more value, `portion_size`, the number of items in its
-  portion, which `copy` can keep, so that a `fan_in` sends one message per portion:
-
-  ```
-  warehouse.json:  "consume": [{"event_id": "Shelf", ..., "copy": {"portion_size": "portion_size"}, "objects": ["order"]}]
-                   "publish": [{"event_id": "Throw_Shipment", "type": "Shipment",
-                                "fan_in": {"case_attribute": "portion_size"}, "same": ["order"], ...}]
-  sales.json:      "consume": [{"event_id": "Catch_Shipments", "type": "Shipment", ...,
-                                "collect": {"case_attribute": "portions"}}]
-  ```
+  portion. The warehouse copies it to size the shipment group shown under `fan_in`. Sales reads the
+  accepted reply's `portions` to decide how many shipments to collect.
 
   With an order's iPhone and one iPad held by Tartu and the other iPad by Tallinn, Sales gets `portions` 2;
   Tartu's two items claim with `portion_size` 2 and send one Shipment, Tallinn's item with 1; Sales collects 2.
@@ -922,7 +957,7 @@ item no slot.
 - **`index` is reserved for `fan_out`.** A publish entry can list `index` only with `fan_out`, where it is the
   message's number, so a case can't pass on a number it was given under that name (e.g. an item publishing
   the `index` it copied from `ItemOrdered`). Copy it into a case attribute with another name, e.g.
-  `"copy": {"item_index": "index"}`, and publish that.
+  `item_index`, and publish that.
 - **`case_attribute` names** in conditions aren't checked against the declared attributes; a term
   naming an attribute the case doesn't have is simply false.
 - **Quotes:**

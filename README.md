@@ -73,11 +73,44 @@ report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel
 
 The result is one event log of all processes and a report of every message, claim and discard,
 plus the cases still waiting for a message at the end. With an OCEL path, the run is also written as an
-object-centric event log in the OCEL 2.0 JSON format, readable with `pm4py.read_ocel2_json`: one object per
-case (an order, an item, a package), one event per task, and the links that the messages between the cases
-make, e.g. place order linked to the items it ordered, each order comprising its items. Objects without
-events of their own, such as customers and products, come from an organization's catalogue, shared by its
-processes. See:
+object-centric event log in OCEL 2.0 JSON, readable with `pm4py.read_ocel2_json`.
+
+Each process defines its objects and links in one place, the `objects` section of its settings JSON.
+An object joins a case when the process creates it, receives it in a message, or picks it from a catalogue.
+For example, Billing receives an order and creates an invoice that links back to that order.
+
+From `testing_scripts/assets/order_routing/billing.json`
+
+```json
+{
+  "objects": {
+    "invoice": {
+      "created_by": "Start_Order",
+      "single": true,
+      "o2o": {
+        "order": {
+          "qualifier": "bills"
+        }
+      }
+    },
+    "order": {
+      "single": true,
+      "qualifier": "billed order"
+    }
+  }
+}
+```
+
+`created_by` names the BPMN element that creates objects. `quantity` sets how many and `attributes` supplies
+their values. A case holds at most one object of a `single` type. `link_events` selects events and `qualifier`
+labels their links. `o2o` links objects to each other. Messages send ids in their attributes and the selected
+values of each object in the message's `objects` part.
+
+Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
+assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
+`<type>-<16 hex>`. A received or picked object keeps its original id.
+
+See:
 
 - [docs/orchestrator.md](docs/orchestrator.md): configuration, output, how messages are routed, and
   the engine interface;
