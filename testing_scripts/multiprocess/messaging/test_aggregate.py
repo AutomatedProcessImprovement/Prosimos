@@ -13,7 +13,6 @@ from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.messaging.test_append import collect_order
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON, START, at
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
@@ -184,20 +183,3 @@ def test_two_entries_aggregating_into_one_attribute_with_different_functions_are
 
 def test_an_aggregated_attribute_counts_as_declared_so_messages_can_publish_it():
     assert "weight" in declared_attributes({"messages": {"consume": [{"aggregate": {"weight": {"sum": "weight"}}}]}})
-
-
-def test_picking_an_attribute_the_process_aggregates_into_is_rejected(tmp_path):
-    with open("testing_scripts/assets/order_management_old_form/packaging.json") as file:
-        settings = json.load(file)
-    settings["messages"]["consume"][0]["aggregate"] = {"segment": {"max": "customer"}}
-    packaging = tmp_path / "packaging.json"
-    packaging.write_text(json.dumps(settings))
-    path = config_with(tmp_path, catalogues={"customer": {"size": 10}}, references={
-        "Packaging": [{"object_attribute": "segment", "catalogue": "customer", "pick": "uniform"}]})
-    data = json.loads(path.read_text())
-    next(process for process in data["organizations"][0]["processes"] if process["name"] == "Packaging")["json_path"] = str(packaging)
-    path.write_text(json.dumps(data))
-
-    with pytest.raises(ValueError, match=r"processes\[2\].references\[0\] picks segment, which process Packaging also aggregates "
-                                         r"into from a message \(consume entries at \['Catch_Items'\]\)"):
-        SimulationConfig.from_json(path)

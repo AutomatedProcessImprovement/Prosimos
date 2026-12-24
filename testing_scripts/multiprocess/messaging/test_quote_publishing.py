@@ -78,7 +78,7 @@ def _run(tmp_path, quote=QUOTE, drawn=(), objects=None):
     if objects is None:
         objects = {"order": {"created_by": "Place_Order", "single": True}, "product": {}}
         quote = dict(quote, request="order")
-        references = (Reference(None, "product", pick="uniform", quantity=2),)
+        references = (Reference("product", "uniform", quantity=2),)
     sales = ProcessSpec("Sales", _model(tmp_path), _settings(tmp_path, quote, drawn, objects), 1,
                         references=references)
     shop = Organization("Shop", [sales], {"product": [CatalogueObject("iPhone"), CatalogueObject("iPad")]})

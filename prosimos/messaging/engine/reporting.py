@@ -18,7 +18,7 @@ class Reporting:
 
     def only_started_values(self):
         """Case id -> the attributes whose value at creation is only a start no message wrote: an aggregate's 0 or
-        initial, or a 'with' over a list still empty."""
+        initial."""
         return dict(self._only_started)
 
     def stalled_at(self, parked_event):

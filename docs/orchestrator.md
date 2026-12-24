@@ -89,7 +89,7 @@ Extra engines (see "Configuration") can only be passed from Python.
 
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
 Its OCEL objects are those of its `objects` section (see "Output" below).
-A process's `references` identify attributes that hold catalogue object IDs ([catalogue.md](catalogue.md)).
+A process's `references` pick catalogue objects that join its cases' objects ([catalogue.md](catalogue.md)).
 
 File paths are relative to the configuration file's folder. A configuration is rejected if organization or process
 names repeat, a process is named `orchestrator` (see "Quotes"), a process is in no group or in more than one, a
@@ -101,7 +101,7 @@ It is also rejected for a key it doesn't know, at the top level (a top-level `pr
 belong to an organization), in an organization entry, a process entry, a catalogue (a listed object or a pool), a
 reference or its `pick`, since a misspelled key would otherwise be ignored and change the run without any message,
 and every message names where the key is:
-`organizations[0].processes[0].references[0]: unknown key 'link_event'; allowed: catalogue, link_events, o2o, object_attribute, pick, quantity, reverse, tag_along, with`.
+`organizations[0].processes[0].references[0]: unknown key 'quantty'; allowed: as, catalogue, pick, quantity, with`.
 
 **Organizations.** An organization is a box around a business's processes and its data: inside, its processes
 share its catalogues; between organizations, only messages pass. Messages, routing and consumer groups don't

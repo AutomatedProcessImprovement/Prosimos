@@ -196,7 +196,6 @@ class SimBPMEnv(EngineMessaging):
         self._warned_overlapping_races = set()
         self._warned_races_won_at_once = set()
         self._received = []
-        self._warned_unknown_received = set()
 
     def _full_process(self):
         """The generator that runs this engine's events one by one (execute_full_process), for step()."""
@@ -229,8 +228,7 @@ class SimBPMEnv(EngineMessaging):
                                                          if name in self._case_attribute_names})
         self._only_started[p_case] = tuple(
             target for target in self._starting_values()
-            if target in self._aggregated and (p_case, target) not in self._aggregated_values) + \
-            self._started_received(case_values)
+            if target in self._aggregated and (p_case, target) not in self._aggregated_values)
         for task in enabled_tasks:
             task_id = task.task_id
             self.events_queue.append_event(

@@ -17,7 +17,6 @@ from prosimos.orchestration.catalogue.checks import checked_catalogue
 from prosimos.orchestration.catalogue.model import CataloguePool
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn,  # noqa: F401 (bpmn is a fixture)
                                                                           consume, publish)
@@ -69,7 +68,7 @@ def test_a_process_entry(tmp_path):
         data["organizations"][0]["processes"][2]["json_pth"] = data["organizations"][0]["processes"][2].pop("json_path")
 
     _config_rejected(tmp_path, r"processes\[2\]: unknown key 'json_pth'; allowed: arrivals, bpmn_path, json_path, name, "
-                               r"references$", misspelled, config=config_with)
+                               r"references$", misspelled)
 
 
 @pytest.mark.parametrize("key, value", [("object_type", "package"), ("qualifier", "packs"),
@@ -79,7 +78,7 @@ def test_the_keys_that_gave_a_process_one_object_type_are_unknown(tmp_path, key,
         data["organizations"][0]["processes"][2][key] = value
 
     _config_rejected(tmp_path, rf"processes\[2\]: unknown key '{key}'; allowed: arrivals, bpmn_path, json_path, name, "
-                               r"references$", given, config=config_with)
+                               r"references$", given)
 
 
 def test_an_object_of_a_listed_catalogue(tmp_path):
@@ -128,13 +127,12 @@ def test_the_period_of_a_catalogue_change(tmp_path):
 
 def test_a_reference(tmp_path):
     def misspelled(data):
-        reference = data["organizations"][0]["processes"][0]["references"][0]
-        reference["link_event"] = reference.pop("link_events")
-        reference["revers"] = reference.pop("reverse")
+        reference = data["organizations"][0]["processes"][0]["references"][1]
+        reference["quantty"] = reference.pop("quantity")
+        reference["wth"] = reference.pop("with")
 
-    _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown keys 'link_event', 'revers'; allowed: "
-                               r"catalogue, link_events, o2o, object_attribute, pick, quantity, reverse, tag_along, "
-                               r"with$", misspelled, config=config_with)
+    _config_rejected(tmp_path, r"processes\[0\].references\[1\]: unknown keys 'quantty', 'wth'; allowed: as, "
+                               r"catalogue, pick, quantity, with$", misspelled)
 
 def test_count_is_no_key_of_a_reference(tmp_path):
     # quantity says how many objects a pick chooses
@@ -266,11 +264,10 @@ def test_carry_links_is_no_key_of_a_process_entry(tmp_path):
 
 def test_case_attribute_is_no_key_of_a_reference(tmp_path):
     def prosimos_name(data):
-        reference = data["organizations"][0]["processes"][0]["references"][0]
-        reference["case_attribute"] = reference.pop("object_attribute")
+        data["organizations"][0]["processes"][0]["references"][0]["case_attribute"] = "customer"
 
-    _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'case_attribute'; allowed: catalogue, ",
-                     prosimos_name, config=config_with)
+    _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'case_attribute'; allowed: as, ",
+                     prosimos_name)
 
 
 # case values are case attributes, as in Prosimos: object_attributes and object_attribute are no keys for them

@@ -81,10 +81,6 @@ class Receiving:
                                   now)
         self._copied_later.extend((parked_event.p_case, target, values[source], now)
                                   for target, source in point.copy if source in values)
-        if self._received:  # the 'with' values follow what was copied or appended now
-            changed = {target for target, source in (*point.copy, *point.append) if source in values}
-            self._copied_later.extend((parked_event.p_case, name, case_values[name], now)
-                                      for name in self._apply_received(case_values, now, changed))
         self._copied_later.extend((parked_event.p_case, target, case_values[target], now)
                                   for target, source in point.append if source in values)
         self._copied_later.extend((parked_event.p_case, target, case_values[target], now) for target in aggregated)

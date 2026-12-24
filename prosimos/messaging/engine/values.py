@@ -1,4 +1,4 @@
-"""The case values messages and the catalogue write: copy, append, aggregate and received values."""
+"""The case values messages and the catalogue write: copy, append, aggregate and the values 'with' brings."""
 import math
 import numbers
 
@@ -14,44 +14,18 @@ class Values:
         source attribute, values, function, initial, catalogue); values.at(id, when) is an object's value then."""
         self._received = list(received)
 
-    def _apply_received(self, case_values, when, sources=None):
-        """Gives a case the values 'with' brings, as valid at 'when', and returns the attributes it set: all for a
-        new case, at a claim only those whose source is in sources."""
-        given = []
-        for name, source, values, function, initial, catalogue in self._received:
-            if sources is not None and source not in sources:
-                continue
+    def _apply_received(self, case_values, when):
+        """Gives a new case the values 'with' brings from its references' picks, as valid at 'when'."""
+        for name, source, values, function, initial, _ in self._received:
             value = case_values.get(source)
-            named = value if isinstance(value, list) else [value]
             if value is None:
                 continue
-            unknown = [object_id for object_id in named if object_id not in values]
-            if unknown:
-                self._warn_unknown_received(source, catalogue, value, unknown)
-                continue
+            named = value if isinstance(value, list) else [value]
             if function is None:
                 if not isinstance(value, list):  # a plain copy names one object
                     case_values[name] = values.at(value, when)
-                    given.append(name)
             elif named or function not in ("min", "max") or initial is not None:
                 case_values[name] = aggregate_of(function, [values.at(object_id, when) for object_id in named], initial)
-                given.append(name)
-        return given
-
-    def _warn_unknown_received(self, source, catalogue, value, unknown):
-        if (source, catalogue) in self._warned_unknown_received:
-            return
-        self._warned_unknown_received.add((source, catalogue))
-        unset = [name for name, other_source, *_, other_catalogue in self._received
-                 if (other_source, other_catalogue) == (source, catalogue)]
-        named = f"whose entries {unknown} are" if isinstance(value, list) else "which is"
-        warning_logger.add_warning(f"case attribute {source} has the value {value!r}, {named} not in catalogue "
-                                   f"{catalogue}; 'with' leaves {', '.join(unset)} unset")
-
-    def _started_received(self, case_values):
-        """The 'with' values over a list still empty, which a new case only starts with (see only_started_values)."""
-        return tuple(name for name, source, *_ in self._received
-                     if source in self._appended and case_values.get(source) == [] and name in case_values)
 
     def _starting_values(self):
         """What appended and aggregated attributes start with: [], or an aggregate's initial, else 0 for a sum or
@@ -64,8 +38,7 @@ class Values:
 
     def _start_fresh(self, p_case, event_id, when):
         """A case reaching a catch event it reached before, back through a loop, starts its entries' appended and
-        aggregated values over, and the 'with' values over those lists follow; the output writes each as cleared at
-        when, as a starting value no message wrote."""
+        aggregated values over; the output writes each as cleared at when, as a starting value no message wrote."""
         if (p_case, event_id) not in self._reached:
             self._reached.add((p_case, event_id))
             return
@@ -76,11 +49,7 @@ class Values:
         for target in appended | aggregated:
             case_values[target] = starting.get(target)
             self._aggregated_values.pop((p_case, target), None)
-        following = {name for name, source, *_ in self._received if source in appended}
-        for name in following:
-            case_values[name] = None
-        self._apply_received(case_values, when, appended)
-        self._copied_later.extend((p_case, name, None, when) for name in sorted(appended | aggregated | following))
+        self._copied_later.extend((p_case, name, None, when) for name in sorted(appended | aggregated))
 
     def _apply_aggregate(self, point, values, p_case, case_values):
         """Adds the message's values to the case's aggregates; returns the attributes it wrote."""

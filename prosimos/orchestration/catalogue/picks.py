@@ -86,44 +86,23 @@ class Brought:
         return aggregate_of(self.function, [self.values[object_id] for object_id in picked], self.initial)
 
 
-class Received:
-    """A value 'with' gives the case from the object an attribute names without a pick. It draws nothing: the
-    engine fills it in (see EngineMessaging._apply_received)."""
-
-    def __init__(self, name: str, source: str, values: Dict[str, Any], function: Optional[str] = None,
-                 initial: Optional[float] = None, catalogue: str = ""):
-        self.name, self.source, self.values, self.function, self.initial = name, source, values, function, initial
-        self.catalogue = catalogue
-
-    def get_next_value(self):
-        return None
-
-
 def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[CatalogueObject]],
              timetable: Timetable) -> List[Pick]:
-    """The attributes a process's references pick, and those their 'with' brings, as timetable changes them."""
+    """The picks of a process's references, and the values their 'with' brings, as timetable changes them."""
     def values(reference, attribute):
         return CatalogueValues({obj.id: dict(obj.attributes)[attribute] for obj in catalogues[reference.catalogue]},
                                 reference.catalogue, attribute, timetable)
 
     picks = []
     for reference in spec.references:
-        if reference.pick is None:
-            for name, source in reference.with_attributes:
-                function, attribute, initial = ((source.function, source.source, source.initial)
-                                                if isinstance(source, Computed) else (None, source, None))
-                picks.append(Received(name, reference.picked_into, values(reference, attribute), function,
-                                      initial, reference.catalogue))
-        else:
-            ids = [obj.id for obj in catalogues[reference.catalogue]]
-            weights = None if reference.pick == "uniform" else [dict(reference.pick).get(object_id, 0) for object_id in ids]
-            pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity)
-            picks.append(pick)
-            for name, source in reference.with_attributes:
-                function, attribute, initial = ((source.function, source.source, source.initial)
-                                                if isinstance(source, Computed) else (None, source, None))
-                picks.append(Brought(name, pick, values(reference, attribute), function, initial,
-                                     reference.catalogue))
+        ids = [obj.id for obj in catalogues[reference.catalogue]]
+        weights = None if reference.pick == "uniform" else [dict(reference.pick).get(object_id, 0) for object_id in ids]
+        pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity)
+        picks.append(pick)
+        for name, source in reference.with_attributes:
+            function, attribute, initial = ((source.function, source.source, source.initial)
+                                            if isinstance(source, Computed) else (None, source, None))
+            picks.append(Brought(name, pick, values(reference, attribute), function, initial, reference.catalogue))
     return picks
 
 

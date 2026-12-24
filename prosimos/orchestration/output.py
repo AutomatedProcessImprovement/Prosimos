@@ -99,41 +99,16 @@ def message_events(records: List[MessageRecord], processes: Dict[str, OcelProces
 
 
 def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[CatalogueObject]],
-                    processes: Dict[str, OcelProcess], objects, rows, warn,
-                    timetables: Optional[Dict[str, Timetable]] = None):
+                    processes: Dict[str, OcelProcess], rows, timetables: Optional[Dict[str, Timetable]] = None):
     """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]): every object of a listed
-    catalogue, and those of the others a case took (docs/catalogue.md, "The links"). timetables: catalogue name -> its
-    organization's timetable; None: values that never change."""
+    catalogue, and those of the others that joined a case. timetables: catalogue name -> its organization's
+    timetable; None: values that never change."""
     ids_of = {name: {obj.id for obj in catalogue_objects} for name, catalogue_objects in catalogue.items()}
-    history = {(process, case_object.object_id): case_object.attributes for process, case_object in objects}
-    warned, referred = set(), set()
-    # a catalogue object that joined a case of a process with an objects section is written too
+    referred = set()
     for settings in processes.values():
         for join in settings.joins:
             if join.object_id in ids_of.get(join.object_type, ()):
                 referred.add((join.object_type, join.object_id))
-    def in_catalogue(reference, value):
-        if str(value) in ids_of[reference.catalogue]:
-            return True
-        if (reference.object_attribute, value) not in warned:
-            warned.add((reference.object_attribute, value))
-            warn(f"case attribute {reference.object_attribute} has the value {value!r}, which is not in catalogue "
-                 f"{reference.catalogue}; no OCEL link is written for it")
-        return False
-
-    def values(case, attribute):
-        """The ids the attribute of case named, in order and each once."""
-        taken = [value for name, value, _ in history.get(case, []) if name == attribute and value is not None]
-        return list(dict.fromkeys(entry for value in taken for entry in _entries(value)))
-
-    for reference in config.references:
-        for process, case_object in objects:
-            if process != reference.process:
-                continue
-            case = (process, case_object.object_id)
-            for value in values(case, reference.object_attribute):
-                if in_catalogue(reference, value):
-                    referred.add((reference.catalogue, str(value)))
 
     end = max((_as_datetime(row["end_time"]) for _, row in rows), default=config.start_datetime)
 
@@ -156,8 +131,3 @@ def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[Catalo
                       for name, catalogue_objects in catalogue.items() for obj in catalogue_objects
                       if isinstance(config.catalogue[name], list) or (name, obj.id) in referred]
     return static_objects
-
-
-def _entries(value):
-    """The catalogue ids a referenced attribute's value names: a list's entries, or the value itself."""
-    return [entry for entry in value if entry is not None] if isinstance(value, (list, tuple)) else [value]

@@ -148,15 +148,6 @@ def _check_event(where, event_id, events, allowed_kinds):
               f"event): draw one catch event per path, or a gateway before {event_id}")
 
 
-def message_event_names(bpmn_path, messages_json):
-    """The ids and names of the model's events with a 'publish' or 'consume' entry."""
-    names = _event_names(bpmn_path)
-    sections = messages_json if isinstance(messages_json, dict) else {}
-    return {key for entry in [*sections.get("publish", []), *sections.get("consume", [])]
-            if isinstance(entry, dict) and entry.get("event_id") in names
-            for key in (entry["event_id"], names[entry["event_id"]])}
-
-
 def _event_names(bpmn_path):
     """Element id -> its name in the model, or its id without one."""
     return {element.attrib["id"]: element.attrib.get("name") or element.attrib["id"]

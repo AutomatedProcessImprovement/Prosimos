@@ -73,19 +73,12 @@ class CatalogueChange:
 
 @dataclass(frozen=True)
 class Reference:
-    """Says that a case attribute holds ids of a catalogue's objects, which OCEL links to write for them, and with
-    pick, how to choose them (docs/catalogue.md, "References"). link_events None means every event, () none. In a
-    process with an objects section, object_attribute is None: its picks join the case's objects of the catalogue's
-    type, and as_name keeps a copy of them under a name of its own."""
+    """Picks objects of one of its organization's catalogues for each case, which join the case's objects of the
+    catalogue's type (docs/catalogue.md, "References"); as_name keeps a copy of them under a name of its own."""
 
-    object_attribute: Optional[str]
     catalogue: str
-    o2o: Optional[str] = None
-    reverse: bool = False
-    link_events: Optional[Tuple[str, ...]] = None
-    pick: Union[None, str, Tuple[Tuple[str, float], ...]] = None
+    pick: Union[str, Tuple[Tuple[str, float], ...]]
     with_attributes: Tuple[Tuple[str, Union[str, Computed]], ...] = ()  # JSON "with"
-    tag_along: bool = False
     quantity: Union[None, int, QuantityFrom] = None
     as_name: Optional[str] = None  # JSON "as"
     process: str = ""  # set by its ProcessSpec
@@ -93,9 +86,9 @@ class Reference:
 
     @property
     def picked_into(self) -> str:
-        """The case attribute it picks into, or whose ids its 'with' reads: object_attribute, else a slot of its own,
-        which no log column shows and which the engine empties into the case's objects at the case's start."""
-        return self.object_attribute if self.object_attribute is not None else f"references[{self.number}]"
+        """The slot it picks into, whose ids its 'with' reads: no log column shows it, and the engine empties it into
+        the case's objects at the case's start."""
+        return f"references[{self.number}]"
 
 
 def catalogue_ids(name, entry) -> List[str]:

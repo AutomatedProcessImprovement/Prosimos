@@ -1,24 +1,24 @@
 # Catalogue and references
 
 Some objects never have events of their own: customers, products, suppliers. Events and other objects only
-refer to them, through a case attribute such as `customer = "c7"`. In a plain event log that value is just
-text. In the OCEL output it should be an object, with its own attributes, linked to the orders it placed
-and to the events that involved it.
+refer to them. In the OCEL output each is an object, with its own attributes, linked to the orders it placed and
+to the events that involved it.
 
 Two keys of the configuration file (see [orchestrator.md](orchestrator.md)) do this. A company holds its own
 master data, shared by its processes, so the catalogues belong to an organization and the references to its
 processes:
 
 - the organization's **catalogues** declare the objects: who exists, and with which attributes;
-- a process's **reference** says that one of its attributes' value *is* the id of an object of one of its
-  organization's catalogues (or a list of such ids), which OCEL links to write for it, and, with `pick`, chooses
-  that value when a case is created; with `with`, the case also starts with attributes of the object it picked;
+- a process's **reference** picks objects of one of its organization's catalogues when a case is created, which
+  join the case's objects of the type named after the catalogue; the process's `objects` section declares that
+  type and how it is linked ([orchestrator.md](orchestrator.md)); with `with`, the case also starts with attributes
+  of the objects it picked;
 - the organization's **catalogue_changes**, optional, change its catalogues' attributes on the clock, e.g. prices
   that rise every 60 days (see "Changes");
 - the organization's **catalogue_access**, optional, says which of its processes may use a catalogue (see
   "Access").
 
-A first example, with two customers and Sales choosing one for every order:
+A first example, with two customers and Sales choosing one for every order. The configuration:
 
 ```json
 {"name": "Shop",
@@ -30,14 +30,21 @@ A first example, with two customers and Sales choosing one for every order:
  },
  "processes": [
    {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 100,
-    "references": [
-      {"object_attribute": "customer", "catalogue": "customer",
-       "o2o": "places", "reverse": true, "pick": "uniform"}
-    ]}
+    "references": [{"catalogue": "customer", "pick": "uniform"}]}
  ]}
 ```
 
-Every Sales case gets `customer` set to `c1` or `c2` when it is created. The OCEL file then has the objects
+And the `objects` section of `sales.json`:
+
+```json
+"objects": {
+  "order": {"created_by": "Throw_ItemOrdered", "single": true,
+            "o2o": {"customer": {"qualifier": "places", "reverse": true}}},
+  "customer": {"single": true}
+}
+```
+
+Every Sales case gets `c1` or `c2` as its customer when it is created. The OCEL file then has the objects
 `c1` and `c2` of type `customer`, each linked by `places` to its orders, and every event of an order linked
 to its customer.
 
@@ -97,81 +104,24 @@ the start of the run: with 2,000 orders picking uniformly from 1,500 customers, 
 
 ## References
 
-A reference, in a process's `references`, ties one of the process's attributes to one of its organization's
-catalogues:
+A reference, in a process's `references`, picks objects of one of its organization's catalogues for each case:
 
-| Key                | Required | Example                            | Meaning                                                                                                                                                |
-|--------------------|----------|------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `object_attribute` | yes      | `"customer"`                       | the attribute whose value is a catalogue id, or a list of them (see "A list of ids")                                                                   |
-| `catalogue`        | yes      | `"customer"`                       | the organization's catalogue the id belongs to                                                                                                         |
-| `o2o`              | no       | `"places"`                         | qualifier of a link between the case's object and the catalogue object; without it, no such link                                                       |
-| `reverse`          | no       | `true`                             | turns the `o2o` link around: from the catalogue object to the case's object (default `false`)                                                          |
-| `link_events`      | no       | `["place order", "Confirm_Order"]` | which of the case's events link the catalogue object: names or ids of tasks and of message events that write events; without it every event, `[]` none |
-| `pick`             | no       | `"uniform"`                        | the reference chooses the value itself (see "Pick")                                                                                                    |
-| `quantity`         | no       | `{"case_attribute": "items"}`      | with `pick`, how many objects it chooses, into a list (see "Quantity")                                                                                 |
-| `with`             | no       | `{"weight": "weight"}`             | values the case starts with, copied from the picked object or computed over the picked objects (see "With")                                            |
-| `tag_along`        | no       | `true`                             | events of other cases that link the case's object link the catalogue object too (default `false`)                                                      |
+| Key         | Required | Example                       | Meaning                                                                                                     |
+|-------------|----------|-------------------------------|-------------------------------------------------------------------------------------------------------------|
+| `catalogue` | yes      | `"customer"`                  | the organization's catalogue it picks from                                                                  |
+| `pick`      | yes      | `"uniform"`                   | how it chooses the objects (see "Pick")                                                                     |
+| `quantity`  | no       | `{"case_attribute": "items"}` | how many objects it chooses, into a list (see "Quantity")                                                   |
+| `with`      | no       | `{"weight": "weight"}`        | values the case starts with, copied from the picked object or computed over the picked objects (see "With") |
+| `as`        | no       | `"addition"`                  | a case attribute that also keeps the reference's own picks, a column of the log                             |
 
-### Two modes: with and without pick
-
-**With `pick`, the reference assigns the value.** When a case is created, the reference chooses a catalogue
-object and sets the attribute to its id, instead of `case_attributes`. Order Management picks its customer
-this way:
-
-```json
-{"object_attribute": "customer", "catalogue": "customer", "pick": "uniform"}
-```
-
-The picked value is a normal case attribute from then on: it is a column of the log, and messages and
-`copy` carry it like any other. The attribute must therefore not be in the process's `case_attributes`, and
-none of the process's own consume entries may copy, append or aggregate into it, since that value would replace
-the picked one. A process JSON whose messages publish a picked attribute only runs inside its configuration:
-run on its own, the attribute isn't declared (Order Management's `sales.json` is an example).
-
-**Without `pick`, the reference interprets a value that is already there**: drawn by the process's
-`case_attributes`, or copied or appended from a message (not computed by `aggregate`, a number rather than an
-id). If Sales drew `customer` in its `case_attributes` from c1 to c15, the same reference without `pick` would
-make the drawn text an object:
-
-```json
-{"object_attribute": "customer", "catalogue": "customer", "o2o": "places", "reverse": true}
-```
-
-With `with`, the object's attributes come along too (see "With for a received value").
-
-**A reference names a catalogue of its own organization**, any of them, never another organization's: the
-processes of one organization share its catalogues, and what one organization knows reaches another only in
-messages, copied under any name the receiver chooses. Each catalogue object is written once in the OCEL file,
-whichever processes link it. Catalogue names are unique across the configuration, since they are object types of
-the OCEL output (a partner's products get a name of their own, e.g. `partner_product`), and ids are unique across
-all catalogues. In Order Management, Sales picks the customers and the products, and the Warehouse looks up each
-item's product, all in Shop's catalogues; the items get their order's customer from `ItemOrdered` as an attribute,
-and the Warehouse has no reference on it, so the items aren't linked to the customers.
-
-A value that isn't an id of the catalogue gets a warning (see "Errors and warnings").
-
-### The links
-
-A process has no case objects, so the `o2o`, `reverse`, `link_events`, and `tag_along` keys of a reference are still
-read and checked, but write no links. The values of its attribute still count as referred to, so the pool objects
-they name are written.
-
-### A list of ids
-
-An attribute may hold a list of ids instead of one, such as a list that `append` builds from the messages a
-case collects ([messaging.md](messaging.md)), or a pick with `quantity` (see "Quantity"). Each entry of the list is
-then a catalogue object, referred to as a single value is. An entry that isn't in the catalogue gets a warning.
-
-### References with an objects section
-
-In a process whose JSON has an `objects` section (see docs/orchestrator.md), a reference takes only `catalogue`,
-`pick`, `quantity`, `with`, and `as`. It has no `object_attribute`: its picks join the case's objects of the type
-named after the catalogue, at the case's start event and its arrival time, the time recorded for each of them.
-That case attribute is a list, in the order the references are listed, or a plain ID if the `objects` section
-declares the type `single`, and then the pick's `quantity`, if given, must be 1. `object_attribute`, `o2o`,
-`reverse`, `link_events`, and `tag_along` are load errors there. Each reference draws into a slot of its own, which
-no log column shows, so several references may pick from one catalogue, and `with` works as in a process without an
-`objects` section, over each reference's own picks.
+When a case is created, each reference picks, and the picked objects join the case's objects of the type named
+after the catalogue, at the case's start event and its arrival time, the time recorded for each of them. The
+process's `objects` section declares that type and says how its objects are linked: to the case's other objects
+(`o2o`) and to its events (`link_events`); see [orchestrator.md](orchestrator.md). A process with references but
+no `objects` section is a load error. The type's case attribute is a list, in the order the references are
+listed, or a plain ID if the `objects` section declares the type `single`, and then the pick's `quantity`, if
+given, must be 1. Each reference draws into a slot of its own, which no log column shows, so several references
+may pick from one catalogue, and `with` works over each reference's own picks.
 
 A catalogue's type keeps every ID in its list, in the order they came, repeats included, whether picked or
 received in a message: a repeat is one unit more of the object, so two Kindles and an iPad give
@@ -179,10 +129,9 @@ received in a message: a repeat is one unit more of the object, so two Kindles a
 again, but another one stops the run.
 
 `as`, optional, also keeps a copy of a reference's own picks under a case attribute of that name, a log column, in
-the same shape: a list, or a plain ID for a single type. It must be a non-empty string that names no object type,
-and it needs a `pick`. It is for roles, such as an origin and a destination picked from one catalogue, or the
-product added to the others. With these references, a case gets its products and, separately, the one added to
-them:
+the same shape: a list, or a plain ID for a single type. It must be a non-empty string that names no object type.
+It is for roles, such as an origin and a destination picked from one catalogue, or the product added to the
+others. With these references, a case gets its products and, separately, the one added to them:
 
 ```json
 "references": [
@@ -190,6 +139,15 @@ them:
   {"catalogue": "product", "pick": "uniform", "as": "addition"}
 ]
 ```
+
+**A reference names a catalogue of its own organization**, any of them, never another organization's: the
+processes of one organization share its catalogues, and what one organization knows reaches another only in
+messages, copied under any name the receiver chooses. Each catalogue object is written once in the OCEL file,
+whichever processes link it. Catalogue names are unique across the configuration, since they are object types of
+the OCEL output (a partner's products get a name of their own, e.g. `partner_product`), and ids are unique across
+all catalogues. In Order Management, Sales picks the customers and the products, all in Shop's catalogues; the
+Warehouse receives each item's product in a message and looks up its weight and price in Shop's products through
+its `objects` section, with no reference.
 
 ## Pick
 
@@ -215,23 +173,20 @@ pool's ids aren't known by name.
 |----------|---------|---------|---------|---------|---------|---------|
 | customer | c1      | c1      | c2      | c3      | c1      | c1      |
 
-Since reuse is uniform among the objects created so far, the earliest objects are candidates longest and
-end up with the most cases.
-
 Picks are drawn when the case is created, from a generator of their own, seeded from the seed, the process
-and the attribute. The same seed therefore gives the same picks, and adding a pick doesn't change any of
-the process's other draws. Engines stay black boxes: the orchestrator hands a pick to an engine when it
-builds it, as one more case attribute, and joins the links from the log rows after the run.
+and the reference's place in its process's `references`. The same seed therefore gives the same picks, and adding
+a pick doesn't change any of the process's other draws. Engines stay black boxes: the orchestrator hands a pick to
+an engine when it builds it, and the engine adds the picked objects to the case's objects.
 
 ### Quantity
 
 ```json
-{"object_attribute": "products", "catalogue": "product",
- "pick": {"weights": {"iPhone X": 433, "iPhone 8": 408, ...}}, "quantity": {"case_attribute": "items"}}
+{"catalogue": "product", "pick": {"weights": {"iPhone X": 433, "iPhone 8": 408, ...}},
+ "quantity": {"case_attribute": "items"}}
 ```
 
-With `quantity`, a `"uniform"` or weights pick chooses that many objects when the case is created, and the
-attribute holds them as a list, which the reference links entry by entry (see "A list of ids"). Each choice is
+With `quantity`, a `"uniform"` or weights pick chooses that many objects when the case is created, and they all
+join the case's objects of the catalogue's type, in order (see "References"). Each choice is
 independent, by the same rule, so an object can come more than once, as `iPhone 8` does for `order-2` below. Picks
 of the first 4 orders of Order Management's Sales with seed 1, with its 20 products and weights per product:
 
@@ -247,25 +202,22 @@ of the first 4 orders of Order Management's Sales with seed 1, with its 20 produ
   whole number of at least 0 picks one object, with one warning.
 - Without `quantity`, the pick chooses one object, a single value, as before.
 - `quantity` needs a `pick`. With `with`, a list pick computes values over the objects it chose (see "With").
-- The list is a column of the log, as JSON text, and messages and `copy` carry it like any other value.
-  Choosing more objects draws more from the pick's own generator only, so the rest of the run stays the same.
+- With `as`, the list is also a column of the log, as JSON text. Choosing more objects draws more from the
+  pick's own generator only, so the rest of the run stays the same.
 
 ### With
 
-`with` gives the case values from the objects its reference picks, or the received ones: those its attribute
-names when it gets its value without a pick (see "With for a received value" below). It maps the case's
-attribute, on the left, to where the value comes from, on the right, in the shape of `copy` and `aggregate`
-([messaging.md](messaging.md)):
+`with` gives the case values from the objects its reference picks. It maps the case's attribute, on the left, to
+where the value comes from, on the right, in the shape of `copy` and `aggregate` ([messaging.md](messaging.md)):
 
 - **a plain name copies** that attribute of the picked object, under the case's name for it:
 
   ```json
-  {"object_attribute": "product", "catalogue": "product",
-   "pick": "uniform", "with": {"weight": "weight", "price": "price"}}
+  {"catalogue": "product", "pick": "uniform", "with": {"weight": "weight", "price": "price"}}
   ```
 
   ```
-  item item-0 picks "Fire Stick 4K"  ->  product = "Fire Stick 4K", weight = 0.28, price = 89.99
+  item item-0 picks "Fire Stick 4K"  ->  weight = 0.28, price = 89.99
   ```
 
   With `"with": {"list_price": "price"}`, the case gets `list_price = 89.99` instead.
@@ -274,8 +226,8 @@ attribute, on the left, to where the value comes from, on the right, in the shap
   the messages a case claims. On a pick with `quantity` (see "Quantity"), an object picked twice counts twice:
 
   ```json
-  {"object_attribute": "products", "catalogue": "product",
-   "pick": {"weights": {...}}, "quantity": {"case_attribute": "items"}, "with": {"price": {"sum": "price"}}}
+  {"catalogue": "product", "pick": {"weights": {...}}, "quantity": {"case_attribute": "items"},
+   "with": {"price": {"sum": "price"}}}
   ```
 
   | Order   | products                                                             | price                                               |
@@ -312,35 +264,9 @@ conditions, `copy`, published messages and `aggregate`.
 - `initial` is a number, negative too, and only next to a function: a plain copy has none.
 - `with` draws nothing: adding it changes neither the picks nor any other draw.
 
-#### With for a received value
-
-A reference without `pick` may have `with` too. Its attribute gets its value some other way, and whenever it does,
-the attributes of the catalogue object it names come along. The Warehouse, which reads the same product list as
-Sales in its organization, can look up the weight and price of the product an `ItemOrdered` message names:
-
-```json
-"references": [{"object_attribute": "product", "catalogue": "product",
-                "with": {"weight": "weight", "price": "price"}}]
-```
-
-| How the attribute gets its value             | When the `with` values follow                                    |
-|----------------------------------------------|------------------------------------------------------------------|
-| copied from the message that starts the case | at once, when the case is created                                |
-| copied at a catch event later                | at the claim, written with that time in the OCEL output          |
-| appended at a catch event (a list)           | at every claim, recomputed over the whole list, like `aggregate` |
-| drawn in `case_attributes`                   | when the case is created                                         |
-
-- **A later value replaces the earlier one**: a substitute product copied at a later catch brings its own weight
-  and price, at the new time, as `copy` does.
-- **A list needs a function**, as a pick with `quantity` does: an attribute that consume entries append to takes
-  `{"total_price": {"sum": "price"}}`, recomputed at every claim; a plain copy from it is a load error. Like an
-  aggregate's starting value, the value over a list still empty when the case is created (a sum's or count's 0,
-  or `initial`) stays out of the OCEL output until a message changes it.
-- **An id not in the catalogue** leaves the `with` values unset, with one warning per reference (see "Errors and
-  warnings"); the run goes on.
-- **The values are those valid at that moment**: at the creation, or at the claim (see "Changes").
-- **The attribute must hold catalogue ids**: copied, appended, drawn or picked. One that `aggregate` computes is a
-  number over the messages, not an id, and a reference on it is a load error.
+An object's attribute in the `objects` section can look up a catalogue object too: with `catalogue` and its own
+`with`, it brings the attributes of the object its copied or drawn value names ([orchestrator.md](orchestrator.md)).
+The Warehouse of Order Management brings each item's product's `weight` and `price` this way.
 
 The engine gets its organization's catalogue values once, when it is built: its own company's data, given at
 setup. The orchestrator sees nothing of them during the run.
@@ -420,7 +346,6 @@ rest of the run doesn't change. Without a seed, they differ from run to run.
 | Reader                           | Reads the value valid                                                                       |
 |----------------------------------|---------------------------------------------------------------------------------------------|
 | a pick's `with`                  | when the case is created                                                                    |
-| a `with` for a received value    | when the case is created, or at the claim, for a value copied or appended at a catch        |
 | the OCEL output                  | at the start of the run and at every change                                                 |
 
 A value already given to a case stays: an order keeps the price it was placed at. In Order Management, whose
@@ -493,45 +418,22 @@ prices rise by 3% every 60 days. This is its full configuration,
           "bpmn_path": "sales.bpmn",
           "json_path": "sales.json",
           "arrivals": 2000,
-          "object_type": "order",
-          "qualifier": "order",
-          "ocel_attributes": ["price"],
           "references": [
-            {"object_attribute": "customer", "catalogue": "customer",
-             "o2o": "places", "reverse": true, "link_events": ["place order", "confirm order"],
-             "pick": "uniform"},
-            {"object_attribute": "products", "catalogue": "product", "link_events": [],
-             "pick": "uniform", "quantity": {"case_attribute": "items"},
+            {"catalogue": "customer", "pick": "uniform"},
+            {"catalogue": "product", "pick": "uniform", "quantity": {"case_attribute": "item_count"},
              "with": {"price": {"sum": "price", "initial": 5.00}}}
           ]
         },
         {
           "name": "Warehouse",
           "bpmn_path": "warehouse.bpmn",
-          "json_path": "warehouse.json",
-          "object_type": "item",
-          "qualifier": "item",
-          "ocel_attributes": ["weight", "price"],
-          "references": [
-            {"object_attribute": "product", "catalogue": "product", "o2o": "is a", "tag_along": true,
-             "with": {"weight": "weight", "price": "price"}}
-          ]
+          "json_path": "warehouse.json"
         },
         {
           "name": "Packaging",
           "bpmn_path": "packaging.bpmn",
           "json_path": "packaging.json",
-          "arrivals": 1450,
-          "object_type": "package",
-          "qualifier": "package",
-          "ocel_attributes": ["weight"],
-          "qualifier_by_activity": {
-            "Create_Package": "creates",
-            "Send_Package": "shipped package",
-            "Resend_Package": "shipped package",
-            "Failed_Delivery": "shipped package",
-            "Package_Delivered": "shipped package"
-          }
+          "arrivals": 1450
         }
       ]
     }
@@ -547,77 +449,62 @@ Run it with
 poetry run prosimos start-orchestration --config testing_scripts/assets/order_management/simulation.json --ocel_out_path om.json
 ```
 
-`sales.json` has no `customer` in its `case_attributes`: the reference picks it. Its `ItemOrdered` message
-then carries it to the items, and `ItemPicked` to the packages. Sales's second reference picks the order's
-`products`, as many as `items` says, and gives the order `price`: 5.00 plus their prices. `ItemOrdered` is published
-once per product (`fan_out` over the list `products`), naming it as `product`. `warehouse.json` copies `product` from
-the message, and the Warehouse's reference, without a pick, brings the product's `weight` and `price` into the item
-(see "With for a received value"). `ItemPicked` carries the item's `weight` to the package. Both read the prices
-valid when the order and its items are created, so every order costs 5.00 plus its items' prices at every point
-of the run.
+Sales's first reference picks the order's customer, and its second the order's products, as many as
+`item_count` says, giving the order `price`: 5.00 plus their prices. Both join the order's objects, which
+`sales.json`'s `objects` section declares: the order, created by place order (`Throw_ItemOrdered`), whose
+customer `places` it; the customer, linked to place order and confirm order only; and the products, linked to no
+event. `ProductOrdered` is published once per product (`fan_out` over the list `product`) and starts an item in
+the Warehouse, whose `objects` section looks up the product's `weight` and `price` in Shop's products and links
+the item to its product (`is a`) and its order (`part of`). Every price is read when the order and its items are
+created, so every order costs 5.00 plus its items' prices at every point of the run.
 
 **What appears in the OCEL file** (excerpts of that run, 2,000 orders):
 
 - **The 15 customers**, type `customer`, without attributes, and `objectTypes` lists
-  `{"name": "customer", "attributes": []}`. Each is linked by `places` to its orders, 109 to 154 per
+  `{"name": "customer", "attributes": []}`. Each is linked by `places` to its orders, 118 to 149 per
   customer, 2,000 in all:
 
   ```json
-  {"id": "c3", "type": "customer",
+  {"id": "c4", "type": "customer",
    "attributes": [],
-   "relationships": [{"objectId": "order-25", "qualifier": "places"},
-                     {"objectId": "order-29", "qualifier": "places"}, ...]}
+   "relationships": [{"objectId": "order-75b4a581eced879e", "qualifier": "places"},
+                     {"objectId": "order-028c473e622b8ed9", "qualifier": "places"}, ...]}
   ```
 
-- **The orders** keep `customer` and `products` as attributes of their case, columns of the log, but not of
-  their OCEL object: Sales's `ocel_attributes` list only `price`, so the order is linked to its customer instead,
-  and reaches its products through its items. Its price is 5.00 plus its products' prices when it is placed:
+- **The orders** have `price`, 5.00 plus their products' prices when they are placed:
 
   ```json
-  {"id": "order-0", "type": "order",
-   "attributes": [{"name": "price", "value": 4723.99, "time": "2023-04-03T06:00:00.000000Z"}],
-   "relationships": [{"objectId": "item-0", "qualifier": "comprises"}, ...]}
+  {"id": "order-75b4a581eced879e", "type": "order",
+   "attributes": [{"name": "price", "value": 3937.99, "time": "2023-04-03T06:00:00.000000Z"}],
+   "relationships": []}
   ```
 
-  order-0's products are Kindle, iPad, iPhone 11 Pro, iPad and MacBook Pro: 5.00 + 79.99 + 495 + 1149 + 495 + 2500.
+  Its products are Fire Stick 4K, iPad, iPad mini, MacBook Air and iPhone X: 5.00 + 89.99 + 495 + 449 + 2200 + 699.
 
 - **place order and confirm order** are linked to their order's customer, with the qualifier `customer`
-  (4,000 links: 2,000 of each); **pay order** isn't, since it isn't in `link_events`:
+  (4,000 links: 2,000 of each); **pay order** isn't, since the customer's `link_events` don't name it:
 
   ```json
   {"id": "e1", "type": "place order", "time": "2023-04-03T06:00:00.000000Z",
-   "relationships": [{"objectId": "order-0", "qualifier": "order"},
-                     {"objectId": "item-0", "qualifier": "item"}, ...,
-                     {"objectId": "c9", "qualifier": "customer"}]}
-  {"id": "e7", "type": "confirm order", "time": "2023-04-03T09:08:41.126852Z",
-   "relationships": [{"objectId": "order-0", "qualifier": "order"}, ...,
-                     {"objectId": "c9", "qualifier": "customer"}]}
-  {"id": "e106", "type": "pay order", "time": "2023-04-05T09:04:17.505695Z",
-   "relationships": [{"objectId": "order-0", "qualifier": "order"}, ...]}
+   "relationships": [{"objectId": "c4", "qualifier": "customer"},
+                     {"objectId": "order-75b4a581eced879e", "qualifier": "order"}]}
+  {"id": "e18", "type": "confirm order", "time": "2023-04-03T09:08:41.126852Z",
+   "relationships": [{"objectId": "c4", "qualifier": "customer"},
+                     {"objectId": "order-75b4a581eced879e", "qualifier": "order"}]}
+  {"id": "e213", "type": "pay order", "time": "2023-04-05T09:04:17.505695Z",
+   "relationships": [{"objectId": "order-75b4a581eced879e", "qualifier": "order"}]}
   ```
 
 - **The 20 products**, type `product`, with `weight` and `price`, each written once, its `price` at the start of
-  the run and at each of the seven rises before the run ends (see "Changes"). Each item **is a** product
-  (`"o2o": "is a"`, from the item to the product), has `weight` and `price` as attributes (the Warehouse's
-  `ocel_attributes`; `product` is linked rather than written), and every one of its events is linked to the
-  product with the qualifier `product` (no `link_events`). With `tag_along`, so is every other event that
-  links the item: place order, confirm order, payment reminder, pay order, create package, send
-  package, failed delivery and package delivered. Sales's products reference links no events
-  (`"link_events": []`), so the order's events link their products this way only, once each. Customers don't tag
-  along: pay order links the order's items and their products, but no customer.
+  the run and at each of the seven rises before the run ends (see "Changes"). Each item **is a** product, and
+  every event of the item is linked to its product, with the qualifier `product`; the order's events link no
+  product:
 
   ```json
-  {"id": "item-0", "type": "item",
-   "attributes": [{"name": "weight", "value": 0.483, "time": "2023-04-03T06:00:00.000000Z"},
-                  {"name": "price", "value": 79.99, "time": "2023-04-03T06:00:00.000000Z"}],
-   "relationships": [{"objectId": "Kindle", "qualifier": "is a"}]}
-  {"id": "e6", "type": "pick item", "time": "2023-04-03T09:08:32.152135Z",
-   "relationships": [{"objectId": "item-0", "qualifier": "item"},
-                     {"objectId": "Kindle", "qualifier": "product"}]}
+  {"id": "e12", "type": "pick item", "time": "2023-04-03T09:03:05.235343Z",
+   "relationships": [{"objectId": "iPad", "qualifier": "product"},
+                     {"objectId": "item-ed89fd6852ccaba9", "qualifier": "item"}]}
   ```
-
-Items and packages carry `customer` too, but only as a case attribute: the Warehouse and Packaging have no
-reference on it, though they could, since the customers are Shop's.
 
 ## Errors and warnings
 
@@ -627,7 +514,7 @@ reference on it, though they could, since the customers are Shop's.
 | Message                                                                                                                            | Cause                                                 |
 |------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
 | `organizations[0].catalogues.customer[0]: 'id' must be a non-empty string`                                                         | a list object without an `id`, or an empty one        |
-| `organizations[0].processes[0].references[0] is missing ['object_attribute']`                                                      | a reference without `object_attribute` or `catalogue` |
+| `organizations[0].processes[0].references[0] is missing ['pick']`                                                                  | a reference without `catalogue` or `pick`             |
 | `organizations[0].catalogue_changes[0] is missing ['attribute']`                                                                   | a change without `catalogue` or `attribute`           |
 | `organizations[0]: 'catalogue_access' must be an object, catalogue name -> process names, got ['customer']`                        | `catalogue_access` that isn't an object               |
 | `organizations[0].catalogue_changes[0] needs exactly one of every (repeated) and at (once), got neither`                           | a change with neither or both                         |
@@ -664,13 +551,7 @@ The messages, by the key they are about:
 | `catalogue_access`           | `organizations[0].catalogue_access.customer is empty; leave catalogue 'customer' out to open it to every process`                                                                                                                                              |
 | `catalogue_access`           | `organizations[0].catalogue_access.customer names ['Billing'], which are no processes of organization Shop`                                                                                                                                                    |
 | catalogue name               | `catalogue 'customer' is declared by more than one organization: Shop, Partner`                                                                                                                                                                                |
-| `link_events`                | `organizations[0].processes[0].references[0] link_events names ['confrim order'], which are no tasks or message events of process Sales`                                                                                                                       |
 | `pick`                       | `organizations[0].processes[0].references[0] pick must be "uniform" or {"weights": {id: weight, ...}}`                                                                                                                            |
-| `pick`                       | `organizations[0].processes[0].references[0] picks customer, which process Sales also draws in its case_attributes`                                                                                                                                            |
-| `pick`                       | `organizations[0].processes[1].references[0] picks customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                           |
-| `pick`                       | `organizations[0].processes[2].references[0] picks item_ids, which process Packaging also appends to from a message (consume entries at ['Catch_Items'])`                                                                                                      |
-| `pick`                       | `more than one reference picks customer of process Sales`                                                                                                                                                                                                      |
-| `quantity`                   | `organizations[0].processes[0].references[1] has quantity but no pick; quantity says how many objects the pick chooses`                                                                                                                                        |
 | `quantity`                   | `organizations[0].processes[0].references[1] quantity must be a whole number of at least 0 or {"case_attribute": <case attribute>}, got -1`                                                                                                                    |
 | `quantity`                   | `organizations[0].processes[0].references[1] quantity reads 'lines', which process Sales doesn't draw in its case_attributes; the quantity is read when the case is created`                                                                                   |
 | `weights`                    | `organizations[0].processes[0].references[0] weights name ['c99'], which are no ids of catalogue 'customer'`                                                                                                                                                   |
@@ -678,15 +559,12 @@ The messages, by the key they are about:
 | `weights`                    | `organizations[0].processes[0].references[0] has weights on pool 'customer'; a pool can only be picked from uniformly`                                                                                                                                         |
 | `with`                       | `organizations[0].processes[1].references[0] with must map attribute names to an attribute of the picked object or to one function of one, {"sum" \| "count" \| "min" \| "max": <attribute>}, got ['weight', 'price']`                                         |
 | `with`                       | `organizations[0].processes[0].references[1] copies ['price'] on a pick with quantity; a list pick needs a function over the picked objects, e.g. {"sum": "price"}`                                                                                            |
-| `with`                       | `organizations[0].processes[2].references[0] copies ['price'] from item_ids, a list process Packaging appends to from messages; a list needs a function over its objects, e.g. {"sum": "price"}, recomputed at every claim`                                    |
-| `object_attribute`           | `organizations[0].processes[2].references[0] weight is computed by aggregate; a reference needs an attribute holding catalogue ids (copy, append, drawn or picked)`                                                                                            |
 | `with`                       | `organizations[0].processes[0].references[1] with sums, or takes the min or max of, ['price'], which not every object of catalogue 'product' has as a number`                                                                                                  |
 | `with`                       | `organizations[0].processes[0].references[1] with 'price' initial must be a number, got '5'`                                                                                                                                                                   |
 | `with`                       | `organizations[0].processes[0].references[1] with 'price' has initial but no function; initial is the first value a sum, count, min or max works over, and a plain copy has none`                                                                              |
 | `with`                       | `organizations[0].processes[1].references[0] with names ['volume'], which not every object of catalogue 'product' has`                                                                                                                                         |
 | `with`                       | `organizations[0].processes[1].references[0] brings price, which process Warehouse also draws in its case_attributes`                                                                                                                                          |
 | `with`                       | `organizations[0].processes[1].references[0] brings customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                          |
-| `with`                       | `organizations[0].processes[1].references[0] brings product, which process Warehouse also picks`                                                                                                                                                               |
 | `with`                       | `organizations[0].processes[1].references[0] brings weight, which another with also brings to process Warehouse`                                                                                                                                               |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes unknown catalogue 'products'`                                                                                                                                                                                   |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes catalogue 'product' of organization Partner; an organization changes its own catalogues`                                                                                                                        |
@@ -697,33 +575,19 @@ The messages, by the key they are about:
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] names objects ['Walkman'], which are no ids of catalogue 'product'`                                                                                                                                                     |
 | `with`                       | `organizations[0].processes[1].references[0] brings object_id, which is reserved for the object's own id`                                                                                                                                                      |
 
-`link_events` is not checked for extra engines, which have no BPMN model.
-
-**Warnings.** Three kinds, during the run, in the run report's warnings. A value not in the catalogue, once per
-attribute and value:
+**Warnings.** A quantity read from an attribute that isn't a whole number of at least 0, once per pick, in the
+run report's warnings; the pick then chooses one object:
 
 ```
-case attribute customer has the value 'c99', which is not in catalogue customer; no OCEL link is written for it
+item_count is 2.5, no whole number of at least 0; the pick of references[1] picks one
 ```
 
-A value is compared with the ids as text, so the number `7` matches the id `"7"`. The value keeps no link,
-but everything else about the case is written as usual. And a quantity read from an attribute that isn't a whole
-number of at least 0, once per pick; the pick then chooses one object:
-
-```
-items is 2.5, no whole number of at least 0; the pick of products picks one
-```
-
-And a value received by a reference without `pick` that names no object of its catalogue, once per reference;
-its `with` values stay unset and the run goes on:
-
-```
-case attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, price unset
-```
-
-**Outside the configuration.** A process JSON whose messages publish a picked attribute fails on its own,
-when Prosimos reads its messages: `... 'customer' not declared as a case, global or event attribute`. Run
-it through its configuration, where the pick declares the attribute.
+**When the engine is built.** A process with references but no `objects` section stops the run when its engine is
+built: `Invalid 'objects' section: process 'Sales' has references but no objects section; a reference's picks join
+the case's objects of its catalogue's type`. A process JSON whose `objects` section holds types its references pick
+fails on its own, when Prosimos reads it, e.g. `Invalid 'objects' section: process 'Sales', objects['order'].o2o
+names target type 'customer', which the case never holds`. Run it through its configuration, where the references
+pick them.
 
 ## Limitations
 

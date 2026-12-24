@@ -1,8 +1,8 @@
 """
 with (docs/catalogue.md, "With"): a picking reference gives the case starting values from the objects it picked,
 as {attribute: source}: a plain name copies the picked object's attribute, under any name; {function: attribute}
-computes over the picked objects, as aggregate does over messages. A reference that doesn't pick gives them from
-the object its attribute names when it gets its value: copied from the message that starts the case, or drawn.
+computes over the picked objects, as aggregate does over messages. An object attribute's with gives them from the
+object its value names when the object gets it: copied from the message that starts the case, or drawn.
 """
 import dataclasses
 import json
@@ -10,16 +10,15 @@ import json
 import pytest
 
 from prosimos.messaging.parser.objects import parse_objects
-from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, Reference
+from prosimos.orchestration.catalogue.model import CatalogueObject, Computed
 from prosimos.orchestration.catalogue.picks import Brought, Pick
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management
+from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMER, CUSTOMERS, POOL, PRODUCTS_LIST, RATED,
                                                               picking_loans, run, starting_values)
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, SALES, at_creation, sales_picking
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
-from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import START, at
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -200,38 +199,10 @@ def test_a_sum_of_a_pool_attribute_that_draws_numbers_is_allowed(tmp_path):
     SimulationConfig.from_json(path)
 
 
-# with for a received value: a reference without pick
+# with for a received value: an object attribute's with
 
 PRODUCT_OBJECTS = [CatalogueObject(obj["id"], tuple(obj["attributes"].items())) for obj in PRODUCTS_LIST]
 WEIGHT = {obj["id"]: obj["attributes"]["weight"] for obj in PRODUCTS_LIST}
-
-
-def received(report, process):
-    """Case id -> its values when it was created, and when that was."""
-    return {case.object_id: ({name: value for name, value, time in case.attributes if time == case.created},
-                             case.created)
-            for name, case in report.objects if name == process}
-
-
-def warehouse_receiving(tmp_path, sent, changes=()):
-    """Picking sends one ItemOrdered per product of sent, from 09:00, ten minutes apart; the Warehouse copies product
-    from it, and its reference, without a pick, brings that product's weight and price into the item, as 'changes'
-    change them. The report."""
-    folder = OLD_CONFIG.replace("simulation.json", "")
-    with open(folder + "warehouse.json") as file:
-        warehouse = json.load(file)
-    warehouse["messages"]["consume"][0]["copy"]["product"] = "product"
-    (tmp_path / "warehouse.json").write_text(json.dumps(warehouse))
-    reference = Reference("product", "product", o2o="is a", with_attributes=(("weight", "weight"), ("price", "price")))
-    shop = Organization("Shop", [ProcessSpec("Warehouse", folder + "warehouse.bpmn", str(tmp_path / "warehouse.json"),
-                                             None, references=(reference,))], {"product": PRODUCT_OBJECTS},
-                        tuple(changes))
-    picking = ScriptedEngine("Picking")
-    for number, product in enumerate(sent):
-        picking.publish_at(at(f"09:{10 * number:02}"), "ItemOrdered", object_id=f"order-{number}", index=1,
-                           customer="c1", product=product)
-    return run_multiprocess_simulation(SimulationConfig([shop], START, 1, extra_processes=["Picking"]),
-                                       tmp_path / "log.csv", {"Picking": picking}, ocel_out_path=tmp_path / "log.json")
 
 
 def product_orders(tmp_path, sent, changes=()):
@@ -291,41 +262,3 @@ def test_a_drawn_value_brings_its_object_attributes_at_creation(tmp_path):
     orders = [values for values, _ in created(report, "order").values()]
     assert len(orders) == 20 and len({order["city"] for order in orders}) > 1
     assert all(order["region"] == regions[order["city"]] for order in orders)
-
-
-def test_a_plain_copy_from_a_list_the_process_appends_to_is_rejected(tmp_path):
-    # Packaging appends each ItemPicked's object_id to item_ids
-    path = config_with(tmp_path, catalogues={"item": [{"id": "i1", "attributes": {"price": 1}}]},
-                       references={"Packaging": [{"object_attribute": "item_ids", "catalogue": "item",
-                                                  "with": {"price": "price"}}]})
-
-    with pytest.raises(ValueError, match=r"organizations\[0\].processes\[2\].references\[0\] copies \['price'\] from "
-                                         r"item_ids, a list process Packaging appends to from messages; a list needs a "
-                                         r'function over its objects, e.g. \{"sum": "price"\}, recomputed at every '
-                                         r"claim"):
-        SimulationConfig.from_json(path)
-
-
-def test_an_id_not_in_the_catalogue_leaves_the_values_unset_with_one_warning_per_reference(tmp_path):
-    report = warehouse_receiving(tmp_path, ["Kindle", "Walkman", "Walkman", "Gramophone", "iPad"])
-
-    items = sorted(received(report, "Warehouse").values(), key=lambda item: item[1])
-    assert [(values["product"], values["weight"], values["price"]) for values, _ in items] == [
-        ("Kindle", WEIGHT["Kindle"], PRICE["Kindle"]), ("Walkman", None, None), ("Walkman", None, None),
-        ("Gramophone", None, None), ("iPad", WEIGHT["iPad"], PRICE["iPad"])]
-    # once for the reference, however many unknown values; the run goes on
-    assert [warning for process, warning in report.engine_warnings if "not in catalogue" in warning] == [
-        ("case attribute product has the value 'Walkman', which is not in catalogue product; 'with' leaves weight, "
-         "price unset")]
-
-
-def test_a_reference_on_an_aggregated_attribute_is_rejected(tmp_path):
-    # Packaging sums its items' weights into weight: a number, not the id of a catalogue object
-    path = config_with(tmp_path, catalogues={"product": PRODUCTS_LIST},
-                       references={"Packaging": [{"object_attribute": "weight", "catalogue": "product",
-                                                  "with": {"price": "price"}}]})
-
-    with pytest.raises(ValueError, match=r"organizations\[0\].processes\[2\].references\[0\] weight is computed by "
-                                         r"aggregate; a reference needs an attribute holding catalogue ids \(copy, "
-                                         r"append, drawn or picked\)"):
-        SimulationConfig.from_json(path)

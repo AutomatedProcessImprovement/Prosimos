@@ -8,6 +8,7 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.prosimos_engine import load_process
 
 _WAREHOUSE = Path("testing_scripts/assets/order_management/warehouse.bpmn")
+_NO_OBJECTS_WAREHOUSE = Path("testing_scripts/assets/messaging/warehouse.bpmn")
 _ITEM = {"created_by": "Start_Item", "quantity": {"list": "lines", "as": "line"},
          "attributes": {"weight": {"copy": "mass"}}}
 _FAN_OUT = {"list": "item", "as": "selected"}
@@ -16,7 +17,7 @@ _FAN_OUT = {"list": "item", "as": "selected"}
 def _load(tmp_path, publish, objects=None, received=None, object_type=None):
     model = _WAREHOUSE
     if object_type:
-        model = model.parents[1] / "order_management_old_form" / model.name
+        model = _NO_OBJECTS_WAREHOUSE
     settings = json.loads(model.with_suffix(".json").read_text())
     if not object_type:
         settings["messages"]["consume"] = [{"event_id": "Start_Item", "type": "ProductOrdered"}]

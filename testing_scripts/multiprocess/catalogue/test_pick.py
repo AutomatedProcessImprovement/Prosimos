@@ -17,9 +17,8 @@ from prosimos.orchestration.catalogue.model import CatalogueObject, CataloguePoo
 from prosimos.orchestration.catalogue.picks import Pick, drawn_catalogues
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management
+from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG as MANAGEMENT, order_management_config
-from testing_scripts.multiprocess.order_management_old_form import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 ASSETS = Path("testing_scripts/assets")
@@ -46,7 +45,7 @@ def picking_loans(tmp_path, cases, catalogue, pick, seed=1, with_attributes=()):
     }
     path = tmp_path / "loans.json"
     path.write_text(json.dumps(settings))
-    reference = Reference(None, "customer", pick=pick, as_name="buyer",
+    reference = Reference("customer", pick, as_name="buyer",
                           with_attributes=tuple((name, name) for name in with_attributes))
     spec = ProcessSpec("Loans", LOANS[0], str(path), cases, references=(reference,))
     return SimulationConfig(one_organization([spec], {"customer": catalogue}), START, seed)
@@ -185,7 +184,7 @@ def test_picking_doesnt_change_the_processs_other_draws(tmp_path):
     picked = tmp_path / "picking.json"
     picked.write_text(json.dumps(settings))
     spec = dataclasses.replace(plain, json_path=str(picked),
-                               references=(Reference(None, "customer", pick="uniform", as_name="buyer"),))
+                               references=(Reference("customer", "uniform", as_name="buyer"),))
     _, with_pick, _ = run(SimulationConfig(one_organization([spec], {"customer": THREE}), START, 1), tmp_path, "with")
     _, without, _ = run(SimulationConfig(one_organization([plain], {"customer": THREE}), START, 1), tmp_path, "without")
 
@@ -244,7 +243,6 @@ def test_bringing_attributes_doesnt_change_what_is_picked_or_the_rest_of_the_log
 # load errors
 
 CUSTOMER = {"catalogue": "customer"}
-PICKING = {"object_attribute": "customer", "catalogue": "customer"}
 OM = json.loads(Path(MANAGEMENT).read_text())
 CUSTOMERS, PRODUCTS_LIST = (OM["organizations"][0]["catalogues"][name] for name in ("customer", "product"))
 
@@ -290,32 +288,6 @@ def test_pool_attributes_prosimos_cant_parse_are_rejected(tmp_path):
         SimulationConfig.from_json(path)
 
 
-def test_picking_an_attribute_also_in_object_attributes_is_rejected(tmp_path):
-    with open(CONFIG.replace("simulation.json", "sales.json")) as file:
-        sales = json.load(file)
-    sales["case_attributes"].append({"name": "customer", "type": "discrete", "values": [{"key": "c1", "value": 1}]})
-    (tmp_path / "sales.json").write_text(json.dumps(sales))
-    path = config_with(tmp_path, references={"Sales": [{**PICKING, "pick": "uniform"}]})
-    data = json.loads(path.read_text())
-    next(process for process in data["organizations"][0]["processes"] if process["name"] == "Sales")["json_path"] = str(tmp_path / "sales.json")
-    path.write_text(json.dumps(data))
-
-    with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] picks customer, which process Sales also draws "
-                                         r"in its case_attributes"):
-        SimulationConfig.from_json(path)
-
-
-def test_picking_an_attribute_the_process_copies_from_a_message_is_rejected(tmp_path):
-    # the Warehouse copies customer from ItemOrdered; a pick from a customer catalogue of its own would be replaced
-    # by the copied value
-    path = config_with(tmp_path, catalogues={"customer": CUSTOMERS},
-                       references={"Warehouse": [{**PICKING, "pick": "uniform"}]})
-
-    with pytest.raises(ValueError, match=r"processes\[1\].references\[0\] picks customer, which process Warehouse also "
-                                         r"copies from a message \(consume entries at \['Start_Item'\]\)"):
-        SimulationConfig.from_json(path)
-
-
 @pytest.mark.parametrize("pick", ["random", "new"])
 def test_an_unknown_pick_is_rejected(tmp_path, pick):
     path = management(tmp_path, references={"Sales": [{**CUSTOMER, "pick": pick}]})
@@ -332,23 +304,11 @@ def test_weights_that_are_negative_or_all_zero_are_rejected(tmp_path):
         SimulationConfig.from_json(path)
 
 
-def test_two_references_picking_the_same_attribute_are_rejected(tmp_path):
-    path = config_with(tmp_path, references={"Sales": [{**PICKING, "pick": "uniform"}, {**PICKING, "pick": "uniform"}]})
-
-    with pytest.raises(ValueError, match=r"more than one reference picks customer of process Sales"):
-        SimulationConfig.from_json(path)
-
-
 PRODUCTS = {"catalogue": "product", "pick": "uniform"}
 WAREHOUSE = r"organizations\[0\].processes\[1\].references"
 
 
-def _products_with(tmp_path, names, attributes):
-    """The legacy reference that picks directly into a case attribute."""
-    return _product_pick(tmp_path, names, attributes=attributes, legacy=True)
-
-
-def _product_pick(tmp_path, names, *other_references, attributes=None, process="Warehouse", legacy=False):
+def _product_pick(tmp_path, names, *other_references, attributes=None, process="Warehouse"):
     """The Order Management configuration whose only catalogue is the products, with weight and price and
     attributes if given, and whose only references are a product pick with this with (a list of names: each copied
     under its own name) and the other references, all in process."""
@@ -359,9 +319,6 @@ def _product_pick(tmp_path, names, *other_references, attributes=None, process="
         for product in products:
             product["attributes"].update(attributes)
     reference = {**PRODUCTS, "with": names}
-    if legacy:
-        reference["object_attribute"] = "product"
-        return config_with(tmp_path, catalogues={"product": products}, references={process: [reference]})
     path = management(tmp_path, catalogues={"product": products}, references={process: [reference, *other_references]})
     if process == "Packaging":
         data = json.loads(path.read_text())
@@ -372,18 +329,6 @@ def _product_pick(tmp_path, names, *other_references, attributes=None, process="
         Path(packaging["json_path"]).write_text(json.dumps(settings))
         path.write_text(json.dumps(data))
     return path
-
-
-def test_with_without_a_pick_loads(tmp_path):
-    # the product comes in a message or is drawn; with brings its weight once the item has it
-    path = management(tmp_path, catalogues={"product": PRODUCTS_LIST},
-                       references={"Warehouse": [{"catalogue": "product",
-                                                  "with": {"weight": "weight"}}]})
-
-    [warehouse] = [spec for spec in SimulationConfig.from_json(path).processes if spec.name == "Warehouse"]
-    [reference] = warehouse.references
-
-    assert reference.pick is None and reference.with_attributes == (("weight", "weight"),)
 
 
 def test_with_naming_an_attribute_not_every_object_has_is_rejected(tmp_path):
@@ -438,13 +383,6 @@ def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rej
         SimulationConfig.from_json(path)
 
 
-def test_bringing_an_attribute_the_process_picks_is_rejected(tmp_path):
-    path = _products_with(tmp_path, ["weight", "product"], attributes={"product": "same"})
-
-    with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings product, which process Warehouse also picks"):
-        SimulationConfig.from_json(path)
-
-
 def test_two_withs_bringing_the_same_attribute_to_a_process_are_rejected(tmp_path):
     gift = {"as": "gift", "catalogue": "product", "pick": "uniform", "with": {"weight": "weight"}}
     path = _product_pick(tmp_path, ["weight"], gift)
@@ -468,7 +406,7 @@ def test_bringing_an_attribute_the_process_sets_from_a_message_is_rejected(tmp_p
 
 
 def test_bringing_object_id_is_rejected(tmp_path):
-    path = _products_with(tmp_path, ["object_id"], attributes={"object_id": "x"})
+    path = _product_pick(tmp_path, ["object_id"], attributes={"object_id": "x"})
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings object_id, which is reserved for the object's own id"):
         SimulationConfig.from_json(path)

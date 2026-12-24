@@ -14,7 +14,6 @@ from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.examples.test_order_management import package_items
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, collecting_settings
@@ -158,12 +157,3 @@ def test_a_malformed_append_is_rejected(tmp_path, append, message):
 
 def test_an_appended_attribute_counts_as_declared_so_messages_can_publish_it():
     assert "item_ids" in declared_attributes({"messages": {"consume": [{"append": {"item_ids": "item"}}]}})
-
-
-def test_picking_an_attribute_the_process_appends_to_is_rejected(tmp_path):
-    path = config_with(tmp_path, catalogues={"customer": {"size": 10}}, references={
-        "Packaging": [{"object_attribute": "item_ids", "catalogue": "customer", "pick": "uniform"}]})
-
-    with pytest.raises(ValueError, match=r"processes\[2\].references\[0\] picks item_ids, which process Packaging also appends to "
-                                         r"from a message \(consume entries at \['Catch_Items'\]\)"):
-        SimulationConfig.from_json(path)

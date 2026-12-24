@@ -59,9 +59,9 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
             joined, orders, link_events, qualifiers = report.object_links[spec.name]
             processes[spec.name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers)
         static_objects = catalogue_objects(
-            config, catalogue, processes, report.objects, merged_log.rows, report.warnings.append,
-            {name: timetables[organization.name] for organization in config.organizations
-             for name in organization.catalogues})
+            config, catalogue, processes, merged_log.rows, {name: timetables[organization.name]
+                                                            for organization in config.organizations
+                                                            for name in organization.catalogues})
         # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both
         # made is written once
         object_links = {}

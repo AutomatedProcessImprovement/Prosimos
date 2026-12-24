@@ -5,13 +5,10 @@ import json
 from collections import Counter, defaultdict
 
 from prosimos.case_attributes import CaseAttribute
-from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import fail, is_number, is_whole_number
 from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
-from prosimos.messaging.parser.reading import message_event_names
 from prosimos.orchestration.catalogue.model import CataloguePool, Computed, QuantityFrom, catalogue_ids
-from prosimos.simulation_properties_parser import parse_simulation_model
 
 
 def _access_problems(where, organization):
@@ -79,7 +76,6 @@ def checked_catalogue(organizations):
     organization_of = {spec.name: organization.name for organization in organizations
                        for spec in organization.processes}
     specs = {spec.name: spec for spec in processes}
-    tasks_of = {}
     for where, reference in references:
         if reference.catalogue not in catalogues_of[reference.process]:
             # what another organization knows reaches this one only in messages
@@ -93,40 +89,14 @@ def checked_catalogue(organizations):
             problems.append(f"{where}: {reference.process} can't use catalogue {reference.catalogue!r}: "
                             f"{organization_of[reference.process]} allows only {', '.join(permitted)}")
             continue
-        if reference.pick is None and reference.picked_into in _consumed_into(reference.process, specs,
-                                                                              "aggregate"):
-            # a number computed over the messages, not catalogue ids: nothing to link or to look up
-            problems.append(f"{where} {reference.picked_into} is computed by aggregate; a reference needs an "
-                            f"attribute holding catalogue ids (copy, append, drawn or picked)")
-            continue
-        if reference.link_events:
-            if reference.process not in tasks_of:
-                spec = specs[reference.process]
-                graph = parse_simulation_model(spec.bpmn_path)
-                with open(spec.json_path) as file:
-                    messages = json.load(file).get("messages")
-                tasks_of[reference.process] = ({key for info in graph.element_info.values() if info.type == BPMN.TASK
-                                                for key in (info.id, info.name)},
-                                               message_event_names(spec.bpmn_path, messages))
-            tasks, events = tasks_of[reference.process]
-            named = [name for name in reference.link_events if name not in tasks]
-            unknown = [name for name in named if name not in events]
-            if unknown:
-                problems.append(f"{where} link_events names {unknown}, which are no tasks or message events of process "
-                                f"{reference.process}")
-        if reference.pick is not None:
-            problems.extend(f"{where} {problem}"
-                            for problem in _pick_problems(reference, catalogue[reference.catalogue], specs))
+        problems.extend(f"{where} {problem}" for problem in _pick_problems(reference, catalogue[reference.catalogue]))
         if reference.quantity is not None:
             problems.extend(f"{where} {problem}" for problem in _quantity_problems(reference, specs))
-    picked = [(reference.process, reference.picked_into) for _, reference in references if reference.pick is not None]
-    for process, attribute in sorted({pair for pair in picked if picked.count(pair) > 1}):
-        problems.append(f"more than one reference picks {attribute} of process {process}")
     brought = [(reference.process, name) for _, reference in references for name in brought_names(reference)]
     for where, reference in references:
         if reference.with_attributes and reference.catalogue in catalogues_of[reference.process]:
             problems.extend(f"{where} {problem}" for problem in _with_problems(
-                reference, catalogue[reference.catalogue], specs, set(picked), brought))
+                reference, catalogue[reference.catalogue], specs, brought))
     for number, organization in enumerate(organizations):
         for index, change in enumerate(organization.catalogue_changes):
             problems.extend(f"organizations[{number}].catalogue_changes[{index}] {problem}"
@@ -138,14 +108,14 @@ def checked_catalogue(organizations):
 def object_reference_names(objects, process, organization, references):
     """Checks catalogue name clashes and the quantity of picks of a single type, and returns picked types and the
     case names references give: those their with brings, and their as names."""
-    picked = {ref.catalogue for ref in references if ref.pick is not None}
+    picked = {ref.catalogue for ref in references}
     for obj in objects:
         if organization and obj.name in organization.catalogues and obj.created_by is not None:
             fail(f"process {process!r}, objects[{obj.name!r}].created_by: {obj.name!r} is a catalogue of "
                  f"{organization.name}; its objects are picked or received, not created", section="objects")
     single = {obj.name for obj in objects if obj.single}
     for ref in references:
-        if ref.pick is not None and ref.catalogue in single and ref.quantity not in (None, 1):
+        if ref.catalogue in single and ref.quantity not in (None, 1):
             fail(f"process {process!r}: a reference picks {ref.quantity!r} of catalogue {ref.catalogue!r}, whose "
                  f"type is single; its quantity must be 1", section="objects")
     names = {name for ref in references for name in brought_names(ref)}
@@ -227,7 +197,7 @@ def _change_problems(change, catalogues, owners):
     return []
 
 
-def _pick_problems(reference, entry, specs):
+def _pick_problems(reference, entry):
     if reference.pick != "uniform":
         if not isinstance(reference.pick, tuple):
             return ['pick must be "uniform" or {"weights": {id: weight, ...}}']
@@ -241,13 +211,11 @@ def _pick_problems(reference, entry, specs):
         if not all(isinstance(weight, (int, float)) and not isinstance(weight, bool) and weight >= 0
                    for weight in weights) or sum(weights) <= 0:
             return [f"weights must be numbers of at least 0, not all 0, got {dict(reference.pick)}"]
-    return _settings_problems("picks", reference.picked_into, reference.process, specs)
+    return []
 
 
 def _quantity_problems(reference, specs):
     quantity = reference.quantity
-    if reference.pick is None:
-        return ["has quantity but no pick; quantity says how many objects the pick chooses"]
     if isinstance(quantity, QuantityFrom):
         with open(specs[reference.process].json_path) as file:
             declared = {entry.get("name") for entry in json.load(file).get("case_attributes", [])}
@@ -300,23 +268,14 @@ def _settings_problems(verb, attribute, process, specs):
     return []
 
 
-def _consumed_into(process, specs, key):
-    """The attributes process's consume entries write with key, "append" or "aggregate"."""
-    with open(specs[process].json_path) as file:
-        messages = json.load(file).get("messages")
-    consume = messages.get("consume", []) if isinstance(messages, dict) else []
-    return {target for entry in consume if isinstance(entry, dict) and isinstance(entry.get(key), dict)
-            for target in entry[key]}
-
-
 def brought_names(reference):
     """The attributes a reference's with gives its cases (none if with is malformed, which _with_problems reports)."""
     pairs = reference.with_attributes
     return [pair[0] for pair in pairs if isinstance(pair, tuple) and len(pair) == 2] if isinstance(pairs, tuple) else []
 
 
-def _with_problems(reference, entry, specs, picked, brought):
-    """picked: (process, attribute) of every pick; brought: (process, attribute) of every attribute a with gives."""
+def _with_problems(reference, entry, specs, brought):
+    """brought: (process, attribute) of every attribute a with gives."""
     pairs = reference.with_attributes
     if isinstance(pairs, tuple):
         for name, source in (pair for pair in pairs if isinstance(pair, tuple) and len(pair) == 2):
@@ -338,11 +297,6 @@ def _with_problems(reference, entry, specs, picked, brought):
     if reference.quantity is not None and copied:
         return [f"copies {copied} on a pick with quantity; a list pick needs a function over the picked objects, "
                 f'e.g. {{"sum": "price"}}']
-    if reference.pick is None and copied and reference.picked_into in _consumed_into(reference.process, specs,
-                                                                                     "append"):
-        return [f"copies {copied} from {reference.picked_into}, a list process {reference.process} appends to "
-                f'from messages; a list needs a function over its objects, e.g. {{"sum": "price"}}, recomputed at '
-                f"every claim"]
     sources = list(dict.fromkeys(source.source if isinstance(source, Computed) else source for _, source in pairs))
     numeric = list(dict.fromkeys(source.source for _, source in pairs
                                  if isinstance(source, Computed) and source.function != "count"))
@@ -363,8 +317,6 @@ def _with_problems(reference, entry, specs, picked, brought):
     for name, _ in pairs:
         if name == "object_id":
             problems.append("brings object_id, which is reserved for the object's own id")
-        elif (reference.process, name) in picked:
-            problems.append(f"brings {name}, which process {reference.process} also picks")
         elif brought.count((reference.process, name)) > 1:
             problems.append(f"brings {name}, which another with also brings to process {reference.process}")
         else:

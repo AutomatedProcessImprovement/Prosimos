@@ -12,7 +12,6 @@ from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
-from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -107,7 +106,7 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(settings))
         processes.append(ProcessSpec(name, str(folder / "sales.bpmn"), str(path), 10,
-                                     references=(Reference(None, "customer", pick="uniform"),)))
+                                     references=(Reference("customer", "uniform"),)))
     shop = Organization("Shop", processes,
                         {"customer": [CatalogueObject(customer) for customer in ("c1", "c2", "c3")]})
     report = run_multiprocess_simulation(SimulationConfig([shop], START, 1), None,
@@ -126,18 +125,9 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
 
 # load errors
 
-def config_with(tmp_path, catalogues=None, references=None, **changes):
-    """Old-form configuration for tests of removed keys."""
-    return _configured(tmp_path, OLD_CONFIG, catalogues, references, changes)
-
-
 def management(tmp_path, catalogues=None, references=None, **changes):
     """Order Management with optional replacements for Shop's catalogues and process references."""
-    return _configured(tmp_path, CONFIG, catalogues, references, changes)
-
-
-def _configured(tmp_path, config, catalogues, references, changes):
-    source = Path(config).resolve()
+    source = Path(CONFIG).resolve()
     data = json.loads(source.read_text())
     data.update(changes)
     if catalogues is not None:
@@ -210,61 +200,52 @@ def test_a_catalogue_object_without_an_id_is_rejected(tmp_path):
         SimulationConfig.from_json(path)
 
 
-def test_a_reference_missing_a_key_is_rejected(tmp_path):
-    path = config_with(tmp_path, references={"Sales": [{"catalogue": "customer"}]})
+@pytest.mark.parametrize("reference, missing", [({"catalogue": "customer"}, "'pick'"),
+                                                ({"pick": "uniform"}, "'catalogue'")])
+def test_a_reference_missing_a_key_is_rejected(tmp_path, reference, missing):
+    path = management(tmp_path, references={"Sales": [reference]})
 
-    with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] is missing \['object_attribute'\]"):
-        SimulationConfig.from_json(path)
-
-
-def test_a_link_events_name_that_is_no_task_or_message_event_of_the_process_is_rejected(tmp_path):
-    # a typo would otherwise silently link nothing; Throw_ItemOrdered's entry has a qualifier
-    path = config_with(tmp_path, references={"Sales": [{"object_attribute": "customer", "catalogue": "customer",
-                                                        "link_events": ["place order", "confrim order", "Throw_ItemOrdered"]}]})
-
-    with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] link_events names \['confrim order'\], "
-                                         r"which are no tasks or message events of process Sales"):
+    with pytest.raises(ValueError, match=rf"processes\[0\].references\[0\] is missing \[{missing}\]$"):
         SimulationConfig.from_json(path)
 
 
 # catalogue_access: which processes of the organization may use a catalogue
 
-def _with_access(tmp_path, access, packaging_links_customers=False):
+def _with_access(tmp_path, access, packaging_picks_customers=False):
     """The Order Management configuration with Shop's catalogue_access; Sales picks customers and products, and the
-    Warehouse brings its product's weight and price ('with' only). packaging_links_customers gives Packaging a
-    reference that only links its customer."""
+    Warehouse a product. packaging_picks_customers gives Packaging a reference that picks a customer."""
     path = management(tmp_path)
     data = json.loads(path.read_text())
     shop = data["organizations"][0]
     shop["catalogue_access"] = access
     _, warehouse, packaging = shop["processes"]
-    warehouse["references"] = [{"catalogue": "product", "with": {"weight": "weight", "price": "price"}}]
-    if packaging_links_customers:
-        packaging["references"] = [{"catalogue": "customer"}]
+    warehouse["references"] = [{"catalogue": "product", "pick": "uniform"}]
+    if packaging_picks_customers:
+        packaging["references"] = [{"catalogue": "customer", "pick": "uniform"}]
     path.write_text(json.dumps(data))
     return path
 
 
-@pytest.mark.parametrize("access, packaging_links_customers", [
+@pytest.mark.parametrize("access, packaging_picks_customers", [
     ({"customer": ["Sales"]}, False), ({"customer": ["Sales", "Packaging"]}, True),
-    ({"product": ["Sales", "Warehouse"]}, False)], ids=["pick", "links only", "with only"])
-def test_a_process_listed_in_catalogue_access_may_use_the_catalogue(tmp_path, access, packaging_links_customers):
-    config = SimulationConfig.from_json(_with_access(tmp_path, access, packaging_links_customers))
+    ({"product": ["Sales", "Warehouse"]}, False)], ids=["Sales", "Packaging", "Warehouse"])
+def test_a_process_listed_in_catalogue_access_may_use_the_catalogue(tmp_path, access, packaging_picks_customers):
+    config = SimulationConfig.from_json(_with_access(tmp_path, access, packaging_picks_customers))
 
     assert config.organizations[0].catalogue_access == access
 
 
-@pytest.mark.parametrize("access, packaging_links_customers, refused", [
+@pytest.mark.parametrize("access, packaging_picks_customers, refused", [
     ({"customer": ["Warehouse"]}, False, r"processes\[0\].references\[0\]: Sales can't use catalogue 'customer': "
                                          r"Shop allows only Warehouse"),
     ({"customer": ["Sales"]}, True, r"processes\[2\].references\[0\]: Packaging can't use catalogue 'customer': Shop "
                                     r"allows only Sales"),
     ({"product": ["Sales"]}, False, r"processes\[1\].references\[0\]: Warehouse can't use catalogue 'product': "
-                                    r"Shop allows only Sales")], ids=["pick", "links only", "with only"])
+                                    r"Shop allows only Sales")], ids=["Sales", "Packaging", "Warehouse"])
 def test_a_process_not_listed_in_catalogue_access_may_not_use_the_catalogue(tmp_path, access,
-                                                                            packaging_links_customers, refused):
+                                                                            packaging_picks_customers, refused):
     with pytest.raises(ValueError, match=refused):
-        SimulationConfig.from_json(_with_access(tmp_path, access, packaging_links_customers))
+        SimulationConfig.from_json(_with_access(tmp_path, access, packaging_picks_customers))
 
 
 def test_a_catalogue_not_listed_in_catalogue_access_stays_open_to_every_process(tmp_path):

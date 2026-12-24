@@ -32,7 +32,7 @@ def test_created_received_and_picked_types_are_held(tmp_path):
     objects = {"order": {"created_by": "Start_Item", "attributes": {"cost": {"sum": "price", "of": "item"}},
                          "o2o": {"product": {"qualifier": "contains"}}}, "item": {}, "product": {}}
     _load(tmp_path, objects, consume={"objects": ["item"]}, catalogues={"product": [_PRODUCT]},
-          references=(Reference(None, "product", pick="uniform"),))
+          references=(Reference("product", "uniform"),))
 
 
 def test_type_without_source_is_rejected(tmp_path):
@@ -52,11 +52,11 @@ def test_object_target_must_be_held(tmp_path, entry, reason):
 def test_catalogue_type_can_be_received_but_cannot_be_created(tmp_path):
     catalogues = {"product": [_PRODUCT]}
     _load(tmp_path, {"product": {"single": True}}, consume={"objects": ["product"]}, catalogues=catalogues,
-          other_refs=(Reference(None, "product", pick="uniform"),))
+          other_refs=(Reference("product", "uniform"),))
     error = "Warehouse.*product.*created_by.*is a catalogue of Shop; its objects are picked or received, not created"
     with pytest.raises(InvalidSimScenarioException, match=error):
         _load(tmp_path, {"product": {"created_by": "Start_Item"}}, catalogues=catalogues,
-              references=(Reference(None, "product", pick="uniform"),))
+              references=(Reference("product", "uniform"),))
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -65,7 +65,7 @@ def test_catalogue_type_can_be_received_but_cannot_be_created(tmp_path):
     {"consume": {"append": {"weight": "mass"}}},
     {"consume": {"aggregate": {"weight": {"sum": "mass"}}}},
     {"catalogues": {"product": [_PRODUCT]},
-     "references": (Reference(None, "product", pick="uniform", with_attributes=(("weight", "weight"),)),)},
+     "references": (Reference("product", "uniform", with_attributes=(("weight", "weight"),)),)},
 ])
 def test_type_name_conflicts_with_case_attribute(tmp_path, kwargs):
     with pytest.raises(InvalidSimScenarioException, match="Warehouse.*weight.*case attribute"):

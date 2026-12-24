@@ -11,8 +11,7 @@ from prosimos.messaging.parser.common import fail, unknown_keys
 from prosimos.messaging.parser.objects import check_held_object_types, check_published_object_attributes, parse_objects
 from prosimos.orchestration.catalogue.checks import check_object_catalogues, object_reference_names
 from prosimos.orchestration.catalogue.model import QuantityFrom
-from prosimos.orchestration.catalogue.picks import (Brought, Pick, Received, object_catalogue_values,
-                                                    object_catalogues)
+from prosimos.orchestration.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.protocol import (CaseObject, CreatedObject, EngineReport, JoinedObject, Line, Message,
                                             MessageSide, Quote, QuoteKind, SimulationEngine, Slots, StalledCase,
@@ -69,16 +68,18 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     if references is None:
         processes = organization.processes if organization else ()
         references = next((spec.references for spec in processes if spec.name == process), ())
+    if references and not with_objects:
+        fail(f"process {process!r} has references but no objects section; a reference's picks join the case's objects "
+             f"of its catalogue's type", section="objects")
     if objects:
         picked, reference_names = object_reference_names(objects, process, organization, references)
         case_names = {attribute["name"] for attribute in settings.get("case_attributes", [])}
         check_held_object_types(objects, setup.messaging.consume, process, picked, case_names, reference_names)
     setup.object_types = objects
-    # with an objects section, (slot, catalogue, as name) of each reference that picks, whose picks join the case at
-    # its start; the organization's catalogues are the types whose lists keep every unit
-    setup.reference_picks = () if not with_objects else tuple(
-        (reference.picked_into, reference.catalogue, reference.as_name) for reference in references
-        if reference.pick is not None)
+    # (slot, catalogue, as name) of each reference, whose picks join the case at its start; the organization's
+    # catalogues are the types whose lists keep every unit
+    setup.reference_picks = tuple((reference.picked_into, reference.catalogue, reference.as_name)
+                                  for reference in references)
     setup.catalogue_types = frozenset(organization.catalogues if organization else ())
     return setup
 
@@ -121,10 +122,10 @@ class ProsimosEngine(SimulationEngine):
                                               if attribute.name == pick.quantity.case_attribute))
             self._env = SimBPMEnv(sim_setup, None, log_writer, id_prefix=spec.id_prefix, process=spec.name,
                                   seed=seed, process_number=process_number, id_key=id_key)
-            # its organization's catalogue values, for the 'with' of its references (see Received and Brought)
+            # its organization's catalogue values, for the 'with' of its references (see Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks
-                                                if isinstance(pick, (Received, Brought))])
+                                                if isinstance(pick, Brought)])
             # the catalogues its object types pick from or look ids up in, as the run starts, with their changes
             if sim_setup.object_types and object_catalogues(sim_setup.object_types):
                 if catalogues is None or timetable is None:

@@ -182,8 +182,6 @@ def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run
 # load errors
 
 @pytest.mark.parametrize("products, problem", [
-    ({"catalogue": "product", "quantity": 3},
-     "has quantity but no pick; quantity says how many objects the pick chooses"),
     ({**PRODUCT_PICK, "quantity": -1}, r'quantity must be a whole number of at least 0 or \{"case_attribute": <case '
                                 r"attribute>\}, got -1"),
     ({**PRODUCT_PICK, "quantity": 2.5}, "quantity must be a whole number of at least 0"),

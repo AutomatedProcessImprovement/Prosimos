@@ -29,10 +29,12 @@ _CATALOGUES = {
 
 
 def _config(tmp_path, objects, references, *, bpmn=_REWORK, arrivals=2):
-    """A configuration of organization Shop, with _CATALOGUES, and of its one process, Warehouse."""
+    """A configuration of organization Shop, with _CATALOGUES, and of its one process, Warehouse; objects None: no
+    objects section."""
     settings = json.loads(bpmn.with_name("rework_loop_limited.json" if bpmn == _REWORK else
                                          "tartu_warehouse.json").read_text())
-    settings["objects"] = objects
+    if objects is not None:
+        settings["objects"] = objects
     (tmp_path / "warehouse.json").write_text(json.dumps(settings))
     process = {"name": "Warehouse", "bpmn_path": str(bpmn), "json_path": "warehouse.json", "references": references}
     if arrivals is not None:
@@ -224,9 +226,9 @@ def test_a_run_logs_the_as_copy_and_no_slot(tmp_path):
 
 @pytest.mark.parametrize("key, value", [("object_attribute", "chosen"), ("o2o", "contains"), ("reverse", True),
                                         ("link_events", []), ("tag_along", True)])
-def test_a_reference_of_a_process_with_objects_cannot_take_the_old_keys(tmp_path, key, value):
-    with pytest.raises(ValueError, match=rf"references\[0\] has \['{key}'\], which a process with an objects "
-                                         rf"section doesn't take: its picks join the case's product objects$"):
+def test_the_keys_that_linked_a_reference_by_itself_are_unknown(tmp_path, key, value):
+    with pytest.raises(ValueError, match=rf"references\[0\]: unknown key '{key}'; allowed: as, catalogue, pick, "
+                                         r"quantity, with$"):
         _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", key: value}])
 
 
@@ -236,21 +238,14 @@ def test_as_must_be_a_non_empty_string(tmp_path, as_name):
         _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", "as": as_name}])
 
 
-def test_as_needs_a_pick(tmp_path):
-    with pytest.raises(ValueError, match=r"references\[0\]: 'as' keeps the picked ids, so it needs a pick$"):
-        _config(tmp_path, {"product": {}}, [{"catalogue": "product", "as": "extra"}])
+def test_a_process_without_an_objects_section_cannot_have_references(tmp_path):
+    # its picks would join objects of a type that no objects section declares
+    config = _config(tmp_path, None, [{"catalogue": "product", "pick": "uniform"}])
 
-
-def test_as_in_a_process_without_objects_is_an_unknown_key(tmp_path):
-    settings = json.loads(_REWORK.with_name("rework_loop_limited.json").read_text())
-    (tmp_path / "warehouse.json").write_text(json.dumps(settings))
-    path = tmp_path / "simulation.json"
-    path.write_text(json.dumps({"start_time": "2024-01-01T09:00:00+00:00", "organizations": [
-        {"name": "Shop", "catalogues": _CATALOGUES, "processes": [
-            {"name": "Warehouse", "bpmn_path": str(_REWORK), "json_path": "warehouse.json", "arrivals": 1,
-             "references": [{"object_attribute": "chosen", "catalogue": "product", "pick": "uniform", "as": "x"}]}]}]}))
-    with pytest.raises(ValueError, match=r"references\[0\].*'as'"):
-        SimulationConfig.from_json(path)
+    with pytest.raises(InvalidSimScenarioException, match=r"process 'Warehouse' has references but no objects section; "
+                                                          r"a reference's picks join the case's objects of its "
+                                                          r"catalogue's type"):
+        _engine(config)
 
 
 def test_as_naming_an_object_type_is_a_load_error(tmp_path):
@@ -268,16 +263,3 @@ def test_a_single_types_pick_must_have_quantity_1(tmp_path, quantity):
     with pytest.raises(InvalidSimScenarioException, match=rf"a reference picks {quantity} of catalogue 'customer', "
                                                           r"whose type is single; its quantity must be 1"):
         _engine(config)
-
-
-def test_two_references_picking_one_attribute_are_still_a_load_error_without_an_objects_section(tmp_path):
-    settings = json.loads(_REWORK.with_name("rework_loop_limited.json").read_text())
-    (tmp_path / "warehouse.json").write_text(json.dumps(settings))
-    path = tmp_path / "simulation.json"
-    picks = {"object_attribute": "chosen", "catalogue": "product", "pick": "uniform"}
-    path.write_text(json.dumps({"start_time": "2024-01-01T09:00:00+00:00", "organizations": [
-        {"name": "Shop", "catalogues": _CATALOGUES, "processes": [
-            {"name": "Warehouse", "bpmn_path": str(_REWORK), "json_path": "warehouse.json", "arrivals": 1,
-             "references": [picks, picks]}]}]}))
-    with pytest.raises(ValueError, match=r"more than one reference picks chosen of process Warehouse"):
-        SimulationConfig.from_json(path)

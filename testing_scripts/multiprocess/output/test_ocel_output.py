@@ -145,7 +145,7 @@ def test_a_picked_catalogue_object_s_row_gets_the_o2o_links_to_it_made_by_revers
     sales["messages"]["publish"][0]["attributes"] = ["order"]
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(sales))
-    picks = (Reference(None, "customer", pick="uniform"),)
+    picks = (Reference("customer", "uniform"),)
     spec = ProcessSpec("Sales", str(assets / "sales.bpmn"), str(path), 2, references=picks)
     config = SimulationConfig(one_organization([spec], {"customer": CataloguePool(1)}), START, seed=1)
     path = tmp_path / "ocel.json"
@@ -166,7 +166,7 @@ def test_a_link_two_processes_both_make_is_written_once(tmp_path):
     sales["messages"]["publish"][0]["attributes"] = ["customer", "product"]
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(sales))
-    picks = (Reference(None, "customer", pick="uniform"), Reference(None, "product", pick="uniform"))
+    picks = (Reference("customer", "uniform"), Reference("product", "uniform"))
     specs = [ProcessSpec(name, str(assets / "sales.bpmn"), str(path), 1, references=picks)
              for name in ("Shop", "Webshop")]
     catalogues = {"customer": CataloguePool(1), "product": CataloguePool(1)}
@@ -255,7 +255,7 @@ def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path)
     sales["messages"]["publish"][0]["attributes"] = ["order", "customer"]
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(sales))
-    picks = (Reference(None, "customer", pick="uniform", quantity=2),)
+    picks = (Reference("customer", "uniform", quantity=2),)
     spec = ProcessSpec("Sales", str(assets / "sales.bpmn"), str(path), 2, references=picks)
     config = SimulationConfig(one_organization([spec], {"customer": CataloguePool(1)}), START, seed=1)
     path = tmp_path / "ocel.json"
