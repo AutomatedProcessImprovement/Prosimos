@@ -30,7 +30,7 @@ PROCESS_SETTINGS_KEYS = {"resource_profiles", "resource_calendars", "task_resour
 
 
 def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, process=None,
-                 object_type=None, organization=None, references=None) -> SimDiffSetup:
+                 organization=None, references=None) -> SimDiffSetup:
     """Prosimos's setup of one process from its JSON settings, handed to Prosimos without their objects section in a
     temporary copy. picks: attributes given from outside the settings (see Pick)."""
     with open(json_path) as file:
@@ -43,22 +43,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     with_objects = "objects" in settings
     process = process or Path(json_path).stem
     if with_objects:
-        objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type,
-                                messages=settings.get("messages"))
+        objects = parse_objects(settings.pop("objects"), bpmn_path, process, messages=settings.get("messages"))
         check_object_catalogues(objects, process, organization)
-    messages = settings.get("messages")
-    if object_type is not None and isinstance(messages, dict):
-        for section, keys in (("consume", ("object_attributes", "objects")), ("publish", ("object_attributes",))):
-            entries = messages.get(section)
-            if not isinstance(entries, list):
-                continue
-            for index, entry in enumerate(entries):
-                if not isinstance(entry, dict):
-                    continue
-                for key in keys:
-                    if key in entry:
-                        fail(f"process {process!r}, messages.{section}[{index}].{key} "
-                             f"cannot be combined with object_type {object_type!r}")
     with tempfile.TemporaryDirectory() as folder:
         handed = Path(folder) / Path(json_path).name
         handed.write_text(json.dumps(settings))

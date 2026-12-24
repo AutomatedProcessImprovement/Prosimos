@@ -281,22 +281,6 @@ def test_invalid_consume_objects(bpmn, objects, reason):
     assert reason in error
 
 
-@pytest.mark.parametrize("key, value", [
-    ("objects", []), ("objects", ["item"]), ("object_attributes", {}), ("object_attributes", {"item": ["price"]}),
-])
-def test_consume_objects_conflicts_with_object_type(tmp_path, key, value):
-    path = tmp_path / "settings.json"
-    warehouse = "testing_scripts/assets/messaging/warehouse"  # no objects section
-    with open(f"{warehouse}.json") as file:
-        settings = json.load(file)
-    settings["messages"]["consume"][0][key] = value
-    path.write_text(json.dumps(settings))
-    error = rf"Warehouse.*messages.consume\[0\].{key}.*object_type 'item'"
-    with pytest.raises(InvalidSimScenarioException, match=error):
-        load_process(f"{warehouse}.bpmn", path, None, pytz.utc.localize(datetime(2024, 1, 1)),
-                     process="Warehouse", object_type="item")
-
-
 @pytest.mark.parametrize("event", ["Catch_Shipment", "Start_Message"])
 def test_reads_consume_object_attributes(bpmn, event):
     fields = {"item": ["weight", "price"], "order": ["price"], "customer": []}

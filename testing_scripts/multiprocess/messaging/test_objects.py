@@ -10,7 +10,7 @@ from prosimos.messaging.parser.objects import (
     ObjectTypeSettings, PickedAttribute, WeightedQuantity, check_held_object_types, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
+from prosimos.orchestration.prosimos_engine import ProsimosEngine
 
 SALES = Path("testing_scripts/assets/order_management/sales.bpmn")
 
@@ -42,15 +42,6 @@ def test_unknown_object_type_key():
 def test_malformed_objects_section(objects, reason):
     with pytest.raises(InvalidSimScenarioException, match=f"Sales.*objects.*{reason}"):
         parse_objects(objects, SALES, "Sales")
-
-
-def test_loading_objects_with_object_type_fails(tmp_path):
-    settings = json.loads(SALES.with_suffix(".json").read_text())
-    path = tmp_path / "settings.json"
-    path.write_text(json.dumps({**settings, "objects": {}}))
-    with pytest.raises(InvalidSimScenarioException, match="Sales.*objects.*object_type 'order'"):
-        load_process(str(SALES), str(path), 1, datetime(2026, 1, 1, tzinfo=timezone.utc), process="Sales",
-                     object_type="order")
 
 
 @pytest.mark.parametrize("entry, expected", [

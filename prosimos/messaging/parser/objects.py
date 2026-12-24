@@ -80,11 +80,9 @@ class ObjectTypeSettings:
     single: bool = False
 
 
-def parse_objects(objects, bpmn_path, process, object_type=None, *, messages=None) -> tuple[ObjectTypeSettings, ...]:
+def parse_objects(objects, bpmn_path, process, *, messages=None) -> tuple[ObjectTypeSettings, ...]:
     """Reads the settings for each type declared in a process's objects section."""
     where = f"process {process!r}, objects"
-    if object_type is not None:
-        fail(f"{where} cannot be combined with object_type {object_type!r}", section="objects")
     if not isinstance(objects, dict):
         fail(f"{where} must be an object mapping type names to settings", section="objects")
     if not objects:

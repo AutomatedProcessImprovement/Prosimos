@@ -8,28 +8,22 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.prosimos_engine import load_process
 
 _WAREHOUSE = Path("testing_scripts/assets/order_management/warehouse.bpmn")
-_NO_OBJECTS_WAREHOUSE = Path("testing_scripts/assets/messaging/warehouse.bpmn")
 _ITEM = {"created_by": "Start_Item", "quantity": {"list": "lines", "as": "line"},
          "attributes": {"weight": {"copy": "mass"}}}
 _FAN_OUT = {"list": "item", "as": "selected"}
 
 
-def _load(tmp_path, publish, objects=None, received=None, object_type=None):
-    model = _WAREHOUSE
-    if object_type:
-        model = _NO_OBJECTS_WAREHOUSE
-    settings = json.loads(model.with_suffix(".json").read_text())
-    if not object_type:
-        settings["messages"]["consume"] = [{"event_id": "Start_Item", "type": "ProductOrdered"}]
-        settings["objects"] = {}
+def _load(tmp_path, publish, objects=None, received=None):
+    settings = json.loads(_WAREHOUSE.with_suffix(".json").read_text())
+    settings["messages"]["consume"] = [{"event_id": "Start_Item", "type": "ProductOrdered"}]
+    settings["objects"] = {}
     if objects is not None:
         settings["objects"] = objects
     settings["messages"]["publish"] = [{"event_id": "End_Picked", "type": "ItemPicked", **publish}]
     settings["messages"]["consume"][0].update(received or {})
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
-    setup = load_process(str(model), path, None, datetime(2024, 1, 1, tzinfo=timezone.utc),
-                         process="Warehouse", object_type=object_type)
+    setup = load_process(str(_WAREHOUSE), path, None, datetime(2024, 1, 1, tzinfo=timezone.utc), process="Warehouse")
     return setup.messaging.publish[0]
 
 
@@ -86,9 +80,3 @@ def test_publish_object_attribute_must_be_known_for_its_type(tmp_path, objects, 
     received = {"objects": ["order"], "object_attributes": {"order": ["price"]}}
     with pytest.raises(InvalidSimScenarioException, match=f"Warehouse.*object_attributes.*item.*{reason}"):
         _load(tmp_path, {"attributes": ["item"], "object_attributes": {"item": ["price"]}}, objects, received)
-
-
-@pytest.mark.parametrize("mapping", [{}, {"item": ["price"]}])
-def test_publish_object_attributes_conflict_with_object_type(tmp_path, mapping):
-    with pytest.raises(InvalidSimScenarioException, match=r"Warehouse.*publish\[0\].object_attributes.*object_type"):
-        _load(tmp_path, {"object_attributes": mapping}, object_type="item")
