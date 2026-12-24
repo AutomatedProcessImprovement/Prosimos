@@ -11,7 +11,6 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -46,8 +45,8 @@ def _cases(report, process):
 def verdicts_run():
     """One order with 3 items: Sales publishes ItemOrdered per item (fan_out), each starts an item case in Picking,
     which publishes ItemReady; Sales collects all 3, then sends each item its Shipped, taken at a race branch."""
-    sales = _engine("Sales", "orders_with_verdicts", messaging_settings("orders_with_verdicts"), 1)
-    picking = _engine("Picking", "items_awaiting_verdict", messaging_settings("items_awaiting_verdict"))
+    sales = _engine("Sales", "orders_with_verdicts", f"{ASSETS}/orders_with_verdicts.json", 1)
+    picking = _engine("Picking", "items_awaiting_verdict", f"{ASSETS}/items_awaiting_verdict.json")
     return orchestrate({"Sales": sales, "Picking": picking}, None, 1), picking
 
 
@@ -104,7 +103,7 @@ def test_a_catch_event_records_the_waiting_case():
 
 def test_capacity_2_records_both_claimers():
     # an order arrives every 10 minutes from 09:00 and waits for a truck after 1 minute of packing
-    orders = _engine("Orders", "orders_and_trucks", messaging_settings("orders_and_trucks"), 3)
+    orders = _engine("Orders", "orders_and_trucks", f"{ASSETS}/orders_and_trucks.json", 3)
     carrier = ScriptedEngine("Carrier")
     carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
 

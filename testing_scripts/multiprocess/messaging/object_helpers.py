@@ -10,34 +10,6 @@ _SETTINGS = TemporaryDirectory(prefix="messaging_tests_")
 _FOLDER = Path(_SETTINGS.name)
 
 
-def order_settings():
-    settings = json.loads(Path("testing_scripts/assets/messaging/orders_with_items.json").read_text())
-    settings["objects"] = {"order": {"created_by": "Take_Order", "single": True}}
-    settings["messages"]["publish"][0]["attributes"] = ["order", "index"]
-    path = _FOLDER / "orders_with_items.json"
-    path.write_text(json.dumps(settings))
-    return str(path)
-
-
-def _orders(model):
-    settings = json.loads(Path(f"testing_scripts/assets/messaging/{model}.json").read_text())
-    settings["objects"] = {"order": {"created_by": "Start", "single": True}}
-    settings["messages"]["consume"][0]["condition"][0][0]["case_attribute"] = "order"
-    if model == "sales":
-        settings["messages"]["publish"][0]["attributes"] = ["order", "city"]
-    path = _FOLDER / f"{model}.json"
-    path.write_text(json.dumps(settings))
-    return str(path)
-
-
-def sales_settings():
-    return _orders("sales")
-
-
-def collected_orders():
-    return _orders("orders_and_items")
-
-
 def held(engine, case=0, kind="order"):
     return engine._env.sim_setup.bpmn_graph.all_attributes[case][kind]
 
@@ -63,17 +35,6 @@ def publish_for(sender, when, message_type, engine, case=0, kind="order", **attr
     sender.at(when, lambda now: [Message(message_type, {kind + "_id": held(engine, case, kind), **attributes})])
 
 
-def package_settings():
-    settings = json.loads(Path("testing_scripts/assets/messaging/packages.json").read_text())
-    settings["objects"] = {"package": {"created_by": "Start_Package", "single": True}}
-    for point in settings["messages"]["consume"]:
-        point["append"] = {"item_ids": "item"}
-    settings["messages"]["publish"][0]["attributes"] = ["package", "index"]
-    path = _FOLDER / "packages.json"
-    path.write_text(json.dumps(settings))
-    return str(path)
-
-
 def management_settings(tmp_path):
     """Order Management with absolute paths so the temporary configuration can live elsewhere."""
     folder = Path("testing_scripts/assets/order_management").resolve()
@@ -84,25 +45,6 @@ def management_settings(tmp_path):
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps(data))
     return path
-
-
-def quote_settings(tmp_path, model, quantity=1):
-    settings = json.loads(Path(f"testing_scripts/assets/quotes/{model}.json").read_text())
-    sales = model == "sales_quote"
-    kind, creator = ("order", "Place_Order") if sales else ("item", "Start")
-    settings["objects"] = {kind: {"created_by": creator, "single": True}}
-    messages = settings["messages"]
-    if sales:
-        messages["publish"][0]["quote"].update(request="order", quantity=quantity)
-        for point in messages["publish"]:
-            point["attributes"] = ["order"]
-        for point in messages["consume"]:
-            point["condition"][0][0]["case_attribute"] = "order"
-    else:
-        messages["consume"][0]["copy"] = {"order_id": "order"}
-    path = tmp_path / f"{model}.json"
-    path.write_text(json.dumps(settings))
-    return str(path)
 
 
 def order_cases(report):

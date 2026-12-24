@@ -249,8 +249,6 @@ def test_a_drawn_value_brings_its_object_attributes_at_creation(tmp_path):
         settings = json.load(file)
     settings["objects"] = {"order": {"created_by": "Start", "single": True, "attributes": {
         "city": {"copy": "city", "catalogue": "city", "with": {"region": "region"}}}}}
-    settings["messages"]["publish"][0]["attributes"] = ["order", "city"]
-    settings["messages"]["consume"][0]["condition"][0][0]["case_attribute"] = "order"
     path = tmp_path / "sales.json"
     path.write_text(json.dumps(settings))
     sales = ProcessSpec("Sales", "testing_scripts/assets/messaging/sales.bpmn", str(path), 20)

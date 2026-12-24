@@ -16,7 +16,7 @@ from prosimos.orchestration.protocol import Message, Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import package_items
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
-from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, collecting_settings
+from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
 from testing_scripts.multiprocess.messaging.claimed_values import claimed_values, history
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
@@ -38,7 +38,7 @@ def collect_order(tmp_path, sent, change=_appending):
     picking = ScriptedEngine("Picking")
     for minutes, attributes in zip(range(20, 60, 10), sent):
         picking.publish_at(at(f"09:{minutes}"), "ItemReady", **attributes)
-    spec = ProcessSpec("Orders", ORDERS, collecting_settings(tmp_path, collect), 1)
+    spec = ProcessSpec("Orders", ORDERS, settings_with(tmp_path, collect), 1)
     config = SimulationConfig(one_organization([spec]), START, 1, extra_processes=["Picking"])
     with claimed_values("Orders") as claims:
         report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Picking": picking})
@@ -115,7 +115,7 @@ def test_every_order_management_package_lists_the_items_it_took_in_claim_order(t
 
 def _rejected(tmp_path, change, message):
     with pytest.raises(InvalidSimScenarioException, match=message):
-        ProsimosEngine(ProcessSpec("Orders", ORDERS, collecting_settings(tmp_path, change), 1), START, seed=1)
+        ProsimosEngine(ProcessSpec("Orders", ORDERS, settings_with(tmp_path, change), 1), START, seed=1)
 
 
 def test_the_same_attribute_in_copy_and_append_of_one_entry_is_rejected(tmp_path):

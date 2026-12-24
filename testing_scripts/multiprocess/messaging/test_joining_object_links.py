@@ -134,7 +134,6 @@ def test_picked_objects_link_at_the_case_s_start(tmp_path):
 def test_an_object_created_from_a_list_entry_links_only_to_its_own_entry(tmp_path):
     with open(f"{ASSETS}/picked_items.json") as file:
         settings = json.load(file)
-    settings["messages"]["consume"][0]["copy"]["order_id"] = "order"
     settings["messages"]["publish"] = []
     settings["messages"]["consume"][0]["objects"] = ["product"]
     settings["objects"] = {

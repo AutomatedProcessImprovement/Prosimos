@@ -42,7 +42,6 @@ def _warehouse(tmp_path, objects, publish, *, received=(), received_attributes=N
     with open(_JSON) as file:
         settings = json.load(file)
     settings["objects"] = objects
-    settings["messages"]["consume"][0]["copy"]["order_id"] = "order"
     settings["messages"]["consume"][0]["copy"].update((name, name) for name in copy)
     settings["messages"]["consume"][0]["objects"] = list(received)
     if received_attributes is not None:

@@ -14,12 +14,12 @@ from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, Verdict
-from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for, sales_settings
+from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
 SALES = f"{ASSETS}/sales.bpmn"  # Take order -> throw OrderPlaced -> catch Shipment -> Close order
-SALES_JSON = sales_settings()
+SALES_JSON = f"{ASSETS}/sales.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 

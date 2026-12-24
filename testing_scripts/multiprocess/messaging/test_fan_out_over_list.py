@@ -12,7 +12,7 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.object_helpers import joined, package_settings
+from testing_scripts.multiprocess.messaging.object_helpers import joined
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -24,7 +24,7 @@ ITEMS_JSON = f"{ASSETS}/packed_items.json"
 # an ItemPicked starts a package, which collects 2 more, appending each item's id to item_ids; after Pack
 # (5 min) it publishes one Packed per entry of item_ids, as item_id
 PACKAGES = f"{ASSETS}/packages.bpmn"
-PACKAGES_JSON = package_settings()
+PACKAGES_JSON = f"{ASSETS}/packages.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 

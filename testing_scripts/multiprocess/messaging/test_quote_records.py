@@ -12,7 +12,6 @@ import pytz
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.protocol import ORCHESTRATOR, CaseElement
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.object_helpers import quote_settings
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 ASSETS = "testing_scripts/assets/quotes"
@@ -25,8 +24,8 @@ SALES_MODEL = f"{ASSETS}/sales_quote.bpmn"
 
 def _run(tmp_path, sales_model=SALES_MODEL):
     """The report of a run of two orders and two items."""
-    sales = ProcessSpec("Sales", str(sales_model), quote_settings(tmp_path, "sales_quote"), 2)
-    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/shelf_and_ship.bpmn", quote_settings(tmp_path, "shelf_and_ship"), 2)
+    sales = ProcessSpec("Sales", str(sales_model), f"{ASSETS}/sales_quote.json", 2)
+    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/shelf_and_ship.bpmn", f"{ASSETS}/shelf_and_ship.json", 2)
     config = SimulationConfig([Organization("Shop", [sales, warehouse])], START, 1)
     return run_multiprocess_simulation(config, str(tmp_path / "log.csv"))
 
@@ -36,8 +35,8 @@ def _records(report, message_type):
 
 
 def test_a_reply_is_published_by_the_orchestrator_and_claimed_by_the_case_that_caught_it(tmp_path):
-    sales = ProcessSpec("Sales", SALES_MODEL, quote_settings(tmp_path, "sales_quote"), 2)
-    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/shelf_and_ship.bpmn", quote_settings(tmp_path, "shelf_and_ship"), 2)
+    sales = ProcessSpec("Sales", SALES_MODEL, f"{ASSETS}/sales_quote.json", 2)
+    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/shelf_and_ship.bpmn", f"{ASSETS}/shelf_and_ship.json", 2)
     config = SimulationConfig([Organization("Shop", [sales, warehouse])], START, 1)
     report = run_multiprocess_simulation(config, tmp_path / "log.csv", ocel_out_path=tmp_path / "ocel.json")
     first, second = [join.case_id for join in report.object_links["Sales"][0] if join.object_type == "order"]

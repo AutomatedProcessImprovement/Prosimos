@@ -94,13 +94,19 @@
       }
     ]
   },
+  "objects": {
+    "item": {
+      "created_by": "Start",
+      "single": true
+    }
+  },
   "messages": {
     "consume": [
       {
         "event_id": "Shelf",
         "type": "ItemQuote",
         "copy": {
-          "order_id": "object_id"
+          "order_id": "order"
         }
       }
     ],

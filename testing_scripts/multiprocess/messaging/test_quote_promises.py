@@ -2,14 +2,15 @@
 Broken promises (docs/orchestrator.md, "Output"): a member's portion of a quote that moves on after the ready_by of
 its accepted reply breaks the promise; the report counts them per quote type, with how late on average and at most.
 """
+import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 import pytz
 
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.object_helpers import quote_settings
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -20,14 +21,23 @@ ASSETS = "testing_scripts/assets/quotes"
 # reaches the shelf at 11:00
 
 
+def _quoting(tmp_path, items):
+    """sales_quote's settings quoting the given number of items."""
+    settings = json.loads(Path(f"{ASSETS}/sales_quote.json").read_text())
+    settings["messages"]["publish"][0]["quote"]["quantity"] = items
+    path = tmp_path / "sales_quote.json"
+    path.write_text(json.dumps(settings))
+    return str(path)
+
+
 @pytest.mark.parametrize("items, ready_by, broken", [
     (1, START + HOUR, {"count": 0, "average_late": None, "most_late": None, "undelivered": 0, "most_overdue": None}),
     (2, START + 90 * MINUTE, {"count": 1, "average_late": 30 * MINUTE, "most_late": 30 * MINUTE, "undelivered": 0,
                               "most_overdue": None})],
     ids=["kept", "broken"])
 def test_a_portion_moving_on_after_the_promise_breaks_it(tmp_path, items, ready_by, broken):
-    sales = ProcessSpec("Sales", f"{ASSETS}/sales_quote.bpmn", quote_settings(tmp_path, "sales_quote", items), 1)
-    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/make_and_ship.bpmn", quote_settings(tmp_path, "make_and_ship"), 2)
+    sales = ProcessSpec("Sales", f"{ASSETS}/sales_quote.bpmn", _quoting(tmp_path, items), 1)
+    warehouse = ProcessSpec("Warehouse", f"{ASSETS}/make_and_ship.bpmn", f"{ASSETS}/make_and_ship.json", 2)
 
     report = run_multiprocess_simulation(SimulationConfig([Organization("Shop", [sales, warehouse])], START, 1))
 

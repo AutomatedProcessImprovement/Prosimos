@@ -16,13 +16,14 @@
   "event_attributes": [
     {"event_id": "Work", "attributes": [{"name": "weight", "type": "discrete", "values": [{"key": "heavy", "value": 1}]}]}
   ],
+  "objects": {"burst": {"created_by": "Throw_First", "single": true}},
   "messages": {
     "publish": [
-      {"event_id": "Throw_First", "type": "First", "attributes": ["object_id", "weight"]},
-      {"event_id": "Throw_Second", "type": "Second", "attributes": ["object_id"]},
-      {"event_id": "Throw_Left", "type": "Left", "attributes": ["object_id"]},
-      {"event_id": "Throw_Right", "type": "Right", "attributes": ["object_id"]},
-      {"event_id": "End_Done", "type": "Done", "attributes": ["object_id", "weight"]}
+      {"event_id": "Throw_First", "type": "First", "attributes": ["burst", "weight"]},
+      {"event_id": "Throw_Second", "type": "Second", "attributes": ["burst"]},
+      {"event_id": "Throw_Left", "type": "Left", "attributes": ["burst"]},
+      {"event_id": "Throw_Right", "type": "Right", "attributes": ["burst"]},
+      {"event_id": "End_Done", "type": "Done", "attributes": ["burst", "weight"]}
     ]
   }
 }

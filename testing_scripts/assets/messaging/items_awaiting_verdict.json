@@ -72,13 +72,22 @@
       ]
     }
   ],
+  "objects": {
+    "item": {
+      "created_by": "Start_Item",
+      "single": true
+    },
+    "order": {
+      "single": true
+    }
+  },
   "messages": {
     "publish": [
       {
         "event_id": "Throw_Ready",
         "type": "ItemReady",
         "attributes": [
-          "order_id"
+          "order"
         ]
       }
     ],
@@ -87,9 +96,11 @@
         "event_id": "Start_Item",
         "type": "ItemOrdered",
         "copy": {
-          "order_id": "object_id",
           "index": "index"
-        }
+        },
+        "objects": [
+          "order"
+        ]
       },
       {
         "event_id": "Catch_Shipped",
@@ -97,9 +108,9 @@
         "condition": [
           [
             {
-              "attribute": "object_id",
+              "attribute": "order",
               "comparison": "=",
-              "case_attribute": "order_id"
+              "case_attribute": "order"
             },
             {
               "attribute": "index",
@@ -115,9 +126,9 @@
         "condition": [
           [
             {
-              "attribute": "object_id",
+              "attribute": "order",
               "comparison": "=",
-              "case_attribute": "order_id"
+              "case_attribute": "order"
             },
             {
               "attribute": "index",

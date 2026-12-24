@@ -90,15 +90,22 @@
       ]
     }
   ],
+  "objects": {
+    "order": {
+      "created_by": "Place_Order",
+      "single": true
+    }
+  },
   "messages": {
     "publish": [
       {
         "event_id": "Throw_Quote",
         "type": "ItemQuote",
         "attributes": [
-          "object_id"
+          "order"
         ],
         "quote": {
+          "request": "order",
           "quantity": 1,
           "within": {
             "days": 3
@@ -112,7 +119,7 @@
         "event_id": "Throw_Cancel",
         "type": "QuoteCanceled",
         "attributes": [
-          "object_id"
+          "order"
         ]
       }
     ],
@@ -125,7 +132,7 @@
             {
               "attribute": "request",
               "comparison": "=",
-              "case_attribute": "object_id"
+              "case_attribute": "order"
             }
           ]
         ]
@@ -138,7 +145,7 @@
             {
               "attribute": "order_id",
               "comparison": "=",
-              "case_attribute": "object_id"
+              "case_attribute": "order"
             }
           ]
         ]

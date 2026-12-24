@@ -14,14 +14,13 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 from prosimos.orchestration.protocol import Message, Verdict
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"
 # an order arrives every 10 minutes from 09:00, is packed (1 min) and waits at Catch_Truck for a truck at
 # the Tartu dock; a truck takes up to 2 waiting orders and gives each its truck_id
 ORDERS = f"{ASSETS}/orders_and_trucks.bpmn"
-ORDERS_JSON = messaging_settings("orders_and_trucks")
+ORDERS_JSON = f"{ASSETS}/orders_and_trucks.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 

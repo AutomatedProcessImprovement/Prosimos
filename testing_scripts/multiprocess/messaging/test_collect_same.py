@@ -9,7 +9,7 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Message, Verdict
 from testing_scripts.multiprocess.messaging.object_helpers import held
 from testing_scripts.multiprocess.messaging.test_collect import at
-from testing_scripts.multiprocess.messaging.test_collect import collecting_settings as settings_with
+from testing_scripts.multiprocess.messaging.test_collect import settings_with
 from testing_scripts.multiprocess.messaging.test_collect import order_messages, run_until_idle
 from testing_scripts.multiprocess.messaging.test_race import ELEVEN, QUOTE_JSON, quote_message, run_until
 from testing_scripts.multiprocess.messaging.test_race import settings_with as _race_settings

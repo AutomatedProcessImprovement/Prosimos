@@ -14,13 +14,11 @@ import pytz
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.simulation_engine import run_simulation
-from testing_scripts.multiprocess.messaging.object_helpers import sales_settings
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 
 ASSETS = "testing_scripts/assets/messaging"
 SALES = f"{ASSETS}/sales.bpmn"  # start -> Take order -> throw OrderPlaced -> catch Shipment -> end
 SALES_ANNOUNCED_AT_START = f"{ASSETS}/sales_announced_at_start.bpmn"  # throw OrderPlaced right after the start
-SALES_JSON = sales_settings()
+SALES_JSON = f"{ASSETS}/sales.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
@@ -139,7 +137,7 @@ def test_publishing_leaves_the_log_unchanged(tmp_path):
 def bursts():
     # three cases arriving together at 09:00; each passes First, Second, then Left and Right on two
     # parallel branches, all at once; then Work (10 min, one worker) and the message end event Done
-    steps, _, cases = _step_by_hand("Bursts", f"{ASSETS}/bursts.bpmn", messaging_settings("bursts"), 3)
+    steps, _, cases = _step_by_hand("Bursts", f"{ASSETS}/bursts.bpmn", f"{ASSETS}/bursts.json", 3)
     return steps, cases
 
 
@@ -170,7 +168,7 @@ def test_an_engine_holding_messages_is_not_finished_even_with_an_empty_queue(bur
 def test_an_attribute_without_a_value_yet_is_sent_as_none_with_one_warning_per_event_and_attribute():
     # weight is an event attribute of Work: unset when a case passes First, set when it passes Done
     reports = []
-    steps, _, cases = _step_by_hand("Bursts", f"{ASSETS}/bursts.bpmn", messaging_settings("bursts"), 3, reports=reports)
+    steps, _, cases = _step_by_hand("Bursts", f"{ASSETS}/bursts.bpmn", f"{ASSETS}/bursts.json", 3, reports=reports)
     published = [message for _, messages, _ in steps for message in messages]
 
     assert [m.attributes["weight"] for m in published if m.type == "First"] == [None, None, None]

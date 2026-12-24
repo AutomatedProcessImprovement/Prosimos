@@ -9,9 +9,10 @@ import pytz
 
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.test_item_verdicts import PICKING, SALES, picking_in
-from testing_scripts.multiprocess.messaging.test_collect import ORDERS, collecting_settings
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings, one_organization
+from testing_scripts.multiprocess.messaging.test_item_verdicts import (PICKING, PICKING_JSON, SALES, SALES_JSON,
+                                                                     picking_in)
+from testing_scripts.multiprocess.messaging.test_collect import ORDERS, settings_with
+from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -49,10 +50,10 @@ def _at(moment):
 
 def test_a_fan_out_of_3_writes_one_event_with_3_links_and_each_message_start_its_own(tmp_path):
     # Sales creates the items at its throw. Each Picking case receives its item and the order.
-    sales = json.loads(Path(messaging_settings("orders_with_verdicts")).read_text())
+    sales = json.loads(Path(SALES_JSON).read_text())
     sales["objects"]["item"] = {"created_by": "Throw_Items", "quantity": {"case_attribute": "items"}}
     sales["messages"]["publish"][0]["fan_out"] = {"list": "item", "as": "item"}
-    picking = json.loads(Path(messaging_settings("items_awaiting_verdict")).read_text())
+    picking = json.loads(Path(PICKING_JSON).read_text())
     picking["objects"]["item"] = {"single": True}
     picking["messages"]["consume"][0]["objects"] = ["item", "order"]
     (tmp_path / "sales.json").write_text(json.dumps(sales))
@@ -73,8 +74,8 @@ def _verdicts(tmp_path, picking_json=None):
     picker picks each in turn (an hour, or picking_json's time) and sends ItemReady; Sales collects them in a race
     against 2 days, then sends each item Shipped, or Canceled. The report, the order's id, and the OCEL events."""
     report, events = _ocel(tmp_path, [
-        ProcessSpec("Sales", SALES, messaging_settings("orders_with_verdicts"), 1),
-        ProcessSpec("Picking", PICKING, picking_json or messaging_settings("items_awaiting_verdict"))])
+        ProcessSpec("Sales", SALES, SALES_JSON, 1),
+        ProcessSpec("Picking", PICKING, picking_json or PICKING_JSON)])
     [order] = [join.object_id for join in report.object_links["Sales"][0] if join.object_type == "order"]
     return report, order, events
 
@@ -91,7 +92,7 @@ def test_a_collect_taking_messages_at_different_moments_writes_one_event_each_en
 
 def test_a_message_taken_on_a_race_branch_that_lost_is_still_written(tmp_path):
     # picking takes 20 hours each: two items are ready within the 2 days, then the deadline wins and cancels
-    picking_json = picking_in(tmp_path, 20, base=messaging_settings("items_awaiting_verdict"))
+    picking_json = picking_in(tmp_path, 20)
     report, order, events = _verdicts(tmp_path, picking_json)
 
     ready = [message.time for message in report.published if message.type == "ItemReady"]
@@ -115,7 +116,7 @@ def collected_events(tmp_path, minutes):
     picking = ScriptedEngine("Picking")
     for number, minute in enumerate(minutes):
         picking.publish_at(START.replace(minute=minute), "ItemReady", item_id=picking.create("item", number))
-    orders = ProcessSpec("Orders", ORDERS, collecting_settings(tmp_path, collecting), 1)
+    orders = ProcessSpec("Orders", ORDERS, settings_with(tmp_path, collecting), 1)
     return _ocel(tmp_path, [orders], {"Picking": picking})
 
 
@@ -147,7 +148,7 @@ def test_with_capacity_each_resumed_case_writes_its_own_event(tmp_path):
     # two orders wait at the dock from 09:00 and 09:10 (orders_and_trucks); the Carrier's truck at 09:30 takes both
     carrier = ScriptedEngine("Carrier")
     carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
-    settings = json.loads(Path(messaging_settings("orders_and_trucks")).read_text())
+    settings = json.loads(Path(f"{ASSETS}/orders_and_trucks.json").read_text())
     settings["objects"]["truck"]["link_events"] = []
     path = tmp_path / "orders.json"
     path.write_text(json.dumps(settings))

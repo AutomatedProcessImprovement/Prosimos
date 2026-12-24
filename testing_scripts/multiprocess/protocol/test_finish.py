@@ -15,7 +15,6 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, StalledCase
 from prosimos.warning_logger import warning_logger
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -39,20 +38,30 @@ def _time(logged):
     return logged if isinstance(logged, datetime) else datetime.fromisoformat(logged)
 
 
-def _sales(cases, json_path=messaging_settings("sales")):
+def _sales_settings(tmp_path, change=lambda settings: None):
+    """Sales settings whose order is created at Take order and whose Shipment names it as order, changed by change."""
+    with open(f"{ASSETS}/sales.json") as file:
+        settings = json.load(file)
+    settings["objects"]["order"]["created_by"] = "Take_Order"
+    settings["messages"]["consume"][0]["condition"][0][0]["attribute"] = "order"
+    change(settings)
+    path = tmp_path / "sales.json"
+    path.write_text(json.dumps(settings))
+    return str(path)
+
+
+def _sales(cases, json_path):
     log = _Log()
     return ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales.bpmn", json_path, cases), START, log), log
 
 
 def _sales_with_a_duration(tmp_path):
     """Sales settings that give the waiting catch event a duration, so loading raises a warning."""
-    with open(messaging_settings("sales")) as file:
-        settings = json.load(file)
-    settings["event_distribution"] = [
-        {"event_id": "Catch_Shipment", "distribution_name": "fix", "distribution_params": [{"value": 3600}]}]
-    path = tmp_path / "sales.json"
-    path.write_text(json.dumps(settings))
-    return str(path)
+    def duration(settings):
+        settings["event_distribution"] = [
+            {"event_id": "Catch_Shipment", "distribution_name": "fix", "distribution_params": [{"value": 3600}]}]
+
+    return _sales_settings(tmp_path, duration)
 
 
 @pytest.fixture(autouse=True)
@@ -61,8 +70,8 @@ def seeded():
     np.random.seed(1)
 
 
-def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_as_stalled():
-    sales, log = _sales(3)
+def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_as_stalled(tmp_path):
+    sales, log = _sales(3, _sales_settings(tmp_path))
     warehouse = ScriptedEngine("Warehouse")
     def ship(now):
         orders = sales._env.sim_setup.bpmn_graph.all_attributes
@@ -78,12 +87,10 @@ def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_a
 
 def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
     # Catch_Shipment is listed twice under consume: a Shipment or a Delay for the order resumes it
-    with open(messaging_settings("sales")) as file:
-        settings = json.load(file)
-    settings["messages"]["consume"].append(dict(settings["messages"]["consume"][0], type="Delay"))
-    path = tmp_path / "sales.json"
-    path.write_text(json.dumps(settings))
-    sales, _ = _sales(1, json_path=str(path))
+    def also_delay(settings):
+        settings["messages"]["consume"].append(dict(settings["messages"]["consume"][0], type="Delay"))
+
+    sales, _ = _sales(1, json_path=_sales_settings(tmp_path, also_delay))
 
     report = orchestrate({"Sales": sales}, None, 1)
 
@@ -102,7 +109,7 @@ def test_a_warning_raised_inside_an_engine_appears_in_the_run_report_under_its_n
 def test_the_warnings_of_two_engines_never_mix(tmp_path):
     # Sales warns while it is loaded, Bursts while it runs (a published attribute without a value)
     sales, _ = _sales(1, json_path=_sales_with_a_duration(tmp_path))
-    bursts = ProsimosEngine(ProcessSpec("Bursts", f"{ASSETS}/bursts.bpmn", messaging_settings("bursts"), 3), START)
+    bursts = ProsimosEngine(ProcessSpec("Bursts", f"{ASSETS}/bursts.bpmn", f"{ASSETS}/bursts.json", 3), START)
     warning_logger.warnings_queue[:] = ["raised outside any engine"]
 
     report = orchestrate({"Sales": sales, "Bursts": bursts}, None, 1)

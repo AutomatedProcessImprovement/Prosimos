@@ -15,7 +15,7 @@ from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import item_cases
 from testing_scripts.multiprocess.messaging.object_helpers import items as warehouse_items
-from testing_scripts.multiprocess.messaging.object_helpers import order_settings, orders
+from testing_scripts.multiprocess.messaging.object_helpers import orders
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -43,14 +43,8 @@ def _sends_items(settings):
 
 def _specs(tmp_path, change=lambda settings: None, warehouse=WAREHOUSE, orders=ORDERS):
     """Sales with 20 orders of 3 items, the Warehouse, its settings changed by change, and Packaging."""
-    def picking(settings):
-        settings["objects"] = {"item": {"created_by": "Start_Item", "single": True}}
-        settings["messages"]["consume"][0]["copy"]["order_id"] = "order"
-        settings["messages"]["publish"][0]["attributes"][1] = {"item_ids": "item"}
-        change(settings)
-
-    return [ProcessSpec("Sales", SALES, _settings(tmp_path, order_settings(), _sends_items, "sales.json"), orders),
-            ProcessSpec("Warehouse", warehouse, _settings(tmp_path, WAREHOUSE_JSON, picking, "warehouse.json")),
+    return [ProcessSpec("Sales", SALES, _settings(tmp_path, SALES_JSON, _sends_items, "sales.json"), orders),
+            ProcessSpec("Warehouse", warehouse, _settings(tmp_path, WAREHOUSE_JSON, change, "warehouse.json")),
             ProcessSpec("Packaging", PACKAGING, PACKAGING_JSON)]
 
 

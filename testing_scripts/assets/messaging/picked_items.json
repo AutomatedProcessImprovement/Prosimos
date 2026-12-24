@@ -19,15 +19,16 @@
     {"name": "weight", "type": "continuous", "values": {"distribution_name": "norm",
      "distribution_params": [{"value": 0.5}, {"value": 0.2}, {"value": 0.1}, {"value": 1.0}]}}
   ],
+  "objects": {"item": {"created_by": "Start_Item", "single": true}},
   "messages": {
     "consume": [
       {"event_id": "Start_Item", "type": "ItemOrdered",
-       "copy": {"order_id": "object_id", "item_index": "index", "items": "items"}}
+       "copy": {"order_id": "order", "item_index": "index", "items": "items"}}
     ],
     "publish": [
       {"event_id": "Throw_OrderPicked", "type": "OrderPicked",
        "fan_in": {"case_attribute": "items"}, "same": ["order_id"],
-       "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}
+       "attributes": ["order_id", {"item_ids": "item"}, {"total_weight": {"sum": "weight"}}]}
     ]
   }
 }

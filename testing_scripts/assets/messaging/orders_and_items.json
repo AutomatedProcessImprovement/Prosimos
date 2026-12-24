@@ -17,10 +17,11 @@
   "case_attributes": [
     {"name": "items", "type": "continuous", "values": {"distribution_name": "fix", "distribution_params": [{"value": 3}]}}
   ],
+  "objects": {"order": {"created_by": "Start", "single": true}},
   "messages": {
     "consume": [
       {"event_id": "Catch_Items", "type": "ItemReady",
-       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "object_id"}]],
+       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]],
        "collect": {"case_attribute": "items"},
        "copy": {"last_item": "item_id"}}
     ]

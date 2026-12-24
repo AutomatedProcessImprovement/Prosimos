@@ -11,14 +11,15 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
+  "objects": {"package": {"created_by": "Start_Package", "single": true}},
   "messages": {
     "publish": [
-      {"event_id": "Throw_Packed", "type": "Packed", "attributes": ["object_id", "index"],
+      {"event_id": "Throw_Packed", "type": "Packed", "attributes": ["package", "index"],
        "fan_out": {"list": "item_ids", "as": "item_id"}}
     ],
     "consume": [
-      {"event_id": "Start_Package", "type": "ItemPicked", "append": {"item_ids": "object_id"}},
-      {"event_id": "Catch_More_Items", "type": "ItemPicked", "collect": 2, "append": {"item_ids": "object_id"}}
+      {"event_id": "Start_Package", "type": "ItemPicked", "append": {"item_ids": "item"}},
+      {"event_id": "Catch_More_Items", "type": "ItemPicked", "collect": 2, "append": {"item_ids": "item"}}
     ]
   }
 }

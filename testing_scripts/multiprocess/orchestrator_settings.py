@@ -26,38 +26,3 @@ def one_organization(processes, catalogues=None):
     """The organizations of a configuration built in Python: one, holding all its processes and the catalogues."""
     return [Organization("Organization", list(processes), dict(catalogues or {}))]
 
-
-def messaging_settings(model):
-    """Object settings for the small messaging models shared across test folders."""
-    settings = json.loads((Path("testing_scripts/assets/messaging") / f"{model}.json").read_text())
-    messages = settings["messages"]
-    single = {"single": True}
-    if model in ("sales", "orders_with_verdicts"):
-        activity = "Take_Order" if model == "sales" else "Place_Order"
-        settings["objects"] = {"order": dict(single, created_by=activity)}
-        for point in messages["publish"]:
-            point["attributes"][0] = "order"
-        for point in messages["consume"]:
-            point["condition"][0][0].update(attribute="order", case_attribute="order")
-    elif model == "items_awaiting_verdict":
-        settings["objects"] = {"item": dict(single, created_by="Start_Item"), "order": single}
-        messages["publish"][0]["attributes"] = ["order"]
-        start, *branches = messages["consume"]
-        start["objects"] = ["order"]
-        start["copy"] = {"index": "index"}
-        for point in branches:
-            point["condition"][0][0].update(attribute="order", case_attribute="order")
-    elif model == "bursts":
-        settings["objects"] = {"burst": dict(single, created_by="Throw_First")}
-        for point in messages["publish"]:
-            point["attributes"][0] = "burst"
-    elif model == "orders_and_trucks":
-        settings["objects"] = {"order": dict(single, created_by="Pack"), "truck": single}
-        [catch] = messages["consume"]
-        del catch["copy"]
-        catch["objects"] = ["truck"]
-    else:
-        raise ValueError(model)
-    path = _FOLDER / f"{model}_objects.json"
-    path.write_text(json.dumps(settings))
-    return str(path)

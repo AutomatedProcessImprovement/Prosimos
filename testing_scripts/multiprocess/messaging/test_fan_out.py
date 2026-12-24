@@ -12,13 +12,13 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
-from testing_scripts.multiprocess.messaging.object_helpers import collected_orders, order_settings, orders
+from testing_scripts.multiprocess.messaging.object_helpers import orders
 
 ASSETS = "testing_scripts/assets/messaging"
 # an order arrives every hour from 09:00; after Take order (10 minutes) it publishes one ItemOrdered per item
 # (items = 3), so order 0 publishes at 09:10
 SALES = f"{ASSETS}/orders_with_items.bpmn"
-SALES_JSON = order_settings()
+SALES_JSON = f"{ASSETS}/orders_with_items.json"
 # every ItemOrdered starts a picking case, which copies order into order_id and index into item
 PICKING = f"{ASSETS}/picking.bpmn"
 PICKING_JSON = f"{ASSETS}/picking.json"
@@ -123,7 +123,7 @@ def test_index_on_an_entry_without_fan_out_is_rejected(tmp_path):
 
 @pytest.mark.parametrize("bpmn_path, base, where", [
     (PICKING, PICKING_JSON, "the start event"),
-    (f"{ASSETS}/orders_and_items.bpmn", collected_orders(), "a catch event"),
+    (f"{ASSETS}/orders_and_items.bpmn", f"{ASSETS}/orders_and_items.json", "a catch event"),
 ])
 def test_fan_out_on_a_start_or_catch_event_is_rejected(tmp_path, bpmn_path, base, where):
     def fanned_out(settings):

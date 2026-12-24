@@ -14,12 +14,13 @@
   "resource_calendars": [
     {"id": "Always", "name": "Always", "time_periods": [{"from": "MONDAY", "to": "SUNDAY", "beginTime": "00:00:00", "endTime": "23:59:59"}]}
   ],
+  "objects": {"order": {"created_by": "Pack", "single": true}, "truck": {"single": true}},
   "messages": {
     "consume": [
       {"event_id": "Catch_Truck", "type": "Truck",
        "condition": [[{"attribute": "dock", "comparison": "=", "value": "Tartu"}]],
        "capacity": 2,
-       "copy": {"truck_id": "object_id"}}
+       "objects": ["truck"]}
     ]
   }
 }

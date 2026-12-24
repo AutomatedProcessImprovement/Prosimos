@@ -12,7 +12,6 @@ from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from testing_scripts.multiprocess.messaging.object_helpers import orders
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings
 
 ASSETS = "testing_scripts/assets/messaging"
 # Sales: an order (one a day from 09:00, Place order 10 minutes) publishes one ItemOrdered per item (3), then
@@ -54,8 +53,8 @@ def picking_in(tmp_path, hours, base=PICKING_JSON):
 
 
 def _run(orders=1, picking_json=None):
-    picking_json = picking_json or messaging_settings("items_awaiting_verdict")
-    sales = ProsimosEngine(ProcessSpec("Sales", SALES, messaging_settings("orders_with_verdicts"), orders), START, _Log(), seed=1)
+    picking_json = picking_json or PICKING_JSON
+    sales = ProsimosEngine(ProcessSpec("Sales", SALES, SALES_JSON, orders), START, _Log(), seed=1)
     picking_log = _Log()
     picking = ProsimosEngine(ProcessSpec("Picking", PICKING, picking_json, None), START, picking_log, seed=1)
     report = orchestrate({"Sales": sales, "Picking": picking}, None, 1)
@@ -83,7 +82,7 @@ def _verdicts_claimed(report):
 
 def test_an_order_cancelled_while_2_of_3_items_are_ready_returns_those_2_at_once_and_the_third_once_ready(tmp_path):
     # one picker taking 20 hours an item: items 1 and 2 are ready before the 2-day deadline, item 3 only after it
-    report, picking, log = _run(picking_json=picking_in(tmp_path, 20, messaging_settings("items_awaiting_verdict")))
+    report, picking, log = _run(picking_json=picking_in(tmp_path, 20))
 
     [order] = orders(report)
     ready = _times(picking, log, "Pick item", 4)
@@ -104,7 +103,7 @@ def test_an_order_cancelled_while_2_of_3_items_are_ready_returns_those_2_at_once
 
 def test_an_order_cancelled_after_collecting_1_of_3_items_returns_it_at_once_and_the_2_late_ones_once_ready(tmp_path):
     # one picker taking 30 hours an item: only item 1 is ready before the 2-day deadline, items 2 and 3 after it
-    report, picking, log = _run(picking_json=picking_in(tmp_path, 30, messaging_settings("items_awaiting_verdict")))
+    report, picking, log = _run(picking_json=picking_in(tmp_path, 30))
 
     [order] = orders(report)
     ready = _times(picking, log, "Pick item", 4)

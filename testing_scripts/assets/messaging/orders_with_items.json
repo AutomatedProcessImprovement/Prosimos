@@ -78,6 +78,12 @@
       }
     }
   ],
+  "objects": {
+    "order": {
+      "created_by": "Take_Order",
+      "single": true
+    }
+  },
   "messages": {
     "publish": [
       {
@@ -87,7 +93,7 @@
           "case_attribute": "items"
         },
         "attributes": [
-          "object_id",
+          "order",
           "index"
         ]
       }

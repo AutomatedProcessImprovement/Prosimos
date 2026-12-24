@@ -11,7 +11,7 @@ from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.protocol import Message, Verdict
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_collect import at
-from testing_scripts.multiprocess.messaging.test_collect import collecting_settings as settings_with
+from testing_scripts.multiprocess.messaging.test_collect import settings_with
 from testing_scripts.multiprocess.messaging.test_collect import order_messages
 from testing_scripts.multiprocess.messaging.test_race import ITEMS_RACE, ITEMS_RACE_JSON, race_orders
 from testing_scripts.multiprocess.messaging.test_race import settings_with as _race_settings
