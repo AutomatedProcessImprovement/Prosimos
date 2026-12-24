@@ -8,7 +8,7 @@ from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.ocel_writer import OcelProcess, write_ocel
 from prosimos.orchestration.orchestrator import RunReport, orchestrate
-from prosimos.orchestration.output import MergedLog, message_events, message_object_links, reference_links, tag_along
+from prosimos.orchestration.output import MergedLog, catalogue_objects, message_events
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import SimulationEngine
 
@@ -58,27 +58,21 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     if ocel_out_path is not None:
         processes = {}
         for spec in config.processes:
-            joined, orders, link_events, qualifiers = report.object_links.get(spec.name, ((), (), None, {}))
-            processes[spec.name] = OcelProcess(spec.object_type, spec.qualifier, dict(spec.qualifier_by_activity),
-                                               spec.ocel_attributes, link_events, tuple(joined), tuple(orders),
-                                               qualifiers)
-        events = message_events(report.message_records, processes)
-        static_objects, reference_object_links, reference_event_links = reference_links(
-            config, catalogue, processes, report.objects, merged_log.rows, report.logged_elements,
-            report.warnings.append, {name: timetables[organization.name] for organization in config.organizations
-                                     for name in organization.catalogues}, events)
-        object_links = message_object_links(report.message_records, processes)
-        for source, links in reference_object_links.items():
-            object_links.setdefault(source, []).extend(links)
+            joined, orders, link_events, qualifiers = report.object_links[spec.name]
+            processes[spec.name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers)
+        static_objects = catalogue_objects(
+            config, catalogue, processes, report.objects, merged_log.rows, report.warnings.append,
+            {name: timetables[organization.name] for organization in config.organizations
+             for name in organization.catalogues})
         # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both
         # made is written once
+        object_links = {}
         for source, target, qualifier in report.o2o_links:
             links = object_links.setdefault(source, [])
             if (target, qualifier) not in links:
                 links.append((target, qualifier))
-        write_ocel(ocel_out_path, processes, report.objects, merged_log.rows, report.logged_elements,
-                   events, object_links, static_objects,
-                   reference_event_links, tag_along(config, catalogue, report.objects),
-                   created_objects=report.created_objects)
+        write_ocel(ocel_out_path, processes, merged_log.rows, report.logged_elements,
+                   message_events(report.message_records, processes), object_links, static_objects,
+                   report.created_objects)
 
     return report

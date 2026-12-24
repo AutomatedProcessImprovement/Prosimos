@@ -55,15 +55,12 @@ Start ──> Place order ──> (Throw_OrderPlaced) ──> (Catch_Shipment) �
 }
 ```
 
-`qualifier` names the OCEL link from Close order to the shipment (see **qualifier** below).
+`qualifier` is still read and checked, but no longer changes the output (see **qualifier** below).
 
 **publish**: each entry names a publishing event, the message `type`, and the `attributes` the
 message carries (optional, default none). Their values are copied from the case when it passes the
-event. `object_id` is a reserved name for the id of the case's object: its object type followed by its number,
-e.g. `order-7` (`Sales-7` for a process without an object type, see [orchestrator.md](orchestrator.md)), so a
-process's cases get unique ids without a new attribute. Processes sharing an object type each number their own
-cases, so between them an id is unique only together with the process, the message's `source`; the OCEL output
-gives every object an id of its own.
+event. `object_id` is a reserved name for the id of the case: its process's name followed by its number,
+e.g. `Sales-7`, so a process's cases get unique ids without a new attribute.
 In a process with an `objects` section, `attributes` may also name any of its object types, created, received,
 or picked, and the message carries the case's value for it: a single type's plain id, else the type's list (a
 catalogue type's with its repeats). See "Objects in messages" for the values of those objects.
@@ -111,9 +108,7 @@ After the collect, `item_ids = ["item-12", "item-17", "item-23"]`, in claim orde
   event (the message that starts the case) and at a catch event alike. A message without the attribute adds
   nothing, with one warning per event and attribute.
 - The list is an ordinary case attribute value: messages can publish it, and the log has a column for it,
-  holding the list as JSON text, e.g. `["item-12", "item-17"]` (`[]` before the first claim). In the
-  OCEL output it is an object attribute if the process lists it in `ocel_attributes`, also as JSON text since
-  OCEL attribute values are single values, with one value per change.
+  holding the list as JSON text, e.g. `["item-12", "item-17"]` (`[]` before the first claim).
 - If the list holds catalogue ids, a reference on it links each of them ([catalogue.md](catalogue.md), "A list
   of ids").
 - An appended attribute can't also be in the entry's `copy`, in another entry's `copy` (which would
@@ -161,9 +156,7 @@ With items weighing 1.2, 0.8 and 2.1, the package weighs 1.2 after the first cla
 - A sum is rounded once, at the end, so it doesn't depend on the order of the messages: 1.2, 0.8 and 2.1
   add up to 4.1 in any order, where adding them one by one may give 4.1000000000000005. A sum of whole
   numbers is a whole number.
-- The value is an ordinary case attribute value: messages can publish it, the log has a column for it, and
-  in the OCEL output it is an object attribute if the process lists it in `ocel_attributes`, with one value per
-  change.
+- The value is an ordinary case attribute value: messages can publish it, and the log has a column for it.
 - An aggregated attribute can't also be in the entry's `copy` or `append`, in another entry's `copy` or
   `append`, or in the process's `case_attributes`.
 
@@ -303,9 +296,8 @@ The attributes take the shapes of `copy` and `with` ([catalogue.md](catalogue.md
 
 `object_id` and `index` aren't sent by their names: the message has several publishers, and it is one
 message, not one of a numbered series. A member's own id goes into a list, as `item_ids` above. Each member is
-a publisher of the message, so `qualifier`, `o2o` and `carry` link each one, as for an ordinary message: each
-item's throw event writes an event of its own for its part, linking the package, and the package's message start
-links all its items.
+a publisher of the message, as for an ordinary message: each item's throw event writes an event of its own for its
+part.
 
 `deadline` (optional, with `fan_in`) sends a group that isn't complete in time with the parts it has:
 `{"weeks" | "days" | "hours": n}`, as for catalogue changes ([catalogue.md](catalogue.md)). A group isn't a case,
@@ -338,35 +330,11 @@ A plain number or `case_attribute` means min = max, except that with a deadline 
 its deadline). The receiver can tell a short group from a full one by counting its parts, e.g.
 `{"parcels": {"count": "object_id"}}` in the attributes.
 
-**qualifier** (optional, on any entry) makes this end of the message write an OCEL event of its own per case,
-element and moment, named after the event, with links it qualifies: on a `publish` entry, the links to the cases
-that took the messages; on a `consume` entry, the links to the cases that published them
-([orchestrator.md](orchestrator.md), "One event linked to many objects"). Without it, this end writes no event
-and no links. Each process decides only about its own end: with `"qualifier": "item"` on the entry above, items
-ordered writes one event, linked to each new item as `item`, and the items' message start writes an event linked
-to their order only if the items' consume entry has a qualifier too. In Order Management it doesn't. It must be a
-non-empty string.
-
-**o2o** (optional, on any entry) links the objects of the cases on the two ends of each message
-directly, as OCEL's object-to-object links, qualified by its value: on a `publish` entry, from the
-publishing case's object to the object of every case that took the message; on a `consume` entry,
-from the taking case's object to the publisher's. Without it, no such link is written. With
-`"o2o": "comprises"` on the entry above, each order comprises the items it started; with
-`"o2o": "contains"` on Packaging's `ItemPicked` entry, each package contains the items whose messages it
-took. A link is written once, however many messages give it. It must be a non-empty string.
-
-**carry** (optional, on an entry with a `qualifier`) passes this end's links on to the later events of the same
-case ([orchestrator.md](orchestrator.md), "One event linked to many objects"): with `true`, every later event of
-the case also links the objects this entry's messages linked; with a list of activities (names or ids of tasks or
-message events, as in a reference's `link_events`), only those. Later means after the message's own event.
-Without it, a link stays on its message event. In Order
-Management, Sales's `ItemOrdered` entry and Packaging's `ItemPicked` entry have `"carry": true`: confirm order,
-payment reminder and pay order link the order's items, and create package, send package and its delivery events
-the package's items. A case with several entries carries only the links of those that say
-so, e.g. an order's items to every later event but a shipment it received only to `["confirm delivery"]`. A
-carried link needs its role word, so `carry` without a `qualifier` on the same entry is a load error, as is an
-activity that isn't a task or message event of the model, or a message event whose entry has no `qualifier`: it
-writes no event, so the link would never appear.
+**qualifier**, **o2o**, and **carry** (optional, on any entry; `carry` only on an entry with a `qualifier`) are
+still read and checked, but no longer change the output: every message end writes its own OCEL event, linking the
+objects its case holds ([orchestrator.md](orchestrator.md), "Message events"), and a process has no case objects for
+them to link. `qualifier` and `o2o` are non-empty strings; `carry` is `true`, `false`, or a list of the model's tasks
+and message events (names or ids), a message event only if its entry has a `qualifier`.
 
 One event may appear in several entries: under `publish`, passing it publishes one message per
 entry (or `fan_out` messages); under `consume`, a case waiting there accepts any of the entries' types. To wait
@@ -443,18 +411,18 @@ The section is checked when the model is loaded. An invalid section stops loadin
   event-based gateways"), every branch is a message catch event or a timer, and no branch has a fixed
   `collect` of 0.
 - A consume entry may declare `"objects": ["item", "order"]`. Each named message field holds one object ID or a list
-  of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. A process with
-  `object_type` cannot declare this key, even with an empty list. The loader currently only records these names.
+  of IDs of that type. Type names must be distinct, non-empty strings. The list defaults to empty. The loader
+  currently only records these names.
 - On a publish entry, `"object_attributes": {"item": ["weight"]}` declares the message values belonging to an
   object of each named type. Include a single type's ID in `attributes`. For a list type, use `fan_out` over
   that type's list. A fan-in entry may instead gather a type's ids from its members, e.g. `{"item_ids": "item"}` in
   `attributes`. The process must know each value from creating the object (including its list-entry attribute)
   or from a consume entry for that type. Different types may both name `weight`. Each type's list must contain
-  distinct, non-empty names. The mapping defaults to empty and requires a process without `object_type`.
+  distinct, non-empty names. The mapping defaults to empty.
   The values travel in the message's objects part (see "Objects in messages").
 - On a consume entry, `"object_attributes": {"item": ["weight", "price"]}` identifies message values belonging to
   the received item. Each type must appear in the same entry's `objects`, and its attribute names must be distinct,
-  non-empty strings. The mapping defaults to empty. A process with `object_type` cannot declare this key.
+  non-empty strings. The mapping defaults to empty.
   The values come from each received object's group in the message's objects part (see "Objects in messages").
   `copy`, `append`, and `aggregate` read only the flat attributes.
 - `copy` maps case attribute names to message attribute names, and doesn't set `object_id`.

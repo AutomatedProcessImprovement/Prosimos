@@ -10,7 +10,7 @@ from prosimos.messaging.parser.objects import (
     ObjectTypeSettings, PickedAttribute, WeightedQuantity, check_held_object_types, parse_objects,
 )
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 
 SALES = Path("testing_scripts/assets/order_management/sales.bpmn")
 
@@ -48,9 +48,9 @@ def test_loading_objects_with_object_type_fails(tmp_path):
     settings = json.loads(SALES.with_suffix(".json").read_text())
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({**settings, "objects": {}}))
-    spec = ProcessSpec("Sales", str(SALES), str(path), arrivals=1, object_type="order")
     with pytest.raises(InvalidSimScenarioException, match="Sales.*objects.*object_type 'order'"):
-        ProsimosEngine(spec, datetime(2026, 1, 1, tzinfo=timezone.utc))
+        load_process(str(SALES), str(path), 1, datetime(2026, 1, 1, tzinfo=timezone.utc), process="Sales",
+                     object_type="order")
 
 
 @pytest.mark.parametrize("entry, expected", [

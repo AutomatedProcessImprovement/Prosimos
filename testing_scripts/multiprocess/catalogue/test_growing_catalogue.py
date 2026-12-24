@@ -3,7 +3,6 @@ Growing catalogues (docs/catalogue.md, "Growing"): a catalogue with only attribu
 and a reference that picks "new" creates an object for every case, or with new_share for that share of them,
 the rest reusing one created so far.
 """
-import dataclasses
 from collections import Counter
 
 import pytest
@@ -13,59 +12,12 @@ from prosimos.orchestration.catalogue.picks import NewPick
 from prosimos.orchestration.config import SimulationConfig
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.catalogue.test_pick import PICKING, POOL, customers_of_cases, loans_config, run
-from testing_scripts.multiprocess.order_management_old_form import order_management_config
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 CUSTOMERS = GrowingCatalogue(POOL.attributes)  # segment and credit_limit
 
 
-def _order_management(orders, pick):
-    """Order Management whose customers are a growing catalogue of Sales, from which each order picks with pick."""
-    config = order_management_config(orders)
-    return dataclasses.replace(config, organizations=one_organization([
-        dataclasses.replace(spec, references=(dataclasses.replace(spec.references[0], pick=pick),
-                                              *spec.references[1:]))
-        if spec.name == "Sales" else spec for spec in config.processes], {**config.catalogue, "customer": CUSTOMERS}))
-
-
 def _created(ocel):
     return {obj["id"]: obj for obj in ocel["objects"] if obj["type"] == "customer"}
-
-
-# new
-
-@pytest.fixture(scope="module")
-def new_run(tmp_path_factory):
-    return run(_order_management(100, "new"), tmp_path_factory.mktemp("new"))
-
-
-def test_with_new_100_orders_give_100_customers_each_placing_one_order(new_run):
-    report, _, ocel = new_run
-
-    customers = _created(ocel)
-
-    assert sorted(customers) == sorted(f"customer-{number}" for number in range(1, 101))
-    for customer in customers.values():
-        assert [link["qualifier"] for link in customer["relationships"]] == ["places"]
-    assert sorted(customers_of_cases(report, "Sales").values()) == sorted(customers)
-
-
-def test_ids_are_numbered_in_creation_order(new_run):
-    report, _, _ = new_run
-
-    # Sales' planned cases are created in case order
-    assert customers_of_cases(report, "Sales") == {f"order-{case}": f"customer-{case + 1}" for case in range(100)}
-
-
-def test_a_new_object_gets_its_attributes_timed_when_it_is_created(new_run):
-    report, _, ocel = new_run
-    created = {case_object.object_id: time for name, case_object in report.objects if name == "Sales"
-               for attribute, _, time in case_object.attributes if attribute == "customer"}
-
-    customer = _created(ocel)["customer-7"]
-
-    assert {attribute["name"] for attribute in customer["attributes"]} == {"segment", "credit_limit"}
-    assert {attribute["time"] for attribute in customer["attributes"]} == {created["order-6"].strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
 
 
 # new_share
@@ -83,29 +35,6 @@ def test_new_share_creates_in_its_share_and_reuses_uniformly():
 def share_run(tmp_path_factory):
     """2,000 loans, 30% of them creating a customer."""
     return run(loans_config(2000, CUSTOMERS, NewShare(0.3)), tmp_path_factory.mktemp("share"))
-
-
-def test_with_new_share_about_30_percent_of_2000_orders_create_a_customer(share_run):
-    report, _, ocel = share_run
-
-    picked = customers_of_cases(report, "Loans")
-    customers = _created(ocel)
-
-    assert abs(len(customers) / 2000 - 0.3) < 0.03
-    assert set(customers) == set(picked.values()) == {f"customer-{number}" for number in range(1, len(customers) + 1)}
-    assert sum(len(customer["relationships"]) for customer in customers.values()) == 2000
-
-
-def test_the_first_case_creates_and_every_later_id_is_new_or_created_before(share_run):
-    report, _, _ = share_run
-
-    picked = customers_of_cases(report, "Loans")
-    highest = 0
-    for case in range(2000):
-        number = int(picked[f"loan-{case}"].split("-")[1])
-        assert number <= highest + 1  # either one created so far, or the next new one
-        highest = max(highest, number)
-    assert picked["loan-0"] == "customer-1"
 
 
 def test_reuse_picks_uniformly_among_those_created_so_far(share_run):
@@ -195,12 +124,6 @@ def test_a_second_process_of_the_organization_creating_from_its_growing_catalogu
                                          r"\[0\], organizations\[0\].processes\[2\].references\[0\]; one creates them, "
                                          r"the others learn their ids from messages"):
         SimulationConfig.from_json(path)
-
-
-def test_a_growing_catalogue_named_like_an_object_type_is_rejected(tmp_path):
-    # its ids, order-1, order-2, ..., would be those of Sales's orders
-    _rejected(tmp_path, r"catalogue 'order' is the object type of process Sales",
-              catalogues={"order": {"attributes": []}}, references=[{**PICKING, "catalogue": "order", "pick": "new"}])
 
 
 def test_ids_like_those_a_growing_catalogue_creates_are_rejected(tmp_path):

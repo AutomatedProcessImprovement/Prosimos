@@ -15,8 +15,7 @@ from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import _products
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.test_aggregate import (WEIGHTS, aggregate_history, aggregate_items,
-                                                                   ocel_history, rejected, settings_with)
-from testing_scripts.multiprocess.messaging.test_append import run as _run_orders
+                                                                   rejected, settings_with)
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, START
 
 # the examples of docs/catalogue.md: initial 5, over the values 476 and 99.99, and over none
@@ -120,28 +119,6 @@ def test_aggregate_starts_with_initial_before_the_first_message(tmp_path, functi
     engine.deliver(Message("ItemPicked", {"weight": 0.8}, source="Picking"), START)
 
     assert engine._env.sim_setup.bpmn_graph.all_attributes[0]["result"] == 5
-
-
-def test_the_ocel_output_leaves_out_an_aggregates_initial_until_the_first_message(tmp_path):
-    # an order created by its arrival schedule at 09:00, collecting 3 ItemReady at Catch_Items from 09:20; the run
-    # report and the CSV log keep the initial value, the OCEL output starts at the first message
-    def aggregating(settings):
-        settings["messages"]["consume"][0]["aggregate"] = {"weight": {"sum": "weight", "initial": 0.5},
-                                                           "heaviest": {"max": "weight", "initial": 1}}
-
-    report, log, _ = _run_orders(tmp_path, WEIGHTS, aggregating, ocel_attributes=("weight", "heaviest"))
-
-    history = [(name, value, time.strftime("%H:%M")) for _, case_object in report.objects
-               if case_object.object_id == "order-0" for name, value, time in case_object.attributes
-               if name in ("weight", "heaviest")]
-    assert [(value, at) for name, value, at in history if name == "weight"] == [
-        (0.5, "09:00"), (1.3, "09:20"), (pytest.approx(3.4), "09:30"), (4.6, "09:40")]
-    assert [(value, at) for name, value, at in history if name == "heaviest"] == [
-        (1, "09:00"), (1, "09:20"), (2.1, "09:30"), (2.1, "09:40")]
-    assert ocel_history(tmp_path, "order-0", "weight") == [(1.3, "09:20"), (pytest.approx(3.4), "09:30"),
-                                                            (4.6, "09:40")]
-    assert ocel_history(tmp_path, "order-0", "heaviest") == [(1, "09:20"), (2.1, "09:30"), (2.1, "09:40")]
-    assert 0.5 in log["weight"].tolist()
 
 
 @pytest.mark.parametrize("initial", ["5", True, None])

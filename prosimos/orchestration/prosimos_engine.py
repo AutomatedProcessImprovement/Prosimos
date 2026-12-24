@@ -6,11 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from prosimos.control_flow_manager import BPMN
 from prosimos.messaging.model import ConsumePoint, PublishPoint
 from prosimos.messaging.parser.common import fail, unknown_keys
 from prosimos.messaging.parser.objects import check_held_object_types, check_published_object_attributes, parse_objects
-from prosimos.messaging.parser.reading import writing_message_events
 from prosimos.orchestration.catalogue.checks import check_object_catalogues, object_reference_names
 from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import (Brought, Pick, Received, object_catalogue_values,
@@ -41,9 +39,11 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     problem = unknown_keys("top level", settings, PROCESS_SETTINGS_KEYS)
     if problem:
         raise ValueError(f"{json_path}: {problem}")
-    objects = None
+    # a process without an objects section loads as one with an empty section: its events are written, linking nothing
+    objects = ()
+    with_objects = "objects" in settings
     process = process or Path(json_path).stem
-    if "objects" in settings:
+    if with_objects:
         objects = parse_objects(settings.pop("objects"), bpmn_path, process, object_type,
                                 messages=settings.get("messages"))
         check_object_catalogues(objects, process, organization)
@@ -64,9 +64,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         handed = Path(folder) / Path(json_path).name
         handed.write_text(json.dumps(settings))
         setup = SimDiffSetup(bpmn_path, str(handed), False, arrivals, start_datetime, picks, "arrivals",
-                             tuple(obj.name for obj in objects or ()),
-                             tuple(obj.name for obj in objects or () if obj.single))
-    check_published_object_attributes(objects or (), setup.messaging, process)
+                             tuple(obj.name for obj in objects), tuple(obj.name for obj in objects if obj.single))
+    check_published_object_attributes(objects, setup.messaging, process)
     if references is None:
         processes = organization.processes if organization else ()
         references = next((spec.references for spec in processes if spec.name == process), ())
@@ -77,7 +76,7 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     setup.object_types = objects
     # with an objects section, (slot, catalogue, as name) of each reference that picks, whose picks join the case at
     # its start; the organization's catalogues are the types whose lists keep every unit
-    setup.reference_picks = () if objects is None else tuple(
+    setup.reference_picks = () if not with_objects else tuple(
         (reference.picked_into, reference.catalogue, reference.as_name) for reference in references
         if reference.pick is not None)
     setup.catalogue_types = frozenset(organization.catalogues if organization else ())
@@ -115,8 +114,7 @@ class ProsimosEngine(SimulationEngine):
         with self._own_globals():
             # picked attributes join the declared ones: a column of the log, and messages may carry them
             sim_setup = load_process(spec.bpmn_path, spec.json_path, spec.arrivals, start_datetime, picks,
-                                     process=spec.name, object_type=spec.object_type, organization=organization,
-                                     references=spec.references)
+                                     process=spec.name, organization=organization, references=spec.references)
             for pick in picks:
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
@@ -135,22 +133,6 @@ class ProsimosEngine(SimulationEngine):
                                      f"organization's catalogues and timetable")
                 self._env.receive_object_catalogues(object_catalogue_values(sim_setup.object_types, catalogues,
                                                                             timetable))
-        tasks = {element_id for element_id, element in sim_setup.bpmn_graph.element_info.items()
-                 if element.type is BPMN.TASK}
-        with open(spec.json_path) as file:
-            events = writing_message_events(spec.bpmn_path, json.load(file).get("messages"))
-        named = [element_id for element_id, _ in spec.qualifier_by_activity if element_id not in tasks]
-        # a message event by its id only, as a task: events also holds their names
-        unknown = sorted(element_id for element_id in named
-                         if element_id not in events or element_id not in sim_setup.bpmn_graph.element_info)
-        if unknown:
-            what = "is not a task or message event" if len(unknown) == 1 else "are not tasks or message events"
-            raise ValueError(f"{spec.name}: qualifier_by_activity names {', '.join(unknown)}, which {what} of its "
-                             f"model")
-        silent = sorted(element_id for element_id in named if not events[element_id])
-        if silent:
-            raise ValueError(f"{spec.name}: qualifier_by_activity names {silent[0]}, which writes no event: its entry "
-                             f"has no qualifier")
 
     @contextmanager
     def _own_globals(self):
@@ -238,37 +220,31 @@ class ProsimosEngine(SimulationEngine):
                             dict(self._env._moved_quotes), created_objects=created_objects, **self._object_links())
 
     def _object_links(self):
-        """What the OCEL output needs to link each event to the objects its case holds then: none without an objects
-        section."""
+        """What the OCEL output needs to link each event to the objects its case holds then."""
         env = self._env
-        if not env.tracks_objects:
-            return {}
         joined = [JoinedObject(env.object_id(join.case_id), join.object_type, join.id, join.element_id, join.at,
                                join.order) for join in env.object_joins]
         return {"joined_objects": joined, "logged_orders": list(env.row_orders), "link_events": dict(env.link_events),
                 "link_qualifiers": dict(env.link_qualifiers), "o2o_links": list(env.o2o_links)}
 
     def _attached_records(self):
-        """The publish and claim records; every end of a process with an objects section, and an end with a qualifier
-        of a process with an object type, also says when its OCEL event happened and when its case reached the
-        element, and with an objects section its place among the engine's events then (see MessageSide)."""
+        """The publish and claim records; every end also says when its OCEL event happened, when its case reached the
+        element, and its place among the engine's events then (see MessageSide)."""
         env = self._env
         graph = env.sim_setup.bpmn_graph
 
-        def event(element_id, point, at, enabled):
-            if not (env.tracks_objects or self._spec.object_type is not None and point.qualifier):
-                return None, None, None
+        def event(element_id, at, enabled):
             return graph.element_info[element_id].name, at, enabled
 
-        def order(p_case, element_id, point, at):
-            return env.pass_orders[p_case, element_id, at] if env.tracks_objects else None
+        def order(p_case, element_id, at):
+            return env.pass_orders[p_case, element_id, at]
 
         published = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
-                                 *event(element_id, point, when, when), point.o2o, point.carry,
-                                 order(p_case, element_id, point, when), message_id=message.id)
+                                 *event(element_id, when, when), point.o2o, point.carry,
+                                 order(p_case, element_id, when), message_id=message.id)
                      for message, p_case, element_id, point, when in self._published]
         claimed = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
-                               *event(element_id, point, when, enabled), point.o2o, point.carry,
-                               order(p_case, element_id, point, when), message_id=message_id)
+                               *event(element_id, when, enabled), point.o2o, point.carry,
+                               order(p_case, element_id, when), message_id=message_id)
                    for message_id, p_case, element_id, point, when, enabled in self._claimed]
         return published, claimed

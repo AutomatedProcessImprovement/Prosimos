@@ -1,15 +1,13 @@
 """
-Writes a multi-process run as an OCEL 2.0 JSON file (docs/orchestrator.md, "Output"). A case's object is written
-only when an event refers to it, as pm4py would leave it out on reading. Objects created with created_by keep
-their IDs and timed values even without an event. Engines number their cases on their own, so the writer names
-case objects <object type>-<number> per object type across its processes (object_ids).
+Writes a multi-process run as an OCEL 2.0 JSON file (docs/orchestrator.md, "Output"). Objects created with created_by
+keep their IDs and timed values even without an event.
 """
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import chain
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, Optional, Tuple
 
 import pytz
 
@@ -20,87 +18,43 @@ OCEL_TYPES = {bool: "boolean", int: "integer", float: "float", datetime: "time",
 
 @dataclass
 class OcelProcess:
-    """How one process appears in the OCEL output."""
+    """How one process appears in the OCEL output: what its engine reports to link each of its events to the objects
+    its case holds then. A process without an objects section is one with an empty section."""
 
-    object_type: Optional[str]  # None when the process's cases have no OCEL object of their own
-    qualifier: Optional[str] = None  # of each event's link to its own case's object; None means object_type
-    qualifier_by_activity: Dict[str, str] = field(default_factory=dict)  # task id -> qualifier, overriding it
-    attributes: Tuple[str, ...] = ()  # the attributes written to its objects; the others are left out
-    # with an objects section, each object type's link_events (None: every event); None without one
-    link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
-    joins: Tuple[JoinedObject, ...] = ()  # with an objects section, every object joining one of its cases
-    row_orders: Tuple[int, ...] = ()  # with an objects section, the order of each of its log rows' events
-    # with an objects section, each object type's qualifiers of its event links: (default, element id -> qualifier);
-    # a type not listed uses its name
+    # each object type's link_events (None: every event)
+    link_events: Dict[str, Optional[Tuple[str, ...]]] = field(default_factory=dict)
+    joins: Tuple[JoinedObject, ...] = ()  # every object joining one of its cases
+    row_orders: Tuple[int, ...] = ()  # the order of each of its log rows' events
+    # each object type's qualifiers of its event links: (default, element id -> qualifier); a type not listed uses its
+    # name
     link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
-
-    @property
-    def writes_events(self):
-        """Whether its events are written: it has an object type or an objects section."""
-        return self.object_type is not None or self.link_events is not None
 
 
 @dataclass
 class MessageEvent:
-    """The OCEL event of a message end with a qualifier: its case's object (process, object id), its element and
-    activity, when it sent or took its messages and when the case reached it, and its links to the other ends'
-    objects, ((process, object id), qualifier, carry)."""
+    """The OCEL event of a message end: its process and case (as the engine names it), its element and activity,
+    when it sent or took its messages and when the case reached it."""
 
     process: str
-    object_id: str
+    case: str
     element_id: str
     activity: str
     at: datetime
     enabled: datetime
-    links: List[Tuple[Tuple[str, str], str, Union[bool, Tuple[str, ...]]]] = field(default_factory=list)
-    order: Optional[int] = None  # in a process with an objects section, its place among its engine's events at at
+    order: int  # its place among its engine's events at at
 
 
-def object_ids(processes, objects):
-    """(process, object id in its engine) -> its id in the output, numbered per object type in order of creation;
-    at the same moment by the order of processes, then by case number."""
-    order = {name: place for place, name in enumerate(processes)}
-    of_type = defaultdict(list)
-    for place, (process, case_object) in enumerate(objects):
-        object_type = _settings(processes, process).object_type
-        if object_type is not None:
-            of_type[object_type].append((case_object.created, order[process], place, process, case_object.object_id))
-    return {(process, object_id): f"{object_type}-{number}" for object_type, found in of_type.items()
-            for number, (*_, process, object_id) in enumerate(sorted(found))}
-
-
-def write_ocel(path, processes, objects, rows, logged_elements=None, message_events=None, object_links=None,
-               static_objects=None, reference_links=None, tag_along=None, created_objects=()):
-    """Writes the OCEL file: an event per row, and one per MessageEvent. processes: process -> OcelProcess, or its
-    object type, in the configuration's order; objects, rows and logged_elements as the run report and the merged
-    log hold them; the message events, the links and the catalogue objects (static_objects) as output.py builds
-    them. With tag_along, an event linking a case's object also links the catalogue objects that object named when
-    the event completed."""
-    processes = {name: _settings(processes, name) for name in processes}
+def write_ocel(path, processes, rows, logged_elements=None, message_events=None, object_links=None,
+               static_objects=None, created_objects=()):
+    """Writes the OCEL file: an event per row, and one per MessageEvent. processes: process -> OcelProcess, in the
+    configuration's order; rows and logged_elements as the merged log and the run report hold them; the message
+    events and the catalogue objects (static_objects) as output.py builds them; object_links: object id ->
+    [(object id, qualifier)]."""
     logged_elements = logged_elements or {}
-    message_events = [event for event in message_events or []
-                      if event.process in processes and processes[event.process].writes_events]
-    referred = _referred(processes, rows, message_events)
-    objects = [(process, case_object) for process, case_object in objects
-               if (process, case_object.object_id) in referred]
-    ids = object_ids(processes, objects)
-
-    def named(end):
-        return ids[end] if isinstance(end, tuple) else end
-
-    reference_links = reference_links or {}
-    tagged = {ids[end]: timelines for end, timelines in (tag_along or {}).items() if end in ids}
-    named_links = defaultdict(list)
-    for source, targets in (object_links or {}).items():
-        if source in ids or not isinstance(source, tuple):  # none from or to an object left out
-            named_links[named(source)].extend((named(target), qualifier) for target, qualifier in targets
-                                              if target in ids or not isinstance(target, tuple))
-    case_objects = [(processes[process].object_type, ids[(process, case_object.object_id)],
-                     _written(case_object, processes[process].attributes))
-                    for process, case_object in objects
-                    if process in processes and processes[process].object_type is not None]
+    message_events = [event for event in message_events or [] if event.process in processes]
+    object_links = object_links or {}
     ocel_objects, attribute_values = [], {}
-    for object_type, object_id, object_attributes in chain(case_objects, static_objects or (), created_objects):
+    for object_type, object_id, object_attributes in chain(static_objects or (), created_objects):
         attributes = [{"name": name, "value": _json_value(value), "time": _time(time)}
                       for name, value, time in object_attributes]
         for attribute in attributes:
@@ -108,15 +62,10 @@ def write_ocel(path, processes, objects, rows, logged_elements=None, message_eve
         attribute_values.setdefault(object_type, {})
         ocel_objects.append({"id": object_id, "type": object_type, "attributes": attributes,
                              "relationships": [{"objectId": target, "qualifier": qualifier}
-                                               for target, qualifier in named_links.get(object_id, [])]})
+                                               for target, qualifier in object_links.get(object_id, [])]})
 
-    # every row becomes an event, linked to its own case's object and its catalogue references; a message event to
-    # its own case's object and the objects at the other end of its message
-    def own_qualifier(settings, element_id):
-        return settings.qualifier_by_activity.get(element_id, settings.qualifier or settings.object_type)
-
-    # in a process with an objects section, an event links each object its case holds then, with its type's qualifier
-    # at the event: those that joined the case before it, or at its time and its order or earlier
+    # every row and message event becomes an event, linking each object its case holds then, with its type's
+    # qualifier at the event: those that joined the case before it, or at its time and its order or earlier
     joins = defaultdict(list)
     for process, settings in processes.items():
         for join in settings.joins:
@@ -136,64 +85,25 @@ def write_ocel(path, processes, objects, rows, logged_elements=None, message_eve
     logged, rows_so_far = [], {}
     for process, row in rows:
         number = rows_so_far[process] = rows_so_far.get(process, -1) + 1  # the row's place in its process's log
-        settings = processes.get(process)
-        if settings is None or not settings.writes_events:
+        if process not in processes:
             continue
         element_id = logged_elements[process][number] if process in logged_elements else None
-        # the case's object id as its engine names it: <object type>-<number>, or <process>-<number> without a type
-        case = (process, f"{settings.object_type or process}-{row['case_id']}")
-        at, order = _as_datetime(row["end_time"]), 0
-        if settings.link_events is None:
-            own = [(ids[case], own_qualifier(settings, element_id))]
-        else:
-            order = settings.row_orders[number]
-            own = held(process, case[1], element_id, at, order)
-        logged.append({"time": at, "order": (0, number), "pass": order, "process": process, "case": case,
-                       "activity": row["activity"], "resource": row["resource"],
-                       "start": _as_datetime(row["start_time"]), "enabled": _as_datetime(row["enable_time"]),
-                       "own": own, "links": [], "carries": [],
-                       "activities": {row["activity"], element_id}, "carried": [],
-                       "references": list(reference_links.get((process, number), []))})
-    for place, event in enumerate(message_events):
-        case = (event.process, event.object_id)
-        settings = processes[event.process]
-        if settings.link_events is None:
-            own = [(ids[case], own_qualifier(settings, event.element_id))]
-        else:
-            own = held(event.process, event.object_id, event.element_id, event.at, event.order)
-        logged.append({"time": event.at, "order": (1, place), "pass": event.order or 0, "process": event.process,
-                       "case": case, "activity": event.activity,
+        at, order = _as_datetime(row["end_time"]), processes[process].row_orders[number]
+        case = f"{process}-{row['case_id']}"  # as its engine names it in its joins
+        logged.append({"time": at, "process": process, "pass": order, "activity": row["activity"],
+                       "resource": row["resource"], "start": _as_datetime(row["start_time"]),
+                       "enabled": _as_datetime(row["enable_time"]),
+                       "links": held(process, case, element_id, at, order)})
+    for event in message_events:
+        logged.append({"time": event.at, "process": event.process, "pass": event.order, "activity": event.activity,
                        "resource": None, "start": event.at, "enabled": event.enabled,
-                       "own": own,
-                       "links": [(ids[end], qualifier) for end, qualifier, _ in event.links],
-                       "carries": [(ids[end], qualifier, carry) for end, qualifier, carry in event.links if carry],
-                       "activities": {event.activity, event.element_id}, "carried": [],
-                       "references": list(reference_links.get(("message", place), []))})
-
-    # a link whose message entry carries it passes on to the later events of the case: every one, or those it names;
-    # at the same time, the rows come first, in the order of their logs, then the message events
-    carried_so_far = {}
-    for event in sorted(logged, key=lambda event: (event["time"], event["order"])):
-        case_links = carried_so_far.setdefault(event["case"], [])
-        event["carried"] = [(object_id, qualifier) for object_id, qualifier, carry in case_links
-                            if carry is True or event["activities"] & set(carry)]
-        case_links.extend(event["carries"])
+                       "links": held(event.process, event.case, event.element_id, event.at, event.order)})
 
     # events are listed in time order, a task's at its completion; the rows came in execution order
     events = []
     for number, event in enumerate(sorted(logged, key=lambda e: (e["time"], e["process"], e["pass"])), start=1):
-        # with tag_along, an event linking another case's object also links what that object named then
-        tags = []
-        for object_id, _ in [*event["links"], *event["carried"]]:
-            if any(object_id == own_id for own_id, _ in event["own"]):
-                continue
-            for qualifier, timeline in tagged.get(object_id, []):
-                named = [values for time, values in timeline if time <= event["time"]]
-                if named:
-                    tags.extend((value, qualifier) for value in named[-1])
-        links = chain(event["own"], event["links"], event["carried"], event["references"], tags)
         relationships = [{"objectId": object_id, "qualifier": qualifier}
-                         for object_id, qualifier in dict.fromkeys(links)]
+                         for object_id, qualifier in dict.fromkeys(event["links"])]
         # an extension of OCEL, whose events are atomic: when the task started and when it was enabled; a message
         # event has no resource
         attributes = [] if event["resource"] is None else [{"name": "resource", "value": event["resource"]}]
@@ -220,44 +130,6 @@ def write_ocel(path, processes, objects, rows, logged_elements=None, message_eve
     }
     with open(path, "w", encoding="utf-8") as ocel_file:
         json.dump(ocel, ocel_file, indent=1, ensure_ascii=False)
-
-
-def _referred(processes, rows, message_events):
-    """(process, object id) of every case's object some event refers to: its own, or one a message event links."""
-    referred = set()
-    for process, row in rows:
-        settings = processes.get(process)
-        if settings is not None and settings.object_type is not None:
-            referred.add((process, f"{settings.object_type}-{row['case_id']}"))
-    for event in message_events:
-        referred.add((event.process, event.object_id))
-        referred.update(end for end, *_ in event.links)
-    return referred
-
-
-def _written(case_object, listed):
-    """The values of a case's object the output writes: the listed attributes, without a start no message wrote,
-    and of one attribute's values at one moment only the last (aggregate writes a total per message). None is
-    written only as a clearing, when the last value written for the attribute wasn't None."""
-    only_started = set(case_object.only_started)
-    values = []
-    for name, value, time in case_object.attributes:
-        if name in only_started:  # its first value is the one it was created with
-            only_started.discard(name)
-        elif name in listed:
-            values.append((name, value, time))
-    last = {(name, time): place for place, (name, _, time) in enumerate(values)}
-    written, shown = [], {}  # attribute -> whether the file shows a value for it
-    for place, (name, value, time) in enumerate(values):
-        if last[(name, time)] == place and (value is not None or shown.get(name)):
-            written.append((name, value, time))
-            shown[name] = value is not None
-    return written
-
-
-def _settings(processes, process):
-    settings = processes.get(process)
-    return settings if isinstance(settings, OcelProcess) else OcelProcess(settings)
 
 
 def _json_value(value):

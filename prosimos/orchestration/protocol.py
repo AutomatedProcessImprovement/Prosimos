@@ -85,9 +85,9 @@ class StalledCase:
 
 @dataclass(frozen=True)
 class _Side:
-    """The end of a message at a case and element, as a MessageSide and a CaseElement say it. With a qualifier, the
-    element writes an OCEL event of its own for it, activity at time at, enabled when the case reached it (a catch
-    event: when it began waiting there); else these are None."""
+    """The end of a message at a case and element, as a MessageSide and a CaseElement say it. An end of a Prosimos
+    engine writes an OCEL event of its own for it, activity at time at, enabled when the case reached it (a catch
+    event: when it began waiting there); an engine that writes no events leaves these None."""
 
     object_id: str
     element_id: str
@@ -98,7 +98,7 @@ class _Side:
     o2o: Optional[str] = None  # qualifier of the OCEL link from its case's object to the other end's, if any
     # the later events of its case that also link the other end's object: True for all, or the activities named
     carry: Union[bool, Tuple[str, ...]] = False
-    # with at, in a process with an objects section: its place among its engine's events at that time (see JoinedObject)
+    # with at: its place among its engine's events at that time (see JoinedObject)
     order: Optional[int] = None
 
 
@@ -112,8 +112,8 @@ class MessageSide(_Side):
 
 @dataclass
 class CaseObject:
-    """One case of an engine as an OCEL object, with its attributes over time, (attribute, value, time), from its
-    creation on; the OCEL output leaves some out (see ocel_writer._written)."""
+    """One case of an engine, with its attributes over time, (attribute, value, time), from its creation on; the OCEL
+    output reads the catalogue ids they name (see output.catalogue_objects)."""
 
     object_id: str
     created: datetime
@@ -158,14 +158,14 @@ class EngineReport:
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
-    # with an objects section: every object joining one of its cases, in order, the order of each log row's event
-    # (see JoinedObject), and each object type's link_events (None: every event); without one, link_events is None
+    # every object joining one of its cases, in order, the order of each log row's event (see JoinedObject), and each
+    # object type's link_events (None: every event); link_events is None for an engine that writes no events
     joined_objects: List[JoinedObject] = field(default_factory=list)
     logged_orders: List[int] = field(default_factory=list)
     link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
-    # with an objects section, each object type's qualifiers of its event links: (default, element id -> qualifier)
+    # each object type's qualifiers of its event links: (default, element id -> qualifier)
     link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
-    # with an objects section, (source object id, target object id, qualifier) of each o2o link its objects made
+    # (source object id, target object id, qualifier) of each o2o link its objects made
     o2o_links: List[Tuple[str, str, str]] = field(default_factory=list)
 
 

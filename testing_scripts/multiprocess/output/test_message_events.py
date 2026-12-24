@@ -9,10 +9,9 @@ import pytz
 
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.messaging.test_item_verdicts import (PICKING, PICKING_JSON, SALES, SALES_JSON,
-                                                                       picking_in)
+from testing_scripts.multiprocess.messaging.test_item_verdicts import PICKING, SALES, picking_in
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, collecting_settings
-from testing_scripts.multiprocess.orchestrator_settings import messaging_settings, one_organization, with_qualifiers
+from testing_scripts.multiprocess.orchestrator_settings import messaging_settings, one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -26,15 +25,6 @@ def _ocel(tmp_path, specs, extra=None):
     report = run_multiprocess_simulation(config, None, extra or {}, ocel_out_path=tmp_path / "log.json")
     with open(tmp_path / "log.json") as file:
         return report, json.load(file)["events"]
-
-
-def _verdicts(tmp_path, picking_json=PICKING_JSON):
-    """Legacy per-message links. Each catch links only the item at the other end of that message.
-    Sales places the order (10 minutes) and sends an ItemOrdered per item, each starting an item in Picking; one picker picks each in turn
-    (an hour, or picking_json's time) and sends ItemReady; Sales collects them in a race against 2 days, then sends
-    each item Shipped, or Cancelled."""
-    return _ocel(tmp_path, [ProcessSpec("Sales", SALES, with_qualifiers(SALES_JSON), 1, "order"),
-                            ProcessSpec("Picking", PICKING, with_qualifiers(picking_json), None, "item")])
 
 
 def _of(events, activity, owner=None):
@@ -78,25 +68,40 @@ def test_a_fan_out_of_3_writes_one_event_with_3_links_and_each_message_start_its
     assert _of(events, "Item ordered", "item") == [(item, placed, placed, [order]) for item in items]
 
 
-def test_a_collect_with_arrivals_at_different_times_writes_one_event_each_enabled_when_the_case_began_waiting(
+def _verdicts(tmp_path, picking_json=None):
+    """Sales places one order (10 minutes) and sends an ItemOrdered per item, each starting an item in Picking; one
+    picker picks each in turn (an hour, or picking_json's time) and sends ItemReady; Sales collects them in a race
+    against 2 days, then sends each item Shipped, or Canceled. The report, the order's id, and the OCEL events."""
+    report, events = _ocel(tmp_path, [
+        ProcessSpec("Sales", SALES, messaging_settings("orders_with_verdicts"), 1),
+        ProcessSpec("Picking", PICKING, picking_json or messaging_settings("items_awaiting_verdict"))])
+    [order] = [join.object_id for join in report.object_links["Sales"][0] if join.object_type == "order"]
+    return report, order, events
+
+
+def test_a_collect_taking_messages_at_different_moments_writes_one_event_each_enabled_when_the_case_began_waiting(
         tmp_path):
-    # the order waits for its items from 09:10; they are picked one after the other, by 10:10, 11:10, and 12:10
-    _, events = _verdicts(tmp_path)
+    # the order waits for its 3 items from 09:10; they are picked one after the other, by 10:10, 11:10 and 12:10
+    _, order, events = _verdicts(tmp_path)
 
     waiting = _at(START + timedelta(minutes=10))
     assert _of(events, "All items ready") == [
-        ("order-0", _at(START + timedelta(minutes=10) + (number + 1) * HOUR), waiting, [f"item-{number}"])
-        for number in range(3)]
-    assert all(event["attributes"][0]["name"] == "start_time" for event in events if event["type"] == "All items ready")
+        (order, _at(START + timedelta(minutes=10) + number * HOUR), waiting, []) for number in (1, 2, 3)]
 
 
 def test_a_message_taken_on_a_race_branch_that_lost_is_still_written(tmp_path):
     # picking takes 20 hours each: two items are ready within the 2 days, then the deadline wins and cancels
-    _, events = _verdicts(tmp_path, picking_in(tmp_path, 20))
+    picking_json = picking_in(tmp_path, 20, base=messaging_settings("items_awaiting_verdict"))
+    report, order, events = _verdicts(tmp_path, picking_json)
 
-    assert [linked for _, _, _, linked in _of(events, "All items ready")] == [["item-0"], ["item-1"]]
-    assert [(own, linked) for own, _, _, linked in _of(events, "Items cancelled")] == [
-        ("order-0", ["item-0", "item-1", "item-2"])]
+    ready = [message.time for message in report.published if message.type == "ItemReady"]
+    deadline = START + timedelta(days=2, minutes=10)
+    assert len(ready) == 3 and ready[1] < deadline < ready[2]
+    assert [(own, time) for own, time, _, _ in _of(events, "All items ready")] == [
+        (order, _at(time)) for time in ready[:2]]
+    # a race timer's branch goes on 1 µs late
+    assert [(own, time) for own, time, _, _ in _of(events, "Items cancelled")] == [
+        (order, _at(deadline + timedelta(microseconds=1)))]
     assert not _of(events, "Items shipped")
 
 

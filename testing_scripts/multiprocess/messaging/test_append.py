@@ -17,7 +17,7 @@ from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with
 from testing_scripts.multiprocess.examples.test_order_management import package_items
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
-from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, collecting_settings, settings_with
+from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, collecting_settings
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -25,21 +25,6 @@ from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 def _appending(settings):
     settings["messages"]["consume"][0]["append"] = {"item_ids": "item_id"}
-
-
-def run(tmp_path, sent, change=_appending, ocel_attributes=("item_ids",)):
-    """One order (order-0, 3 items) waiting at Catch_Items from 09:10, and a Picking engine sending it an
-    ItemReady with each of sent's attributes, at 09:20, 09:30, ...; the report, the CSV log and the OCEL file."""
-    picking = ScriptedEngine("Picking")
-    for minutes, attributes in zip(range(20, 60, 10), sent):
-        picking.publish_at(at(f"09:{minutes}"), "ItemReady", order_id="order-0", **attributes)
-    config = SimulationConfig(one_organization([ProcessSpec("Orders", ORDERS, settings_with(tmp_path, change), 1,
-                                                            "order", ocel_attributes=ocel_attributes)]), START, 1,
-                              extra_processes=["Picking"])
-    report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Picking": picking},
-                                         ocel_out_path=tmp_path / "log.json")
-    with open(tmp_path / "log.json") as file:
-        return report, pd.read_csv(tmp_path / "log.csv"), json.load(file)
 
 
 def collect_order(tmp_path, sent, change=_appending):
@@ -78,19 +63,6 @@ def test_the_list_is_a_column_of_the_csv_log(tmp_path):
 
     # as JSON text; Pick ran before any item came, Pack after the third
     assert rows["Pick"] == "[]" and rows["Pack"] == '["i17", "i23", "i12"]'
-
-
-def test_the_list_is_an_ocel_object_attribute(tmp_path):
-    _, _, ocel = run(tmp_path, [{"item_id": "i17"}, {"item_id": "i23"}, {"item_id": "i12"}])
-
-    order = next(obj for obj in ocel["objects"] if obj["id"] == "order-0")
-
-    # OCEL attribute values are single values, so the list is JSON text, at every change
-    assert [(attribute["value"], attribute["time"][11:16]) for attribute in order["attributes"]
-            if attribute["name"] == "item_ids"] == [
-        ("[]", "09:00"), ('["i17"]', "09:20"), ('["i17", "i23"]', "09:30"), ('["i17", "i23", "i12"]', "09:40")]
-    assert {"name": "item_ids", "type": "string"} in next(
-        object_type for object_type in ocel["objectTypes"] if object_type["name"] == "order")["attributes"]
 
 
 def test_a_message_without_the_attribute_adds_nothing_and_warns_once_per_event_and_attribute(tmp_path):

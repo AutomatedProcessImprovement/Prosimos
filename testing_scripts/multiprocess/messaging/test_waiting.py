@@ -412,13 +412,12 @@ def test_a_claim_that_moves_a_case_to_a_second_catch_event_lets_a_pending_copy_b
 
 
 def _delivered_to(json_path):
-    """Order order-0 waits for its Shipment, copying the shipment's object_id and source, then for its Delivered.
-    The two warehouses both make shipments, so each has its own shipment-0: Tartu's is order-0's, and Tallinn's
-    Delivered{shipment-0} comes first. Who sent the Delivered order-0 took, and when."""
-    sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales_delivered.bpmn", json_path, 1, "order"), START, None,
-                           seed=1)
+    """Order Sales-0 waits for its Shipment, copying the shipment's object_id and source, then for its Delivered.
+    The two warehouses both make shipments, so each has its own shipment-0: Tartu's is Sales-0's, and Tallinn's
+    Delivered{shipment-0} comes first. Who sent the Delivered Sales-0 took, and when."""
+    sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales_delivered.bpmn", json_path, 1), START, None, seed=1)
     tartu, tallinn = ScriptedEngine("TartuWarehouse"), ScriptedEngine("TallinnWarehouse")
-    tartu.publish_at(at("12:00"), "Shipment", order_id="order-0", object_id="shipment-0")
+    tartu.publish_at(at("12:00"), "Shipment", order_id="Sales-0", object_id="shipment-0")
     tallinn.publish_at(at("13:00"), "Delivered", object_id="shipment-0")
     tartu.publish_at(at("14:00"), "Delivered", object_id="shipment-0")
 

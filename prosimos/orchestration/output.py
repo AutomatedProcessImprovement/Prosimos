@@ -1,6 +1,5 @@
 """The run's output: the merged log and the links of the OCEL file (docs/orchestrator.md, "Output")."""
 import csv
-from collections import defaultdict
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -88,59 +87,26 @@ def _iso(moment):
 
 
 def message_events(records: List[MessageRecord], processes: Dict[str, OcelProcess]) -> List[MessageEvent]:
-    """The OCEL events of the ends that say when their event happened (every end of a process with an objects
-    section, those with a qualifier of a process with an object type): one per case, element and moment, linked to the
-    objects at the other end of every message it sent or took then when both processes have an object type, e.g. one
-    for all the messages of a fan-out, or for those a collect took at once."""
-    def has_object(element):
-        return element.process in processes and processes[element.process].object_type is not None
-
-    events = {}  # (process, object id, element id, moment) -> its event, in the order of their first message
+    """The OCEL events of the configured processes' message ends: one per case, element and moment, e.g. one for all
+    the messages of a fan-out, or for those a collect took at once."""
+    events = {}  # (process, case, element id, moment) -> its event, in the order of their first message
     for record in records:
-        for end, others in [*((publisher, record.claimers) for publisher in record.publishers),
-                            *((claimer, record.publishers) for claimer in record.claimers)]:
-            if end.at is not None and end.process in processes and processes[end.process].writes_events:
-                event = events.setdefault((end.process, end.object_id, end.element_id, end.at), MessageEvent(
-                    end.process, end.object_id, end.element_id, end.activity, end.at, end.enabled, order=end.order))
-                if has_object(end):
-                    event.links.extend(((other.process, other.object_id), end.qualifier, end.carry)
-                                       for other in others if has_object(other))
+        for end in [*record.publishers, *record.claimers]:
+            if end.at is not None and end.process in processes:
+                events.setdefault((end.process, end.object_id, end.element_id, end.at), MessageEvent(
+                    end.process, end.object_id, end.element_id, end.activity, end.at, end.enabled, end.order))
     return list(events.values())
 
 
-def message_object_links(records: List[MessageRecord], processes: Dict[str, OcelProcess]):
-    """(process, object id) -> [((process, object id), qualifier)]: the links between objects the messages' o2o keys
-    give, each once: a publish entry's from the publisher, a consume entry's from the claimer."""
-    def has_object(element):
-        return element.process in processes and processes[element.process].object_type is not None
-
-    links = defaultdict(list)
-
-    def link(source, target, qualifier):
-        if not (qualifier and has_object(source) and has_object(target)):
-            return
-        end = (target.process, target.object_id)
-        if (end, qualifier) not in links[(source.process, source.object_id)]:
-            links[(source.process, source.object_id)].append((end, qualifier))
-
-    for record in records:
-        for publisher in record.publishers:
-            for claimer in record.claimers:
-                link(publisher, claimer, publisher.o2o)
-                link(claimer, publisher, claimer.o2o)
-    return dict(links)
-
-
-def reference_links(config: SimulationConfig, catalogue: Dict[str, List[CatalogueObject]],
-                    processes: Dict[str, OcelProcess], objects, rows, logged_elements, warn,
-                    timetables: Optional[Dict[str, Timetable]] = None, message_events: List[MessageEvent] = ()):
-    """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]), and the links the
-    references give: object -> [(object, qualifier)], and (process, row) and ("message", place in message_events) ->
-    [(object id, qualifier)] (docs/catalogue.md, "The links"). timetables: catalogue name -> its organization's
-    timetable; None: values that never change."""
+def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[CatalogueObject]],
+                    processes: Dict[str, OcelProcess], objects, rows, warn,
+                    timetables: Optional[Dict[str, Timetable]] = None):
+    """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]): every object of a listed
+    catalogue, and those of the others a case took (docs/catalogue.md, "The links"). timetables: catalogue name -> its
+    organization's timetable; None: values that never change."""
     ids_of = {name: {obj.id for obj in catalogue_objects} for name, catalogue_objects in catalogue.items()}
     history = {(process, case_object.object_id): case_object.attributes for process, case_object in objects}
-    object_links, event_links, warned, referred = defaultdict(list), defaultdict(list), set(), set()
+    warned, referred = set(), set()
     first_taken = {}  # (catalogue name, id) -> when the first case took it
     # a catalogue object that joined a case of a process with an objects section is written too
     for settings in processes.values():
@@ -149,10 +115,6 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
                 key = (join.object_type, join.object_id)
                 referred.add(key)
                 first_taken[key] = min(join.at, first_taken.get(key, join.at))
-    events_of = defaultdict(list)  # process -> its message events, each with its place in message_events
-    for place, event in enumerate(message_events):
-        events_of[event.process].append((place, event))
-
     def in_catalogue(reference, value):
         if str(value) in ids_of[reference.catalogue]:
             return True
@@ -162,19 +124,12 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
                  f"{reference.catalogue}; no OCEL link is written for it")
         return False
 
-    def values(case, attribute, until=None):
-        """The ids the attribute of case named, in order and each once: all of them, or those of its value at until."""
-        taken = [value for name, value, time in history.get(case, [])
-                 if name == attribute and value is not None and (until is None or time <= until)]
-        return list(dict.fromkeys(entry for value in (taken[-1:] if until is not None else taken)
-                                  for entry in _entries(value)))
-
-    def link(source, target, qualifier):
-        if (target, qualifier) not in object_links[source]:
-            object_links[source].append((target, qualifier))
+    def values(case, attribute):
+        """The ids the attribute of case named, in order and each once."""
+        taken = [value for name, value, _ in history.get(case, []) if name == attribute and value is not None]
+        return list(dict.fromkeys(entry for value in taken for entry in _entries(value)))
 
     for reference in config.references:
-        has_objects = reference.process in processes and processes[reference.process].object_type is not None
         for process, case_object in objects:
             if process != reference.process:
                 continue
@@ -186,32 +141,6 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
                                 if name == reference.object_attribute and value in _entries(taken_value))
                     key = (reference.catalogue, str(value))
                     first_taken[key] = min(taken, first_taken.get(key, taken))
-                    if has_objects and reference.o2o:
-                        ends = (str(value), case) if reference.reverse else (case, str(value))
-                        link(*ends, reference.o2o)
-        if not has_objects:
-            continue
-        rows_so_far = defaultdict(lambda: -1)
-        for process, row in rows:
-            rows_so_far[process] += 1
-            number = rows_so_far[process]  # the row's place in its process's log
-            if process != reference.process:
-                continue
-            element_ids = logged_elements.get(process, [])
-            element_id = element_ids[number] if number < len(element_ids) else None
-            if reference.link_events is not None and not {row["activity"], element_id} & set(reference.link_events):
-                continue
-            case = (process, f"{processes[process].object_type}-{row['case_id']}")
-            for value in values(case, reference.object_attribute, _as_datetime(row["end_time"])):
-                if in_catalogue(reference, value):
-                    event_links[(process, number)].append((str(value), reference.object_attribute))
-        for place, event in events_of[reference.process]:
-            if reference.link_events is not None and not {event.activity, event.element_id} & set(
-                    reference.link_events):
-                continue
-            for value in values((event.process, event.object_id), reference.object_attribute, event.at):
-                if in_catalogue(reference, value):
-                    event_links[("message", place)].append((str(value), reference.object_attribute))
 
     def time_of(name, object_id):
         growing = isinstance(config.catalogue[name], GrowingCatalogue)
@@ -237,28 +166,7 @@ def reference_links(config: SimulationConfig, catalogue: Dict[str, List[Catalogu
     static_objects = [(name, obj.id, timed(name, obj.id, obj.attributes))
                       for name, catalogue_objects in catalogue.items() for obj in catalogue_objects
                       if isinstance(config.catalogue[name], list) or (name, obj.id) in referred]
-    return static_objects, dict(object_links), dict(event_links)
-
-
-def tag_along(config: SimulationConfig, catalogue: Dict[str, List[CatalogueObject]], objects):
-    """(process, object id) -> [(qualifier, [(time, [catalogue object id, ...])])]: for each reference with
-    tag_along, the catalogue objects the case's object named, from when (see write_ocel)."""
-    ids_of = {name: {obj.id for obj in catalogue_objects} for name, catalogue_objects in catalogue.items()}
-    tagged = defaultdict(list)
-    for reference in config.references:
-        if not reference.tag_along:
-            continue
-        for process, case_object in objects:
-            if process == reference.process:
-                timeline = []
-                for name, value, time in case_object.attributes:
-                    if name == reference.object_attribute and value is not None:
-                        named = list(dict.fromkeys(str(entry) for entry in _entries(value)
-                                                   if str(entry) in ids_of[reference.catalogue]))
-                        if named:
-                            timeline.append((time, named))
-                tagged[(process, case_object.object_id)].append((reference.object_attribute, timeline))
-    return dict(tagged)
+    return static_objects
 
 
 def _entries(value):

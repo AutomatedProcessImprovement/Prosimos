@@ -11,17 +11,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, CatalogueObject, GrowingCatalogue,
-                                                    Reference)
+from prosimos.orchestration.catalogue.model import Between, CatalogueChange, GrowingCatalogue
 from prosimos.orchestration.catalogue.timetable import Timetable
-from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.orchestration.config import SimulationConfig
 from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management, with_partner
 from testing_scripts.multiprocess.catalogue.test_pick import PICKING, START as LOANS_START, loans_config, run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
 from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
-from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
+from testing_scripts.multiprocess.messaging.test_collect import START, at
 
 DAY = timedelta(days=1)
 
@@ -204,27 +201,6 @@ def test_a_received_value_brings_the_values_valid_when_the_case_is_created(tmp_p
     assert [(values["product"], values["price"], created.strftime("%H:%M")) for values, created in items] == [
         ("Kindle", PRICE["Kindle"], "09:00"), ("Kindle", 100, "09:10"), ("iPad", PRICE["iPad"], "09:20"),
         ("Kindle", 100, "09:30")]
-
-
-def test_a_value_copied_at_a_catch_brings_the_values_valid_at_the_claim(tmp_path):
-    # order-0 claims an ItemReady at 09:20, 09:30 and 09:40, copying last_item; from 09:30 on, every item's price is
-    # doubled, so the claim at 09:30 already sees it
-    prices = {"i17": 2.5, "i23": 4, "i12": 10}
-    reference = Reference("last_item", "item", with_attributes=(("last_price", "price"),))
-    shop = Organization("Shop", [ProcessSpec("Orders", ORDERS, settings_with(tmp_path, lambda settings: None), 1,
-                                             "order", references=(reference,))],
-                        {"item": [CatalogueObject(item, (("price", price),)) for item, price in prices.items()]},
-                        (CatalogueChange("item", "price", "multiply", 2, at=at("09:30")),))
-    picking = ScriptedEngine("Picking")
-    for minutes, item in zip((20, 30, 40), prices):
-        picking.publish_at(at(f"09:{minutes}"), "ItemReady", order_id="order-0", item_id=item)
-
-    report = run_multiprocess_simulation(SimulationConfig([shop], START, 1, extra_processes=["Picking"]), None,
-                                         {"Picking": picking})
-
-    [order] = [case for name, case in report.objects if name == "Orders"]
-    assert [(value, time.strftime("%H:%M")) for name, value, time in order.attributes
-            if name == "last_price" and value is not None] == [(2.5, "09:20"), (8, "09:30"), (20, "09:40")]
 
 
 def _parsed(time):

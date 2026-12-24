@@ -38,7 +38,7 @@ THREE = [CatalogueObject("c1"), CatalogueObject("c2"), CatalogueObject("c3")]
 def loans_config(cases, catalogue, pick, seed=1, with_attributes=()):
     """Old-form Loans for growing catalogues only."""
     return SimulationConfig(one_organization([
-        ProcessSpec("Loans", *LOANS, cases, "loan", ocel_attributes=("customer", *with_attributes),
+        ProcessSpec("Loans", *LOANS, cases,
                     references=(Reference("customer", "customer", o2o="applies for", reverse=True, link_events=(),
                                           pick=pick,
                                           with_attributes=tuple((name, name) for name in with_attributes)),))],

@@ -1,12 +1,8 @@
 """
-The catalogue of objects with no events of their own, and the references that link to it (docs/catalogue.md):
-a reference says a case attribute's value is the id of a catalogue object, or a list of such ids, each linked as a
-single value is, and the OCEL output links the case's object and the events named in link_events to it, and, with
-tag_along, every event of another case that links the case's object.
+The catalogue of objects with no events of their own, and the references that pick from it (docs/catalogue.md).
 """
-import dataclasses
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -14,15 +10,10 @@ import pytz
 
 from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess, write_ocel
-from prosimos.orchestration.output import reference_links, tag_along
-from prosimos.orchestration.protocol import CaseObject
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
 from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
-from testing_scripts.multiprocess.messaging.test_collect import ORDERS, at, settings_with
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
-from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -101,7 +92,7 @@ def test_pm4py_reads_the_customers(order_management):
     assert (read.relations["ocel:qualifier"] == "customer").sum() == 200
 
 
-# the join on its own, with one process P, the Sales model, whose cases are objects of type p
+# a reference's link_events, checked against the model and the settings of one process P, the Sales model
 
 SALES = str(Path(OLD_CONFIG).parent / "sales.bpmn")
 SETTINGS = None  # the path of P's JSON settings, {}: the configuration's checks read them, nothing runs them
@@ -114,274 +105,22 @@ def _empty_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(f"{__name__}.SETTINGS", str(path))
 
 
-def _links(references, objects, rows, processes=None, catalogues=None, message_events=()):
-    config = SimulationConfig(one_organization(
-        [ProcessSpec("P", SALES, SETTINGS, 1, references=tuple(references))],
-        catalogues or {"customer": [CatalogueObject("c1"), CatalogueObject("c2")]}), START)
-    warnings = []
-    static_objects, object_links, event_links = reference_links(
-        config, config.catalogue, processes or {"P": OcelProcess("p")}, objects, rows, {"P": ["Place_Order", "Confirm_Order"]},
-        warnings.append, message_events=message_events)
-    return static_objects, object_links, event_links, warnings
-
-
-def _row(case, activity, minutes):
-    return "P", {"case_id": case, "activity": activity, "end_time": START + timedelta(minutes=minutes)}
-
-
-ONE_CASE = [("P", CaseObject("p-0", START, [("customer", "c1", START)]))]
-TWO_ROWS = [_row(0, "place order", 10), _row(0, "confirm order", 20)]
-
-
-def test_without_link_events_every_event_of_the_case_links_its_object():
-    _, _, event_links, _ = _links([Reference("customer", "customer")], ONE_CASE, TWO_ROWS)
-
-    assert event_links == {("P", 0): [("c1", "customer")], ("P", 1): [("c1", "customer")]}
-
-
-def test_link_events_may_name_a_task_by_its_id():
-    _, _, event_links, _ = _links([Reference("customer", "customer", link_events=("Confirm_Order",))], ONE_CASE,
-                                  TWO_ROWS)
-
-    assert event_links == {("P", 1): [("c1", "customer")]}
-
-
 def _items_ordered(qualifier):
-    """P's settings get an entry for its throw event place order, with the qualifier or none; and that event of
-    case 0 at 09:15, after the customer changed from c1 to c2 at 09:12."""
+    """P's settings get an entry for its throw event place order, with the qualifier or none."""
     entry = {"event_id": "Throw_ItemOrdered", "type": "ItemOrdered", **({"qualifier": qualifier} if qualifier else {})}
     Path(SETTINGS).write_text(json.dumps({"messages": {"publish": [entry]}}))
-    at = START + timedelta(minutes=15)
-    return [MessageEvent("P", "p-0", "Throw_ItemOrdered", "place order", at, at)]
-
-
-@pytest.mark.parametrize("link_events", [None, ("place order",), ("Throw_ItemOrdered",)])
-def test_link_events_may_name_a_message_event_and_it_links_the_value_at_its_time(link_events):
-    objects = [("P", CaseObject("p-0", START, [("customer", "c1", START),
-                                               ("customer", "c2", START + timedelta(minutes=12))]))]
-
-    _, _, event_links, _ = _links([Reference("customer", "customer", link_events=link_events)], objects, TWO_ROWS,
-                                  message_events=_items_ordered("item"))
-
-    assert event_links[("message", 0)] == [("c2", "customer")]
-    assert (("P", 1) in event_links) == (link_events is None)
-
-
-def test_link_events_naming_only_a_task_leaves_the_message_events_out():
-    _, _, event_links, _ = _links([Reference("customer", "customer", link_events=("confirm order",))], ONE_CASE,
-                                  TWO_ROWS, message_events=_items_ordered("item"))
-
-    assert event_links == {("P", 1): [("c1", "customer")]}
-
-
-def test_a_reference_links_only_its_own_processs_message_events():
-    # P and Q share a model, and each case has a customer: Q's place order comes first, but only P has a reference
-    [ordered] = _items_ordered("item")
-    config = SimulationConfig(one_organization(
-        [ProcessSpec("P", SALES, SETTINGS, 1, references=(Reference("customer", "customer"),)),
-         ProcessSpec("Q", SALES, SETTINGS, 1)], {"customer": [CatalogueObject("c1"), CatalogueObject("c2")]}), START)
-    objects = [("P", CaseObject("p-0", START, [("customer", "c1", START)])),
-               ("Q", CaseObject("q-0", START, [("customer", "c2", START)]))]
-    events = [dataclasses.replace(ordered, process="Q", object_id="q-0"), ordered]
-
-    _, _, event_links = reference_links(config, config.catalogue, {"P": OcelProcess("p"), "Q": OcelProcess("q")},
-                                        objects, [], {}, [].append, message_events=events)
-
-    assert event_links == {("message", 1): [("c1", "customer")]}
 
 
 def test_link_events_naming_a_message_event_without_a_qualifier_is_rejected():
     # it writes no event, so the link would never appear
+    _items_ordered(None)
+
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] link_events names place order, which "
                                          r"writes no event: its entry has no qualifier"):
-        _links([Reference("customer", "customer", link_events=("place order",))], ONE_CASE, TWO_ROWS,
-               message_events=_items_ordered(None))
-
-
-def test_without_reverse_the_link_goes_from_the_case_object_to_the_catalogue_object():
-    _, object_links, _, _ = _links([Reference("customer", "customer", o2o="placed by", link_events=())],
-                                   ONE_CASE, TWO_ROWS)
-
-    assert object_links == {("P", "p-0"): [("c1", "placed by")]}
-
-
-def test_an_event_links_the_value_the_attribute_had_when_it_completed():
-    # the customer changes from c1 to c2 between the two events; the o2o link goes to both
-    objects = [("P", CaseObject("p-0", START, [("customer", "c1", START),
-                                               ("customer", "c2", START + timedelta(minutes=15))]))]
-
-    _, object_links, event_links, _ = _links([Reference("customer", "customer", o2o="placed by")], objects, TWO_ROWS)
-
-    assert event_links == {("P", 0): [("c1", "customer")], ("P", 1): [("c2", "customer")]}
-    assert object_links == {("P", "p-0"): [("c1", "placed by"), ("c2", "placed by")]}
-
-
-def test_a_value_not_in_the_catalogue_gets_no_link_and_one_warning_per_attribute_and_value():
-    objects = [("P", CaseObject(f"p-{case}", START, [("customer", "c9", START)])) for case in range(2)]
-    rows = [_row(0, "place order", 10), _row(1, "place order", 10)]
-
-    _, object_links, event_links, warnings = _links([Reference("customer", "customer", o2o="placed by")],
-                                                    objects, rows)
-
-    assert object_links == {} and event_links == {}
-    assert warnings == ["case attribute customer has the value 'c9', which is not in catalogue customer; "
-                        "no OCEL link is written for it"]
-
-
-def test_an_empty_link_events_list_and_no_o2o_link_nothing_but_the_catalogue_is_still_written():
-    static_objects, object_links, event_links, warnings = _links(
-        [Reference("customer", "customer", link_events=())], ONE_CASE, TWO_ROWS)
-
-    assert object_links == {} and event_links == {} and warnings == []
-    assert [object_id for _, object_id, _ in static_objects] == ["c1", "c2"]
-
-
-def test_a_process_without_objects_links_nothing_but_the_catalogue_is_still_written():
-    static_objects, object_links, event_links, _ = _links(
-        [Reference("customer", "customer", o2o="placed by")], ONE_CASE, TWO_ROWS, processes={"P": OcelProcess(None)},
-        catalogues={"customer": [CatalogueObject("c1", (("segment", "retail"),))]})
-
-    assert object_links == {} and event_links == {}
-    assert static_objects == [("customer", "c1", [("segment", "retail", START)])]
-
-
-# a list of ids: each entry links as a single value does
-
-THREE = {"customer": [CatalogueObject("c1"), CatalogueObject("c2"), CatalogueObject("c3")]}
-
-
-def test_a_list_links_each_of_its_ids_on_the_events_and_between_the_objects():
-    objects = [("P", CaseObject("p-0", START, [("customer", ["c1", "c2", "c3"], START)]))]
-
-    _, object_links, event_links, warnings = _links([Reference("customer", "customer", o2o="placed by")], objects,
-                                                    TWO_ROWS, catalogues=THREE)
-
-    assert event_links == {("P", n): [("c1", "customer"), ("c2", "customer"), ("c3", "customer")] for n in (0, 1)}
-    assert object_links == {("P", "p-0"): [("c1", "placed by"), ("c2", "placed by"), ("c3", "placed by")]}
-    assert warnings == []
-
-
-def test_an_id_a_list_repeats_is_linked_once_per_event_and_once_between_the_objects():
-    objects = [("P", CaseObject("p-0", START, [("customer", ["c2", "c1", "c2"], START)]))]
-
-    _, object_links, event_links, _ = _links([Reference("customer", "customer", o2o="placed by", reverse=True)],
-                                             objects, TWO_ROWS, catalogues=THREE)
-
-    assert event_links == {("P", n): [("c2", "customer"), ("c1", "customer")] for n in (0, 1)}
-    assert object_links == {"c2": [(("P", "p-0"), "placed by")], "c1": [(("P", "p-0"), "placed by")]}
-
-
-def test_an_event_links_the_ids_of_the_list_the_attribute_held_when_it_completed():
-    # the list grows from [c1] to [c1, c2] between the two events, as append grows it; an empty list links nothing
-    objects = [("P", CaseObject("p-0", START, [("customer", [], START), ("customer", ["c1"], START + timedelta(minutes=5)),
-                                               ("customer", ["c1", "c2"], START + timedelta(minutes=15))]))]
-
-    _, object_links, event_links, _ = _links([Reference("customer", "customer", o2o="placed by")], objects,
-                                             [_row(0, "place order", 2), *TWO_ROWS], catalogues=THREE)
-
-    assert event_links == {("P", 1): [("c1", "customer")], ("P", 2): [("c1", "customer"), ("c2", "customer")]}
-    assert object_links == {("P", "p-0"): [("c1", "placed by"), ("c2", "placed by")]}
-
-
-def test_an_id_of_a_list_not_in_the_catalogue_gets_no_link_and_one_warning_and_the_others_are_linked():
-    objects = [("P", CaseObject("p-0", START, [("customer", ["c1", "c9"], START)]))]
-
-    _, object_links, event_links, warnings = _links([Reference("customer", "customer", o2o="placed by")], objects,
-                                                    TWO_ROWS)
-
-    assert event_links == {("P", n): [("c1", "customer")] for n in (0, 1)}
-    assert object_links == {("P", "p-0"): [("c1", "placed by")]}
-    assert warnings == ["case attribute customer has the value 'c9', which is not in catalogue customer; "
-                        "no OCEL link is written for it"]
-
-
-def test_a_list_appended_from_messages_links_each_item_it_collected(tmp_path):
-    # an order collects three ItemReady messages and appends their item ids to item_ids, which a reference ties to
-    # a catalogue of items: Pick runs before any item came, Pack after the third
-    def appending(settings):
-        settings["messages"]["consume"][0]["append"] = {"item_ids": "item_id"}
-
-    picking = ScriptedEngine("Picking")
-    for minutes, item in zip((20, 30, 40), ("i17", "i23", "i12")):
-        picking.publish_at(at(f"09:{minutes}"), "ItemReady", order_id="order-0", item_id=item)
-    config = SimulationConfig(one_organization([ProcessSpec(
-        "Orders", ORDERS, settings_with(tmp_path, appending), 1, "order",
-        references=(Reference("item_ids", "item", o2o="contains"),))],
-        {"item": [CatalogueObject(item) for item in ("i12", "i17", "i23", "i99")]}),
-        START, 1, extra_processes=["Picking"])
-    run_multiprocess_simulation(config, None, {"Picking": picking}, ocel_out_path=tmp_path / "log.json")
-    with open(tmp_path / "log.json") as file:
-        ocel = json.load(file)
-
-    order = next(obj for obj in ocel["objects"] if obj["id"] == "order-0")
-    assert [(link["objectId"], link["qualifier"]) for link in order["relationships"]] == [
-        ("i17", "contains"), ("i23", "contains"), ("i12", "contains")]
-    linked = {event["type"]: [link["objectId"] for link in event["relationships"] if link["qualifier"] == "item_ids"]
-              for event in ocel["events"]}
-    assert linked == {"Pick": [], "Pack": ["i17", "i23", "i12"]}
-
-
-def _instant_row(process, activity, at):
-    """A logged task of the process's case 0, enabled, started and completed at at."""
-    return process, {"case_id": 0, "activity": activity, "resource": "R", "enable_time": at, "start_time": at,
-                     "end_time": at}
-
-
-# tag_along: P's object p-0 names a product (tag_along, none of its own events) and a colour (every own event);
-# Q's case q-0 links p-0 through a message, at the message's event and, its entry carrying it, at its task after
-
-def _message_event(carry):
-    """q-0's message event at 09:10, linking p-0 as its item."""
-    at = START + timedelta(minutes=10)
-    return MessageEvent("Q", "q-0", "Catch", "a", at, at, [(("P", "p-0"), "item", carry)])
-
-
-def test_with_tag_along_every_event_of_another_case_that_links_the_object_links_its_catalogue_object(tmp_path):
-    config = SimulationConfig(one_organization([
-        ProcessSpec("P", SALES, SETTINGS, 1,
-                    references=(Reference("product", "product", link_events=(), tag_along=True),
-                                                 Reference("colour", "colour"))),
-        ProcessSpec("Q", SALES, "q.json", 1)],
-        {"product": [CatalogueObject("phone"), CatalogueObject("tablet")], "colour": [CatalogueObject("red")]}), START)
-    processes = {"P": OcelProcess("p"), "Q": OcelProcess("q")}
-    # the product changes from phone to tablet between Q's two events
-    objects = [("P", CaseObject("p-0", START, [("product", "phone", START), ("colour", "red", START),
-                                               ("product", "tablet", START + timedelta(minutes=15))])),
-               ("Q", CaseObject("q-0", START))]
-    rows = [_instant_row(process, activity, START + timedelta(minutes=end))
-            for process, activity, end in (("P", "place order", 5), ("Q", "b", 20))]
-    _, _, event_links = reference_links(config, config.catalogue, processes, objects, rows, {}, [].append)
-
-    write_ocel(tmp_path / "log.json", processes, objects, rows, None, [_message_event(True)], None, None,
-               event_links, tag_along(config, config.catalogue, objects))
-    with open(tmp_path / "log.json") as file:
-        events = [[(link["objectId"], link["qualifier"]) for link in event["relationships"]]
-                  for event in json.load(file)["events"]]
-
-    assert events == [
-        [("p-0", "p"), ("red", "colour")],  # its own event: link_events decides, not tag_along
-        [("q-0", "q"), ("p-0", "item"), ("phone", "product")],  # the product p-0 named when the event completed
-        [("q-0", "q"), ("p-0", "item"), ("tablet", "product")]]  # no colour: its reference has no tag_along
-
-
-def test_with_tag_along_an_event_links_each_id_of_the_list_the_object_held_once(tmp_path):
-    config = SimulationConfig(one_organization([
-        ProcessSpec("P", SALES, SETTINGS, 1,
-                    references=(Reference("products", "product", link_events=(), tag_along=True),)),
-        ProcessSpec("Q", SALES, "q.json", 1)],
-        {"product": [CatalogueObject("phone"), CatalogueObject("tablet")]}), START)
-    processes = {"P": OcelProcess("p"), "Q": OcelProcess("q")}
-    objects = [("P", CaseObject("p-0", START, [("products", ["phone", "tablet", "phone"], START)])),
-               ("Q", CaseObject("q-0", START))]
-    rows = [_instant_row("P", "place order", START + timedelta(minutes=5))]
-
-    write_ocel(tmp_path / "log.json", processes, objects, rows, None, [_message_event(False)], None, None, None,
-               tag_along(config, config.catalogue, objects))
-    with open(tmp_path / "log.json") as file:
-        events = [[(link["objectId"], link["qualifier"]) for link in event["relationships"]]
-                  for event in json.load(file)["events"]]
-
-    assert events[1] == [("q-0", "q"), ("p-0", "item"), ("phone", "products"), ("tablet", "products")]
+        SimulationConfig(one_organization(
+            [ProcessSpec("P", SALES, SETTINGS, 1,
+                         references=(Reference("customer", "customer", link_events=("place order",)),))],
+            {"customer": [CatalogueObject("c1"), CatalogueObject("c2")]}), START)
 
 
 # organizations: the processes of one organization share its catalogues
@@ -442,8 +181,6 @@ def _configured(tmp_path, config, catalogues, references, changes):
             process.pop("references", None)
             if process["name"] in references:
                 process["references"] = references[process["name"]]
-        if references is not None and config == OLD_CONFIG:
-            process.pop("ocel_attributes", None)  # they name attributes the references bring
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps(data))
     return path
@@ -584,21 +321,3 @@ def test_catalogue_access_that_isnt_an_object_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=r"organizations\[0\]: 'catalogue_access' must be an object, catalogue name -> "
                                          r"process names, got \['customer'\]"):
         SimulationConfig.from_json(_with_access(tmp_path, ["customer"]))
-
-
-def test_catalogue_ids_that_look_like_object_ids_are_rejected(tmp_path):
-    # objects of the processes are named <object type>-<number>, e.g. order-1
-    path = config_with(tmp_path, catalogues={"customer": [{"id": "order-1"}, {"id": "item-12"}, {"id": "order-x"},
-                                                                    {"id": "Sales-1"}]},
-                       references={})
-
-    with pytest.raises(ValueError, match=r"catalogue ids look like object ids \(<object type>-<number>\): "
-                                         r"\['item-12', 'order-1'\]"):
-        SimulationConfig.from_json(path)
-
-
-def test_a_catalogue_named_like_a_processs_object_type_is_rejected(tmp_path):
-    path = config_with(tmp_path, catalogues={"order": [{"id": "o1"}]}, references={})
-
-    with pytest.raises(ValueError, match=r"catalogue 'order' is the object type of process Sales"):
-        SimulationConfig.from_json(path)

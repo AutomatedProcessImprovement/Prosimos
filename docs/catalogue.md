@@ -166,47 +166,19 @@ all catalogues. In Order Management, Sales picks the customers and the products,
 item's product, all in Shop's catalogues; the items get their order's customer from `ItemOrdered` as an attribute,
 and the Warehouse has no reference on it, so the items aren't linked to the customers.
 
-A value that isn't an id of the catalogue gets no link, and a warning (see "Errors and warnings").
+A value that isn't an id of the catalogue gets a warning (see "Errors and warnings").
 
 ### The links
 
-- **`o2o`**: the object of every case of the process is linked to the catalogue object of each value its
-  attribute took, with `o2o` as qualifier. With `"o2o": "placed by"`, order `order-13` is linked to
-  customer `c1`; with `"o2o": "places", "reverse": true`, customer `c1` is linked to order `order-13`.
-- **`link_events`**: each event of the case named there is linked to the catalogue object of the value the
-  attribute had when the event completed, with the attribute's name as qualifier. With
-  `"link_events": ["place order", "confirm order"]`, place order and confirm order link `customer`, pay
-  order doesn't. `"Confirm_Order"`, the task's id, works as well as its name. A message event, by name or
-  id, links on the event it writes, e.g. `"place order"`; it writes one only when its entry has a `qualifier`
-  ([orchestrator.md](orchestrator.md), "One event linked to many objects"), so naming one without is a load error.
-  Without the key, every event of the case is linked, its message events too; with `[]`, none.
-- **`tag_along`**: every event of another case, of any process, that links the case's object, through its
-  messages or what their entries carry, also links the catalogue object of the value the attribute had when the event
-  completed, with the attribute's name as qualifier. With `"tag_along": true` on the Warehouse's product
-  reference, place order, which links its items, links their products too. The case's own events follow
-  `link_events` alone. Only references tag along; links between two processes' objects are passed on by a
-  message entry's `carry`.
-- A process without an `object_type` writes no objects and no events, so its references link nothing;
-  their values still count as referred to, so the pool objects they name are written.
+A process has no case objects, so the `o2o`, `reverse`, `link_events`, and `tag_along` keys of a reference are still
+read and checked, but write no links. The values of its attribute still count as referred to, so the pool objects
+they name are written.
 
 ### A list of ids
 
 An attribute may hold a list of ids instead of one, such as a list that `append` builds from the messages a
-case collects ([messaging.md](messaging.md)), or a pick with `quantity` (see "Quantity"). Each entry of the list is then a catalogue object, linked exactly
-as a single value is: by `o2o` to the case's object, from the events named in `link_events`, and with
-`tag_along`. An event links the entries of the list the attribute held when it completed, and an id the list
-repeats is linked once. An order that appends the ids of the items it collects into `item_ids`:
-
-```json
-{"object_attribute": "item_ids", "catalogue": "item", "o2o": "contains"}
-```
-
-```
-item_ids = ["i17", "i23", "i12"]  ->  order-0 contains i17, i23 and i12;
-                                      Pack, after the third item, links all three; Pick, before the first, none
-```
-
-An entry that isn't in the catalogue gets no link and a warning; the list's other entries are linked.
+case collects ([messaging.md](messaging.md)), or a pick with `quantity` (see "Quantity"). Each entry of the list is
+then a catalogue object, referred to as a single value is. An entry that isn't in the catalogue gets a warning.
 
 ### References with an objects section
 
@@ -283,8 +255,7 @@ end up with the most cases.
 Picks are drawn when the case is created, from a generator of their own, seeded from the seed, the process
 and the attribute. The same seed therefore gives the same picks, and adding a pick doesn't change any of
 the process's other draws. Engines stay black boxes: the orchestrator hands a pick to an engine when it
-builds it, as one more case attribute, and joins the links from the case objects and log rows after the
-run.
+builds it, as one more case attribute, and joins the links from the log rows after the run.
 
 ### Quantity
 
@@ -365,9 +336,8 @@ attribute, on the left, to where the value comes from, on the right, in the shap
   Over no objects, each function gives `initial`. A pick's `with` computes everything when the case is created,
   from the objects' values at that moment (see "Changes"), so its value is written to the OCEL output as it is.
 
-The values are case values like those drawn in `case_attributes` from then on: columns of the log, attributes
-of the case's OCEL object if the process lists them in `ocel_attributes`, and usable in conditions, `copy`,
-published messages and `aggregate`.
+The values are case values like those drawn in `case_attributes` from then on: columns of the log, and usable in
+conditions, `copy`, published messages and `aggregate`.
 
 - `with` reads a list or a pool, whose objects and attributes exist from the start of the run, not a growing
   catalogue (a known limitation), and every object of the catalogue must have each attribute it names; a sum, a
@@ -723,8 +693,6 @@ The messages, by the key they are about:
 | Key                          | Message                                                                                                                                                                                                                                                        |
 |------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `id`                         | `catalogue ids are repeated: ['x']` (ids are unique across all catalogues)                                                                                                                                                                                     |
-| `id`                         | `catalogue ids look like object ids (<object type>-<number>): ['order-1']`                                                                                                                                                                                     |
-| catalogue name               | `catalogue 'order' is the object type of process Sales`                                                                                                                                                                                                        |
 | `size`                       | `catalogue 'customer': size must be a whole number of at least 1, got 0`                                                                                                                                                                                       |
 | `attributes` (pool, growing) | `catalogue 'customer': attributes[0]: InvalidCaseAttributeException: Case attribute segment: probabilities' sum should be equal to 1` (Prosimos's own message)                                                                                                 |
 | growing catalogue            | `catalogue ids look like the ids growing catalogue 'customer' creates (customer-<number>): ['customer-2']`                                                                                                                                                     |

@@ -66,12 +66,21 @@ def test_an_organization_entry(tmp_path):
 
 def test_a_process_entry(tmp_path):
     def misspelled(data):
-        data["organizations"][0]["processes"][2]["object_typ"] = data["organizations"][0]["processes"][2].pop("object_type")
+        data["organizations"][0]["processes"][2]["json_pth"] = data["organizations"][0]["processes"][2].pop("json_path")
 
-    _config_rejected(tmp_path, r"processes\[2\]: unknown key 'object_typ'; allowed: arrivals, bpmn_path, "
-                               r"json_path, name, object_type, ocel_attributes, qualifier, "
-                               r"qualifier_by_activity, references$",
-                     misspelled, config=config_with)
+    _config_rejected(tmp_path, r"processes\[2\]: unknown key 'json_pth'; allowed: arrivals, bpmn_path, json_path, name, "
+                               r"references$", misspelled, config=config_with)
+
+
+@pytest.mark.parametrize("key, value", [("object_type", "package"), ("qualifier", "packs"),
+                                        ("qualifier_by_activity", {"Pack": "packs"}), ("ocel_attributes", [])])
+def test_the_keys_that_gave_a_process_one_object_type_are_unknown(tmp_path, key, value):
+    def given(data):
+        data["organizations"][0]["processes"][2][key] = value
+
+    _config_rejected(tmp_path, rf"processes\[2\]: unknown key '{key}'; allowed: arrivals, bpmn_path, json_path, name, "
+                               r"references$", given, config=config_with)
+
 
 def test_an_object_of_a_listed_catalogue(tmp_path):
     def misspelled(data):

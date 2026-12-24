@@ -81,16 +81,14 @@ Extra engines (see "Configuration") can only be passed from Python.
 | Field             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 |-------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `organizations`   | one entry per organization, a business: a unique `name`, its `processes` and, optionally, its `catalogues`, objects with no events of their own that its processes share, its `catalogue_changes`, which change their attributes on the clock, and its `catalogue_access`, which of its processes may use a catalogue ([catalogue.md](catalogue.md)). Every process belongs to exactly one organization; a business with one process is an organization with one process (see "Organizations" below)                                                                                                                                                                                                                                  |
-| `processes`       | the organization's process models, arrivals, OCEL settings, and catalogue references |
+| `processes`       | the organization's process models, arrivals, and catalogue references |
 | `start_time`      | the simulation's start, shared by all processes; a time without a time zone is taken as UTC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `seed`            | optional; the same seed gives the same run. Each Prosimos engine gets its own random generators, seeded from the seed and its process name, so adding or changing one process doesn't change the others' draws. Without a seed, every run draws different random values                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `consumer_groups` | optional; group name → processes in it. Without it, every process is its own group (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `load_balancing`  | optional; group name → its policy, the order its members are offered a message: `{"weighted": {member: weight}}` or `{"preferred": [members]}`. A group without one is offered in random order (see "Message routing")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
-For case-based output, `object_type` names the type in the singular. Several processes may share it, such as two
-warehouses that both make shipments. `qualifier` and `qualifier_by_activity` label its OCEL links, and
-`ocel_attributes` selects its case attributes. For objects created with `created_by`, see "Output" below.
+Its OCEL objects are those of its `objects` section (see "Output" below).
 A process's `references` identify attributes that hold catalogue object IDs ([catalogue.md](catalogue.md)).
 
 File paths are relative to the configuration file's folder. A configuration is rejected if organization or process
@@ -125,8 +123,7 @@ The optional `objects` section maps type names to settings, for example
 `"objects": {"order": {"created_by": "Place_Order"}, "customer": {}}`. Each entry accepts
 `created_by`, an optional BPMN ID for a task, start event, intermediate event, or end event, and optional `quantity`,
 `attributes`, `link_events`, `qualifier`, `o2o`, and `single` settings.
-An empty `objects` section is valid. Declaring both `objects` and the process configuration's `object_type`
-is a load error.
+An empty `objects` section is valid, and a process without one is read as one with an empty section.
 
 The optional boolean `single` defaults to `false`. A type with `"single": true` requires a fixed quantity of 1,
 which can be written explicitly or supplied by the default.
@@ -256,50 +253,21 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
   links it. The creating process supplies its type, its original ID, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
-- **Events in a process with an `objects` section.** Such a process writes its events even without an `object_type`, and
-  has no case objects. Each task completion and each message event, whether or not its entry has a `qualifier`, links
-  the objects its case holds. Links begin at the event where an object was created, received, or picked. An earlier
+- **Events of every process.** Each task completion and each message event links the objects its case holds. A
+  process without an `objects` section writes its events as one with an empty section, linking nothing. There are no
+  case objects. Links begin at the event where an object was created, received, or picked. An earlier
   event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the string,
   the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or without a `default`
   at an element `by_activity` doesn't list, the type's name. A type's `link_events` limits its links to those element
   IDs. With `[]`, the event still appears and has no link to that type. A catalogue object that joins a case is written
-  like the catalogue objects references link.
-- **Case objects:** one per case that some event refers to (see below), typed by its process's `object_type`, with the
-  id `<object type>-<number>`, numbered from 0 per object type across all its processes, in the order the objects
-  were created (objects created at the
-  same moment go by the order of their processes in the configuration, and those of one process by its own case
-  number), e.g. `order-7`, the eighth order. In messages and the run report, a case is named by its object type and
-  its number in its own process (`object_id`, see [messaging.md](messaging.md); `Sales-7` for a process without an
-  object type). A process numbers its cases in the order it creates them, so for an object
-  type only one process has, that is also the id in the OCEL output. Processes sharing an object type each number
-  from 0, so the Tartu and the Tallinn warehouse both have a `shipment-0`; the OCEL output names them apart, e.g.
-  `shipment-0` and `shipment-1`, and every link uses those ids. Its attributes are those its process lists in
-  `ocel_attributes`, without it none, so that attributes only routing messages (an order id copied into an item, a
-  list of item ids) stay out: the values each had when the object was created, at that time, and every value written
-  into it later at a catch event, at the time of the claim (an appended list as JSON text). Of several values of one
-  attribute at the same moment only the last is written: a package that takes 15 items at once gets one weight, the
-  total, while one that takes 7, then 3, then 5 items at three moments gets three. A sum's or count's starting 0 is
-  left out until a message writes it: a package created before its first item has no weight until it takes one. A
-  value that goes back to no value, e.g. a message copying `None` into it, is written as `"value": null` at that
-  moment, a clearing, so the file doesn't keep showing the old value; an attribute that never had a value written,
-  or is already cleared, writes nothing (`pm4py.read_ocel2_json` reads the clearing as a change to no value). An
-  appended or aggregated value that starts fresh on a loop back is cleared the same way, at the moment the case gets
-  back to its catch event ([messaging.md](messaging.md), "Starting fresh on a loop back"). Only
-  the OCEL output does this; the CSV log and the run report are unchanged. `ocel_attributes` may name only
-  attributes the objects have: drawn in `case_attributes`, picked or brought (`with`) by a reference, or copied,
-  appended or aggregated from messages; any other name is a load error (`Invalid ocel_attributes:
-  organizations[0].processes[1].ocel_attributes names ['colour'], which the objects of process Warehouse never have
-  (...)`). Its
-  relationships are its links to other objects, from the `o2o` keys of message entries
-  ([messaging.md](messaging.md)): e.g. an order comprises each item its ItemOrdered messages started. Without `o2o`
-  keys, objects have no relationships. The `o2o` links of an `objects` section's types (see above) go to the
-  source object's relationships, whichever process or catalogue writes that object. The catalogue's objects are
-  written too, with all their attributes (see [catalogue.md](catalogue.md)).
+  like the other catalogue objects.
+- **Relationships:** an object's links to other objects, from the `o2o` links of an `objects` section's types (see
+  above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue's
+  objects are written too, with all their attributes (see [catalogue.md](catalogue.md)).
 - **Events:** one per task, i.e. per row of the merged log, with the activity as event type, the task's
-  completion as time, `resource`, `start_time` and `enable_time` as attributes, a link to its case's object and
-  to the catalogue objects its references name; and one per case, element and moment a message end with a
-  qualifier sent or took messages, linked to the objects on the other end (see below). Event ids (`e1`, `e2`, ...)
-  follow time order.
+  completion as time, and `resource`, `start_time` and `enable_time` as attributes; and one per case, element and
+  moment a message end sent or took messages (see below). Each links the objects its case holds. Event ids (`e1`,
+  `e2`, ...) follow time order.
 - **Event times, an extension of OCEL.** OCEL events are atomic: one time each, in OCEL 2.0 and in the 2.1
   pre-release. A simulated task takes time and may wait to start, and both matter for simulation (waiting, working
   time, resource use), so every event also carries the task's `start_time` and `enable_time` from its log row,
@@ -313,59 +281,32 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   only task event types declare `resource`.
 - `objectTypes` and `eventTypes` list each type with its attributes; an attribute's type is inferred
   from its values.
-- A process without either `objects` or `object_type` writes no objects and no events.
-
-A case that has no task in the log yet, e.g. an order still collecting its items when the run ends, may still
-have events of its own, its message events, and be linked from other cases' message events: the
-still-collecting order is linked from the events that published the items it took (see below), so its object is
-written. A case
-that no event refers to, e.g. a packing round still waiting for its first item when the run ends, is left out,
-with the links from and to its object, as `pm4py.read_ocel2_json` would leave it out on reading; the run
-report still lists it as stalled. Catalogue objects have no events by design and are always written.
 
 **Objects without events: the catalogue.** Some objects never have events of their own: customers,
 products, suppliers. An organization's `catalogues` declare them (each a list, a generated pool, or a growing
 catalogue), shared by its processes, and each of a process's `references` says that one of its attributes' value
-is the id of an object of one of its organization's catalogues, which OCEL links to write for it (`o2o`,
-`reverse`, `link_events`, `tag_along`), and, with `pick`, chooses the value when a case is created. A process
+is the id of an object of one of its organization's catalogues, and, with `pick`, chooses the value when a case
+is created. A process
 never refers to another organization's catalogue: what it knows of another organization's objects comes in
 messages. Each catalogue object is written once, whichever processes link it.
 The catalogue's objects are written with the catalogue name as type. All keys, with examples, the Order
 Management configuration as a worked example, and every error and warning are in
 [catalogue.md](catalogue.md).
 
-**One event linked to many objects.** Messages pass at events, which aren't in the log of tasks. A message end (a throw,
-catch, start or end event) whose entry has a `qualifier` (see below), and every message end of a process with an
-`objects` section, writes an OCEL event of its own per case, element and moment it sends or takes messages, named after
-the event's BPMN name (its id without one), and that event links the objects of the cases at the other end of every
-message it sent or took then. So a message may link from both ends, one, or neither:
+**Message events.** Messages pass at events, which aren't in the log of tasks. Every message end (a throw, catch,
+start or end event) writes an OCEL event of its own per case, element and moment it sends or takes messages, named
+after the event's BPMN name (its id without one), and that event links the objects its case holds, as a task's does:
 
 - **Publishing** (throw or end event): one event for the messages a case sends at once. In Order Management,
-  place order sends ItemOrdered ×3, so it writes one event, linked to the 3 items the messages started. With
-  `fan_in`, each member writes its own event for its part: each item's Order picked is linked to the package its
-  OrderPicked started.
+  place order sends ItemOrdered ×3, so it writes one event. With `fan_in`, each member writes its own event for its
+  part.
 - **Claiming** (start or catch event): one event per moment the case takes messages. Items received collecting
-  ItemPicked ×6 writes one event if the 6 come at once, or one per arrival, each linked to the items whose messages
-  it took then, all enabled when the package began waiting. A message taken on a race branch that later lost the
-  race is still written. With `capacity`, each resumed case writes its own event.
+  ItemPicked ×6 writes one event if the 6 come at once, or one per arrival, all enabled when the package began
+  waiting. A message taken on a race branch that later lost the race is still written. With `capacity`, each
+  resumed case writes its own event.
 
-In a process with an object type, an end without a qualifier writes no event and no links, as does an end of a process
-with neither an object type nor an `objects` section; links to the case object of a process without an object type
-aren't written. In a process with an `objects` section, a message event links the objects its case holds instead of a
-case object, as described above. The CSV log stays a log of tasks: message events are only in the OCEL file.
-
-Three settings shape the links:
-
-| Setting                                | Meaning                                                                                                                                                                                                                                                                                                                                                             |
-|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `qualifier` (process)                  | qualifier of each event's link to its own case's object; by default the object type                                                                                                                                                                                                                                                                                 |
-| `qualifier_by_activity` (process)      | task or message event id → qualifier, overriding `qualifier` for its events, e.g. `{"Create_Package": "creates", "Send_Package": "shipped package"}`; a key that isn't a task or message event of the model is rejected, as is a message event whose entry has no `qualifier`, which writes no event                                                                |
-| `carry` (publish or consume entry)     | `true`: every later event of the same case, after the message's event, also links the objects that message linked, e.g. create package, send package and package delivered link the package's items; a list of activities (names or ids of tasks or message events, as in `link_events`): only those later events. Needs a `qualifier` on the entry; off by default |
-| `qualifier` (publish or consume entry) | qualifier of the links this end of the message makes, in the JSON file ([messaging.md](messaging.md)); without one, this end makes no links                                                                                                                                                                                                                         |
-
-So with a `"qualifier": "item"` on the ItemOrdered publish entry, each place order event's link to its item is
-qualified `item`; the Warehouse's consume entry has none, so the item's message start writes no event and doesn't
-link its order. The link of every event to its own case's object is always written.
+The CSV log stays a log of tasks: message events are only in the OCEL file. The `qualifier`, `o2o`, and `carry` keys
+of message entries are still read and checked ([messaging.md](messaging.md)), but no longer change the output.
 
 **Run report.** `run_multiprocess_simulation` (and `orchestrate`) return a `RunReport`;
 `RunReport.to_dict()` gives it as plain lists and dicts with times as ISO strings, which is what
@@ -408,9 +349,9 @@ counted. The engines say when each portion moved on in `finish()`; durations are
 and took each message, and hands them over in `finish()`, at the end of the run; the orchestrator joins
 them on the message id only then. Nothing it decides during the run uses them, so engines stay black
 boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
-`claimers`, each a `CaseElement` (`process`, `object_id`, `element_id`, and for the OCEL output its
-end's `qualifier`; with one, its event's `activity`, `at`, the moment it sent or took the message, and `enabled`,
-when its case reached the element, else `None`; its entry's `o2o` object link and `carry`, if any):
+`claimers`, each a `CaseElement` (`process`, `object_id`, `element_id`, its end's `qualifier`, and for the OCEL
+output its event's `activity`, `at`, the moment it sent or took the message, and `enabled`, when its case reached
+the element; its entry's `o2o` object link and `carry`, if any):
 
 - **publishers**: the case and the throw or end event that published it; with `fan_in`, every case that
   handed in a part, in the order the parts came in, each with its own publish record;

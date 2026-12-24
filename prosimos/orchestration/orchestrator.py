@@ -31,7 +31,7 @@ class RunReport:
     stalled: List[Tuple[str, StalledCase]] = field(default_factory=list)  # (process, case) from finish()
     engine_warnings: List[Tuple[str, str]] = field(default_factory=list)  # (process, warning) from finish()
     message_records: List[MessageRecord] = field(default_factory=list)  # per message, joined after finish()
-    # (process, object) for every case, from finish(); written to the OCEL output, not to to_dict()
+    # (process, object) for every case, from finish(); for the OCEL output's catalogue objects, not in to_dict()
     objects: List[Tuple[str, CaseObject]] = field(default_factory=list)
     # process -> the element id of each row of its log, in order, from finish(); for the OCEL output only
     logged_elements: Dict[str, List[str]] = field(default_factory=dict)
@@ -40,7 +40,7 @@ class RunReport:
     # how many hadn't moved on by the end of the run past their ready_by, and the longest overdue then (a lower bound)
     broken_promises: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
-    # process -> what its engine reports to link its events to the objects its cases hold, with an objects section:
+    # process -> what its engine reports to link its events to the objects its cases hold, for a Prosimos engine:
     # (joined objects, the order of each log row's event, each type's link_events, each type's link qualifiers)
     object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]],
                                   Dict[str, Tuple[str, Dict[str, str]]]]] = field(default_factory=dict)

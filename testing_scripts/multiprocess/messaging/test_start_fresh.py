@@ -1,7 +1,7 @@
 """
 Starting fresh on a loop back (docs/messaging.md, "append" and "aggregate"): a case that reaches a catch event it
 waited at before starts that event's appended lists and aggregated values over, as at its first wait, and the 'with'
-values over those lists follow; the OCEL file writes each as cleared at that moment.
+values over those lists follow; each is cleared at that moment.
 """
 import json
 from datetime import datetime
@@ -29,8 +29,9 @@ ROUND_1, ROUND_2 = ("P1", "P2", "P3"), ("P4", "P5")
 
 
 def _run(tmp_path, rounds, settings=None, references=(), listed=("package_ids", "load")):
-    """The truck's object in the OCEL file after a run in which Packing sends each round's packages, at once, at
-    09:00 and at 11:00, and the report. settings changes the truck's JSON settings."""
+    """The listed attributes of the truck after a run in which Packing sends each round's packages, at once, at
+    09:00 and at 11:00, as (name, value, time) with each attribute's last value at each moment, and the report.
+    settings changes the truck's JSON settings."""
     json_path = f"{ASSETS}/truck_rounds.json"
     if settings is not None:
         with open(json_path) as file:
@@ -42,14 +43,17 @@ def _run(tmp_path, rounds, settings=None, references=(), listed=("package_ids", 
     for hour, packages in zip((9, 11), rounds):
         packing.at(START.replace(hour=hour), lambda now, packages=packages: [
             Message("Package", {"object_id": package, "weight": WEIGHTS[package]}) for package in packages])
-    spec = ProcessSpec("Trucks", f"{ASSETS}/truck_rounds.bpmn", str(json_path), 1, "truck",
-                       references=tuple(references), ocel_attributes=listed)
+    spec = ProcessSpec("Trucks", f"{ASSETS}/truck_rounds.bpmn", str(json_path), 1, references=tuple(references))
     catalogues = {"package": [CatalogueObject(package, (("weight", weight),)) for package, weight in WEIGHTS.items()]}
     config = SimulationConfig(one_organization([spec], catalogues), START, 1, extra_processes=["Packing"])
-    report = run_multiprocess_simulation(config, None, {"Packing": packing}, ocel_out_path=tmp_path / "log.json")
-    with open(tmp_path / "log.json") as file:
-        [truck] = [obj for obj in json.load(file)["objects"] if obj["type"] == "truck"]
-    return [(value["name"], value["value"], value["time"][11:16]) for value in truck["attributes"]], report
+    report = run_multiprocess_simulation(config, None, {"Packing": packing})
+    [truck] = [case for name, case in report.objects if name == "Trucks"]
+    last = {}
+    for name, value, time in truck.attributes:
+        if name in listed:
+            last.pop((name, time), None)
+            last[(name, time)] = value
+    return [(name, value, time.strftime("%H:%M")) for (name, time), value in last.items()], report
 
 
 def test_a_truck_back_at_its_catch_event_collects_from_zero_with_a_clearing_at_its_arrival(tmp_path):
@@ -57,9 +61,9 @@ def test_a_truck_back_at_its_catch_event_collects_from_zero_with_a_clearing_at_i
     # done (with round 1's 30 kg still counted it would come back again and wait forever)
     values, report = _run(tmp_path, [ROUND_1, ROUND_2])
 
-    assert values == [("package_ids", '["P1", "P2", "P3"]', "09:00"), ("load", 30, "09:00"),
+    assert values == [("package_ids", ["P1", "P2", "P3"], "09:00"), ("load", 30, "09:00"),
                       ("load", None, "10:00"), ("package_ids", None, "10:00"),
-                      ("package_ids", '["P4", "P5"]', "11:00"), ("load", 12, "11:00")]
+                      ("package_ids", ["P4", "P5"], "11:00"), ("load", 12, "11:00")]
     assert report.stalled == []
 
 
@@ -89,7 +93,7 @@ def test_while_the_case_waits_again_a_with_over_the_list_is_its_value_over_no_ob
     # total 0, the sum over no packages, as when it was created
     reference = Reference("package_ids", "package", link_events=(),
                           with_attributes=(("total", Computed("sum", "weight")),))
-    spec = ProcessSpec("Trucks", f"{ASSETS}/truck_rounds.bpmn", f"{ASSETS}/truck_rounds.json", 1, "truck",
+    spec = ProcessSpec("Trucks", f"{ASSETS}/truck_rounds.bpmn", f"{ASSETS}/truck_rounds.json", 1,
                        references=(reference,))
     catalogues = {"package": [CatalogueObject(package, (("weight", weight),)) for package, weight in WEIGHTS.items()]}
     [organization] = SimulationConfig(one_organization([spec], catalogues), START, 1).organizations
@@ -101,7 +105,7 @@ def test_while_the_case_waits_again_a_with_over_the_list_is_its_value_over_no_ob
 
     report = orchestrate({"Trucks": trucks, "Packing": packing}, None, 1)
 
-    assert [case.object_id for _, case in report.stalled] == ["truck-0"]
+    assert [case.object_id for _, case in report.stalled] == ["Trucks-0"]
     values = trucks._env.sim_setup.bpmn_graph.all_attributes[0]
     assert (values["package_ids"], values["load"], values["total"]) == ([], 0, 0)
 
@@ -110,5 +114,5 @@ def test_a_case_that_reaches_its_catch_event_once_is_unchanged(tmp_path):
     # round 1 loads 12 kg, and the truck is done after it
     values, report = _run(tmp_path, [ROUND_2])
 
-    assert values == [("package_ids", '["P4", "P5"]', "09:00"), ("load", 12, "09:00")]
+    assert values == [("package_ids", ["P4", "P5"], "09:00"), ("load", 12, "09:00")]
     assert report.stalled == []

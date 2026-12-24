@@ -73,11 +73,6 @@ def checked_catalogue(organizations):
     repeated = sorted(object_id for object_id, times in Counter(ids).items() if times > 1)
     if repeated:
         problems.append(f"catalogue ids are repeated: {repeated}")
-    object_types = {spec.object_type: spec.name for spec in processes if spec.object_type is not None}
-    object_id = re.compile("|".join(rf"{re.escape(object_type)}-\d+" for object_type in object_types))
-    like_object_ids = sorted({obj for obj in ids if object_types and object_id.fullmatch(obj)})
-    if like_object_ids:
-        problems.append(f"catalogue ids look like object ids (<object type>-<number>): {like_object_ids}")
     growing = [name for name, entry in catalogue.items() if isinstance(entry, GrowingCatalogue)]
     for name in growing:
         created_id = re.compile(rf"{re.escape(name)}-\d+")
@@ -94,9 +89,6 @@ def checked_catalogue(organizations):
             problems.append(f"growing catalogue {name!r} has more than one reference that creates its objects "
                             f'("new" or new_share): {", ".join(creators)}; one creates them, the others learn their '
                             f"ids from messages")
-    for name in catalogue:
-        if name in object_types:
-            problems.append(f"catalogue {name!r} is the object type of process {object_types[name]}")
     for number, organization in enumerate(organizations):
         problems.extend(_access_problems(f"organizations[{number}].catalogue_access", organization))
     # (organization, catalogue name) -> the processes that may name it

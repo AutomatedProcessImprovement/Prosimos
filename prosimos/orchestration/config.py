@@ -10,7 +10,7 @@ import pytz
 
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import PERIODS, is_number, is_whole_number, unknown_keys
-from prosimos.orchestration.catalogue.checks import brought_names, checked_catalogue
+from prosimos.orchestration.catalogue.checks import checked_catalogue
 from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, CatalogueObject, CataloguePool,
                                                     Computed, GrowingCatalogue, NewShare, QuantityFrom, Reference)
 from prosimos.orchestration.protocol import ORCHESTRATOR
@@ -25,13 +25,6 @@ class ProcessSpec:
     bpmn_path: str
     json_path: str
     arrivals: Optional[int] = None  # how many cases arrive; None for a process started by messages
-    # the OCEL type for processes that represent each case as one object
-    object_type: Optional[str] = None
-    # of each event's link to its case's object (None: the object type); qualifier_by_activity overrides it per task
-    qualifier: Optional[str] = None
-    qualifier_by_activity: Tuple[Tuple[str, str], ...] = ()
-    # the attributes written to its OCEL objects; the others stay in the log
-    ocel_attributes: Tuple[str, ...] = ()
     references: Tuple["Reference", ...] = ()
 
     def __post_init__(self):
@@ -41,48 +34,20 @@ class ProcessSpec:
 
     @property
     def id_prefix(self) -> str:
-        """Its objects' ids are <id prefix>-<number>: the object type, or the name of a process without one."""
-        return self.object_type or self.name
+        """Its cases' ids are <id prefix>-<number>: the process's name."""
+        return self.name
 
 
 CONFIG_KEYS = {"organizations", "start_time", "seed", "consumer_groups", "load_balancing"}
 POLICIES = ("preferred", "weighted")  # a group without one is offered in random order
 ORGANIZATION_KEYS = {"name", "catalogues", "catalogue_access", "catalogue_changes", "processes"}
-PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "object_type", "qualifier", "qualifier_by_activity",
-                "ocel_attributes", "references"}
+PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "references"}
 REFERENCE_KEYS = {"object_attribute", "catalogue", "o2o", "reverse", "link_events", "pick", "quantity", "with",
                   "tag_along"}
 # a process with an objects section: its picks join the objects of the catalogue's type, which link them themselves
 OBJECTS_REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
 CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
 OPERATIONS = ("multiply", "add", "set")
-
-
-def _checked_ocel_attributes(organizations):
-    """Each name in a process's ocel_attributes must be an attribute its objects have."""
-    problems = []
-    placed = [(f"organizations[{number}].processes[{index}]", spec)
-              for number, organization in enumerate(organizations) for index, spec in enumerate(organization.processes)]
-    for where, spec in placed:
-        if not spec.ocel_attributes:
-            continue
-        with open(spec.json_path) as file:
-            settings = json.load(file)
-        has = {entry.get("name") for entry in settings.get("case_attributes", [])}
-        has.update(reference.picked_into for reference in spec.references if reference.pick is not None)
-        has.update(reference.as_name for reference in spec.references if reference.as_name is not None)
-        has.update(name for reference in spec.references for name in brought_names(reference))
-        messages = settings.get("messages")
-        for entry in messages.get("consume", []) if isinstance(messages, dict) else []:
-            for key in ("copy", "append", "aggregate"):
-                if isinstance(entry, dict) and isinstance(entry.get(key), dict):
-                    has.update(entry[key])
-        unknown = [name for name in spec.ocel_attributes if name not in has]
-        if unknown:
-            problems.append(f"{where}.ocel_attributes names {unknown}, which the objects of process "
-                            f"{spec.name} never have (they have {sorted(has)})")
-    if problems:
-        raise ValueError("Invalid ocel_attributes: " + "; ".join(problems))
 
 
 def check_no_orchestrator(names):
@@ -226,7 +191,6 @@ class SimulationConfig:
         object.__setattr__(self, "consumer_groups", checked_consumer_groups(names, self.consumer_groups))
         object.__setattr__(self, "load_balancing", checked_load_balancing(self.consumer_groups, self.load_balancing))
         checked_catalogue(self.organizations)
-        _checked_ocel_attributes(self.organizations)
 
     @classmethod
     def from_json(cls, path) -> "SimulationConfig":
@@ -259,12 +223,9 @@ class SimulationConfig:
                 with_objects = _has_objects(folder / entry["json_path"])
                 references = [_reference(path, f"{where}.references[{index}]", reference, with_objects)
                               for index, reference in enumerate(entry.get("references", []))]
-                processes.append(ProcessSpec(
-                    entry["name"], str(folder / entry["bpmn_path"]), str(folder / entry["json_path"]),
-                    entry.get("arrivals"), _object_type(path, where, entry), entry.get("qualifier"),
-                    tuple(sorted(entry.get("qualifier_by_activity", {}).items())),
-                    _ocel_attributes(path, where, entry), tuple(references)
-                ))
+                processes.append(ProcessSpec(entry["name"], str(folder / entry["bpmn_path"]),
+                                             str(folder / entry["json_path"]), entry.get("arrivals"),
+                                             references=tuple(references)))
             catalogues = {name: _catalogue(path, f"{in_organization}.catalogues.{name}", entries)
                           for name, entries in organization.get("catalogues", {}).items()}
             changes = tuple(_catalogue_change(path, f"{in_organization}.catalogue_changes[{index}]", change)
@@ -279,20 +240,6 @@ class SimulationConfig:
 
         return cls(organizations, start, data.get("seed"), data.get("consumer_groups"),
                    load_balancing=data.get("load_balancing"))
-
-
-def _ocel_attributes(path, where, entry):
-    names = entry.get("ocel_attributes", [])
-    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
-        raise ValueError(f"{path}: {where}: 'ocel_attributes' must be a list of attribute names, got {names!r}")
-    return tuple(names)
-
-
-def _object_type(path, where, entry):
-    object_type = entry.get("object_type")
-    if "object_type" in entry and (not isinstance(object_type, str) or not object_type):
-        raise ValueError(f"{path}: {where}: 'object_type' must be a non-empty string, got {object_type!r}")
-    return object_type
 
 
 def _catalogue(path, where, entries):
