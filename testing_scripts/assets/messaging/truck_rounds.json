@@ -113,7 +113,7 @@
         "type": "Package",
         "collect": "all",
         "append": {
-          "package_ids": "object_id"
+          "package_ids": "package"
         },
         "aggregate": {
           "load": {

@@ -315,9 +315,7 @@ def _with_problems(reference, entry, specs, brought):
                     f"{reference.catalogue!r} has as a number"]
     problems = []
     for name, _ in pairs:
-        if name == "object_id":
-            problems.append("brings object_id, which is reserved for the object's own id")
-        elif brought.count((reference.process, name)) > 1:
+        if brought.count((reference.process, name)) > 1:
             problems.append(f"brings {name}, which another with also brings to process {reference.process}")
         else:
             problems.extend(_settings_problems("brings", name, reference.process, specs))

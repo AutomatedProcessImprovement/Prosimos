@@ -32,11 +32,11 @@ class OcelProcess:
 
 @dataclass
 class MessageEvent:
-    """The OCEL event of a message end: its process and case (as the engine names it), its element and activity,
-    when it sent or took its messages and when the case reached it."""
+    """The OCEL event of a message end: its process and case (its number in the process's log), its element and
+    activity, when it sent or took its messages and when the case reached it."""
 
     process: str
-    case: str
+    case_id: int
     element_id: str
     activity: str
     at: datetime
@@ -69,16 +69,16 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
     joins = defaultdict(list)
     for process, settings in processes.items():
         for join in settings.joins:
-            joins[process, join.case].append(join)
+            joins[process, join.case_id].append(join)
 
-    def held(process, case, element_id, at, order):
+    def held(process, case_id, element_id, at, order):
         link_events, qualifiers = processes[process].link_events, processes[process].link_qualifiers
 
         def qualifier(object_type):
             default, by_element = qualifiers.get(object_type, (object_type, {}))
             return by_element.get(element_id, default)
 
-        return [(join.object_id, qualifier(join.object_type)) for join in joins[process, case]
+        return [(join.object_id, qualifier(join.object_type)) for join in joins[process, case_id]
                 if (join.at, join.order) <= (at, order)
                 and (link_events.get(join.object_type) is None or element_id in link_events[join.object_type])]
 
@@ -89,15 +89,14 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
             continue
         element_id = logged_elements[process][number] if process in logged_elements else None
         at, order = _as_datetime(row["end_time"]), processes[process].row_orders[number]
-        case = f"{process}-{row['case_id']}"  # as its engine names it in its joins
         logged.append({"time": at, "process": process, "pass": order, "activity": row["activity"],
                        "resource": row["resource"], "start": _as_datetime(row["start_time"]),
                        "enabled": _as_datetime(row["enable_time"]),
-                       "links": held(process, case, element_id, at, order)})
+                       "links": held(process, int(row["case_id"]), element_id, at, order)})
     for event in message_events:
         logged.append({"time": event.at, "process": event.process, "pass": event.order, "activity": event.activity,
                        "resource": None, "start": event.at, "enabled": event.enabled,
-                       "links": held(event.process, event.case, event.element_id, event.at, event.order)})
+                       "links": held(event.process, event.case_id, event.element_id, event.at, event.order)})
 
     # events are listed in time order, a task's at its completion; the rows came in execution order
     events = []

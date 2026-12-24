@@ -211,8 +211,8 @@ def test_a_message_end_event_next_to_another_end_event_publishes_when_its_token_
 
     report = run_multiprocess_simulation(config, tmp_path / "log.csv")
 
-    # the log names a case by its number, the joins by its name ending in that number
-    orders = {join.case.rsplit("-", 1)[1]: join.object_id for join in report.object_links["Orders"][0]}
+    # the log and the joins name a case by its number, the log as text
+    orders = {str(join.case_id): join.object_id for join in report.object_links["Orders"][0]}
     with open(tmp_path / "log.csv") as file:
         delivered = {orders[row["case_id"]]: datetime.datetime.fromisoformat(row["end_time"])
                      for row in csv.DictReader(file) if row["activity"] == "Deliver"}

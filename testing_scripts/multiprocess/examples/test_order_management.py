@@ -54,7 +54,7 @@ def run(tmp_path_factory):
 def _packages(report):
     """Package case id -> the ItemPicked messages it claimed, in the order it claimed them, with when."""
     picked = {message.id: message for message in report.published if message.type == "ItemPicked"}
-    claimer = {record.message_id: record.claimers[0].object_id for record in report.message_records if record.claimers}
+    claimer = {record.message_id: record.claimers[0].case_id for record in report.message_records if record.claimers}
     packages = defaultdict(list)
     for message_id, process, time in report.claims:
         if process == "Packaging":
@@ -69,10 +69,10 @@ def package_items(report):
 
 
 def _joined(report, process):
-    """Case object id, e.g. Sales-0 -> object type -> the ids of the objects that joined the case, in order."""
+    """Case id -> object type -> the ids of the objects that joined the case, in order."""
     joined = defaultdict(lambda: defaultdict(list))
     for join in report.object_links[process][0]:
-        joined[join.case][join.object_type].append(join.object_id)
+        joined[join.case_id][join.object_type].append(join.object_id)
     return joined
 
 
@@ -131,7 +131,7 @@ def _orders(report):
     orders = {}
     for case, joined in _joined(report, "Sales").items():
         [order], [customer] = joined["order"], joined["customer"]
-        orders[order] = (int(case.rsplit("-", 1)[1]), customer, _products(report)[order])
+        orders[order] = (case, customer, _products(report)[order])
     return orders
 
 
@@ -144,7 +144,7 @@ def test_every_order_publishes_one_product_ordered_per_item_with_its_customer(ru
     for order, (case, customer, products) in orders.items():
         assert len(products) == item_counts[case]
         # the products picked, each object once in the order they were picked
-        assert list(dict.fromkeys(products)) == _joined(report, "Sales")[f"Sales-{case}"]["product"]
+        assert list(dict.fromkeys(products)) == _joined(report, "Sales")[case]["product"]
     customers = {order: customer for order, (_, customer, _) in orders.items()}
     assert all(message.attributes["customer"] == customers[message.attributes["order"]]
                for message in report.published if message.type == "ProductOrdered")
@@ -160,7 +160,7 @@ def test_every_item_case_receives_one_product_and_its_order_and_copies_the_custo
     for case, joined in _joined(report, "Warehouse").items():
         [order], [product] = joined["order"], joined["product"]
         received.append((order, product))
-        assert logged[int(case.rsplit("-", 1)[1])] == customers[order]
+        assert logged[case] == customers[order]
     assert sorted(received) == ordered
 
 
@@ -395,7 +395,7 @@ def test_at_the_end_the_only_stalled_cases_are_packing_rounds_that_never_took_an
 
     assert report.stalled  # with this seed, the last few rounds find no items left
     assert all(process == "Packaging" and case.event_id == "Catch_Items" for process, case in report.stalled)
-    assert not {case.object_id for _, case in report.stalled} & set(_packages(report))
+    assert not {case.case_id for _, case in report.stalled} & set(_packages(report))
     assert len(report.stalled) + len(_packages(report)) == ROUNDS
     assert report.unclaimed == [] and report.discards == []
 

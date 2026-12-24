@@ -20,13 +20,13 @@ def test_a_cancel_frees_its_line_for_the_next_order(tmp_path):
 
     report, rows = run(tmp_path, change)
 
-    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook"]),
-                                            (at("09:10"), "QuoteAccepted", at("10:00")),
-                                            (at("09:40") + AFTER_TIES, "QuoteCanceled", None)]
-    assert messages(report, "Sales-1")[:3] == [(at("10:10"), "ItemQuote", ["MacBook"]),
-                                                (at("10:10"), "QuoteAccepted", at("10:10")),
-                                                (at("10:25"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0"]))]
-    assert taken(report) == [(at("10:10"), "TartuWarehouse", "TartuWarehouse-0", "ItemQuote", "Sales-1")]
+    assert messages(report, ("Sales", 0)) == [(at("09:10"), "ItemQuote", ["MacBook"]),
+                                               (at("09:10"), "QuoteAccepted", at("10:00")),
+                                               (at("09:40") + AFTER_TIES, "QuoteCanceled", None)]
+    assert messages(report, ("Sales", 1))[:3] == [
+        (at("10:10"), "ItemQuote", ["MacBook"]), (at("10:10"), "QuoteAccepted", at("10:10")),
+        (at("10:25"), "Shipment", ("TartuWarehouse", [("TartuWarehouse", 0)]))]
+    assert taken(report) == [(at("10:10"), "TartuWarehouse", 0, "ItemQuote", ("Sales", 1))]
     assert ended(rows, "Sales", "1", "Close order") == at("10:30")
     assert outcomes(report, accepted=2, canceled=1)
 
@@ -42,13 +42,13 @@ def test_an_order_that_gives_up_frees_its_lines_and_the_held_item_goes_back_on_t
 
     report, _ = run(tmp_path, change)
 
-    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
-                                            (at("09:10"), "QuoteAccepted", at("20:00")),
-                                            (at("11:10") + AFTER_TIES, "QuoteCanceled", None)]
+    assert messages(report, ("Sales", 0)) == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
+                                               (at("09:10"), "QuoteAccepted", at("20:00")),
+                                               (at("11:10") + AFTER_TIES, "QuoteCanceled", None)]
     assert taken(report) == []
-    assert [(process, case.object_id, case.waiting_since) for process, case in report.stalled
-            if process == "TartuWarehouse"] == [("TartuWarehouse", "TartuWarehouse-0", at("10:00")),
-                                                ("TartuWarehouse", "TartuWarehouse-1", at("20:00"))]
+    assert [(process, case.case_id, case.waiting_since) for process, case in report.stalled
+            if process == "TartuWarehouse"] == [("TartuWarehouse", 0, at("10:00")),
+                                                ("TartuWarehouse", 1, at("20:00"))]
     # a canceled quote breaks no promise, though its ready_by passed before the run ended
     assert outcomes(report, accepted=1, canceled=1) and report.broken_promises == {"ItemQuote": ON_TIME}
 
@@ -66,14 +66,13 @@ def test_a_modify_after_a_portion_moved_on_is_declined_and_the_other_portion_sti
 
     report, rows = run(tmp_path, change)
 
-    assert messages(report, "Sales-0")[:6] == [(at("11:00"), "ItemQuote", ["iPad", "iPad"]),
-                                                (at("11:00"), "QuoteAccepted", at("13:00")),
-                                                (at("11:05"), "QuoteModified", ["iPad", "iPad", "MacBook"]),
-                                                (at("11:05"), "QuoteDeclined", None),
-                                                (at("11:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0"])),
-                                                (at("13:15"), "Shipment", ("TallinnWarehouse", ["TallinnWarehouse-0"]))]
-    assert taken(report) == [(at("11:00"), "TartuWarehouse", "TartuWarehouse-0", "ItemQuote", "Sales-0"),
-                              (at("13:00"), "TallinnWarehouse", "TallinnWarehouse-0", "ItemQuote", "Sales-0")]
+    assert messages(report, ("Sales", 0))[:6] == [
+        (at("11:00"), "ItemQuote", ["iPad", "iPad"]), (at("11:00"), "QuoteAccepted", at("13:00")),
+        (at("11:05"), "QuoteModified", ["iPad", "iPad", "MacBook"]), (at("11:05"), "QuoteDeclined", None),
+        (at("11:15"), "Shipment", ("TartuWarehouse", [("TartuWarehouse", 0)])),
+        (at("13:15"), "Shipment", ("TallinnWarehouse", [("TallinnWarehouse", 0)]))]
+    assert taken(report) == [(at("11:00"), "TartuWarehouse", 0, "ItemQuote", ("Sales", 0)),
+                              (at("13:00"), "TallinnWarehouse", 0, "ItemQuote", ("Sales", 0))]
     assert ended(rows, "Sales", "0", "Close order") == at("13:20")
     assert outcomes(report, accepted=1, modified_declined=1)
 
@@ -91,11 +90,12 @@ def test_a_scrapped_item_makes_a_portion_late_and_the_report_says_how_late(tmp_p
 
     report, rows = run(tmp_path, change, seed=13)
 
-    assert messages(report, "Sales-0")[:3] == [
+    assert messages(report, ("Sales", 0))[:3] == [
         (at("09:10"), "ItemQuote", ["MacBook"] * 3), (at("09:10"), "QuoteAccepted", at("16:00")),
-        (at("18:30"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0", "TartuWarehouse-1", "TartuWarehouse-4"]))]
+        (at("18:30"), "Shipment",
+         ("TartuWarehouse", [("TartuWarehouse", 0), ("TartuWarehouse", 1), ("TartuWarehouse", 4)]))]
     assert [ended(rows, "TartuWarehouse", case, "Scrap item") for case in "23"] == [at("14:10"), at("16:10")]
     assert [(time, item) for time, _, item, _, _ in taken(report)] == [
-        (at("18:00"), "TartuWarehouse-0"), (at("18:00"), "TartuWarehouse-1"), (at("18:00"), "TartuWarehouse-4")]
+        (at("18:00"), 0), (at("18:00"), 1), (at("18:00"), 4)]
     assert report.broken_promises == {"ItemQuote": {**ON_TIME, "count": 1, "average_late": 2 * HOUR,
                                                     "most_late": 2 * HOUR}}

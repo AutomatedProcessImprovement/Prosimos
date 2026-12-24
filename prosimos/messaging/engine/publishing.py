@@ -1,4 +1,4 @@
-"""The messages a case publishes: how many (fan-out), their attributes, its quotes, and its object id."""
+"""The messages a case publishes: how many (fan-out), their attributes, and its quotes."""
 from datetime import timedelta
 
 from prosimos.messaging.parser.common import is_number, is_whole_number
@@ -10,19 +10,16 @@ class Publishing:
 
     def _quote_of(self, point, p_case):
         """What point's message asks as a quote, modify, or cancel, for the orchestration's Quote: its kind, the quote
-        type, the requester's object id, and for a quote or modify its lines (attribute dicts), and reply types, and
+        type, the id of its request object, and for a quote or modify its lines (attribute dicts), and reply types, and
         for a quote its limit; None for an ordinary message."""
         kind, quoted = ("quote", point) if point.quote is not None else self._quote_kinds.get(point.type, (None, None))
         if kind is None:
             return None
         request_type = quoted.quote.request
-        if request_type is None:
-            request = self.object_id(p_case)
-        else:
-            request = self.sim_setup.bpmn_graph.get_all_attributes(p_case).get(request_type)
-            if request is None:
-                raise ValueError(f"Case {p_case} at {point.event_id} holds no {request_type!r} for the "
-                                 f"{quoted.type} quote's request")
+        request = self.sim_setup.bpmn_graph.get_all_attributes(p_case).get(request_type)
+        if request is None:
+            raise ValueError(f"Case {p_case} at {point.event_id} holds no {request_type!r} for the "
+                             f"{quoted.type} quote's request")
         asked = {"kind": kind, "quote_type": quoted.type, "request": request}
         if kind != "cancel":
             asked.update(lines=self._quote_lines(quoted, p_case, point.event_id), accepted=quoted.quote.accepted,
@@ -118,18 +115,12 @@ class Publishing:
                 f"it publishes no {point.type} message")
         return ()
 
-    def object_id(self, p_case):
-        """How a case's object is named in messages, both when publishing and in conditions: e.g. order-7."""
-        return f"{self.id_prefix}-{p_case}"
-
     def _message_attributes(self, point, p_case, index):
         """The attributes point's message carries, from the case's current values; index numbers it in this pass."""
         values = self.sim_setup.bpmn_graph.get_all_attributes(p_case)
         attributes = dict()
         for name in point.attributes:
-            if name == "object_id":
-                attributes[name] = self.object_id(p_case)
-            elif name == "index":
+            if name == "index":
                 attributes[name] = index
             elif name in values:
                 attributes[name] = values[name]

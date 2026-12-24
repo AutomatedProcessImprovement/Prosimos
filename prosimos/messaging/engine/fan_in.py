@@ -136,8 +136,6 @@ class FanIn:
         return 1, False
 
     def _part_value(self, point, p_case, values, name):
-        if name == "object_id":
-            return self.object_id(p_case)
         if name in values:
             return values[name]
         if (point.event_id, name) not in self._warned_missing_values:

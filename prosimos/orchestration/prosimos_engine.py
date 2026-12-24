@@ -13,7 +13,7 @@ from prosimos.orchestration.catalogue.checks import check_object_catalogues, obj
 from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.protocol import (CaseObject, CreatedObject, EngineReport, JoinedObject, Line, Message,
+from prosimos.orchestration.protocol import (CreatedObject, EngineReport, JoinedObject, Line, Message,
                                             MessageSide, Quote, QuoteKind, SimulationEngine, Slots, StalledCase,
                                             Verdict)
 from prosimos.orchestration.random_generators import engine_random_states, generators
@@ -120,7 +120,7 @@ class ProsimosEngine(SimulationEngine):
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
                                               if attribute.name == pick.quantity.case_attribute))
-            self._env = SimBPMEnv(sim_setup, None, log_writer, id_prefix=spec.id_prefix, process=spec.name,
+            self._env = SimBPMEnv(sim_setup, None, log_writer, process=spec.name,
                                   seed=seed, process_number=process_number, id_key=id_key)
             # its organization's catalogue values, for the 'with' of its references (see Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
@@ -202,12 +202,9 @@ class ProsimosEngine(SimulationEngine):
     def finish(self) -> EngineReport:
         with self._own_globals():
             self._env.warn_unsent_fan_ins()
-            stalled = [StalledCase(self._env.object_id(parked_event.p_case), place, message_types,
-                                   parked_event.enabled_datetime, *self._env.collected(parked_event))
+            stalled = [StalledCase(parked_event.p_case, place, message_types, parked_event.enabled_datetime,
+                                   *self._env.collected(parked_event))
                        for parked_event, place, message_types in self._env.stalled_waits()]
-            created, only_started = self._env.case_creation_times(), self._env.only_started_values()
-            objects = [CaseObject(self._env.object_id(p_case), created[p_case], history, only_started[p_case])
-                       for p_case, history in sorted(self._env.case_attribute_history().items())]
             created_objects = []
             if self._env.object_type_names:
                 for join in self._env.object_joins:
@@ -217,13 +214,13 @@ class ProsimosEngine(SimulationEngine):
             self._claimed.extend(self._env.line_claims)  # an item that took a line claimed its quote or modify
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
-        return EngineReport(stalled, list(self._warnings), published, claimed, objects, logged_elements,
+        return EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
                             dict(self._env._moved_quotes), created_objects=created_objects, **self._object_links())
 
     def _object_links(self):
         """What the OCEL output needs to link each event to the objects its case holds then."""
         env = self._env
-        joined = [JoinedObject(env.object_id(join.case_id), join.object_type, join.id, join.element_id, join.at,
+        joined = [JoinedObject(join.case_id, join.object_type, join.id, join.element_id, join.at,
                                join.order) for join in env.object_joins]
         return {"joined_objects": joined, "logged_orders": list(env.row_orders), "link_events": dict(env.link_events),
                 "link_qualifiers": dict(env.link_qualifiers), "o2o_links": list(env.o2o_links)}
@@ -240,10 +237,10 @@ class ProsimosEngine(SimulationEngine):
         def order(p_case, element_id, at):
             return env.pass_orders[p_case, element_id, at]
 
-        published = [MessageSide(env.object_id(p_case), element_id, *event(element_id, when, when),
+        published = [MessageSide(p_case, element_id, *event(element_id, when, when),
                                  order(p_case, element_id, when), message_id=message.id)
                      for message, p_case, element_id, _, when in self._published]
-        claimed = [MessageSide(env.object_id(p_case), element_id, *event(element_id, when, enabled),
+        claimed = [MessageSide(p_case, element_id, *event(element_id, when, enabled),
                                order(p_case, element_id, when), message_id=message_id)
                    for message_id, p_case, element_id, _, when, enabled in self._claimed]
         return published, claimed

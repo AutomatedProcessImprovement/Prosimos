@@ -24,8 +24,14 @@ def test_an_unknown_key(bpmn):
 
 @pytest.mark.parametrize("missing", ["quantity", "accepted", "declined", "cancel"])
 def test_a_missing_key(bpmn, missing):
-    _rejected(bpmn, rf": 'quote' needs quantity, accepted, declined, and cancel; it has no {missing}$",
+    _rejected(bpmn, rf": 'quote' needs quantity, accepted, declined, cancel, and request; it has no {missing}$",
               **{key: value for key, value in QUOTE.items() if key != missing})
+
+
+def test_a_quote_without_request_is_rejected(bpmn):
+    messages = section(**QUOTE)
+    del messages["publish"][0]["quote"]["request"]
+    _rejected(bpmn, r": 'quote' needs quantity, accepted, declined, cancel, and request; it has no request$", messages)
 
 
 def test_a_quote_that_isnt_an_object(bpmn):
@@ -63,10 +69,8 @@ def test_a_cancel_or_modify_type_without_its_own_publish_entry(bpmn, key, name):
                                     r"event attribute$"),
     ({"list": "products"}, r": 'quantity' over a list needs 'as', the attribute name under which each line carries "
                            r"its entry$"),
-    ({"list": "products", "as": "index"}, r": 'quantity' as can't be index, which is reserved: object_id is the "
-                                          r"requesting object's id, and index isn't available on quotes$"),
-    ({"list": "products", "as": "object_id"}, r": 'quantity' as can't be object_id, which is reserved: object_id is "
-                                              r"the requesting object's id, and index isn't available on quotes$"),
+    ({"list": "products", "as": "index"}, r": 'quantity' as can't be index, which is reserved: index isn't "
+                                          r"available on quotes$"),
     ({"items": 2}, r"\.quantity: unknown key 'items'; allowed: as, case_attribute, list$"),
 ])
 def test_a_bad_quantity(bpmn, quantity, message):

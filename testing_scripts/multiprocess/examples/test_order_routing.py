@@ -27,13 +27,13 @@ def run(tmp_path):
     """The report, the merged log's rows, and each order's city."""
     report, rows = _run(tmp_path / "merged_log.csv")
     case_of = _case_of(report, "Sales")
-    city = {case_of[f"Sales-{row['case_id']}"]: row["city"] for row in rows if row["process"] == "Sales"}
+    city = {case_of[int(row["case_id"])]: row["city"] for row in rows if row["process"] == "Sales"}
     return report, rows, city
 
 
 def _case_of(report, process):
-    """Case object id, e.g. Sales-0 -> the order its case created or received."""
-    return {join.case: join.object_id for join in report.object_links[process][0] if join.object_type == "order"}
+    """Case id -> the order its case created or received."""
+    return {join.case_id: join.object_id for join in report.object_links[process][0] if join.object_type == "order"}
 
 
 def _order_ids(report, process):
@@ -58,7 +58,7 @@ def test_each_order_from_a_served_city_has_one_warehouse_case_and_is_closed_afte
     packed_by = {order_id: warehouse for warehouse in SERVES for order_id in _order_ids(report, warehouse)}
     shipments = {m.attributes["order"]: m for m in report.published if m.type == "Shipment"}
     order_of = _case_of(report, "Sales")
-    closed = {order_of[f"Sales-{row['case_id']}"]: datetime.fromisoformat(row["start_time"])
+    closed = {order_of[int(row["case_id"])]: datetime.fromisoformat(row["start_time"])
               for row in rows if row["process"] == "Sales" and row["activity"] == "Close order"}
 
     served = sorted(order for order, order_city in city.items() if order_city != "Pärnu")
@@ -77,11 +77,10 @@ def test_parnu_orders_are_the_only_stalled_cases(run):
     report, _, city = run
 
     case_of = {order: case for case, order in _case_of(report, "Sales").items()}
-    parnu = sorted((case_of[order] for order, order_city in city.items() if order_city == "Pärnu"),
-                   key=lambda case: int(case.split("-")[1]))
+    parnu = sorted(case_of[order] for order, order_city in city.items() if order_city == "Pärnu")
     assert len(parnu) == 3
     # each still waiting for its shipment
-    assert [(process, case.object_id, case.event_id, case.message_types) for process, case in report.stalled] == [
+    assert [(process, case.case_id, case.event_id, case.message_types) for process, case in report.stalled] == [
         ("Sales", case, "Catch_Shipment", ["Shipment"]) for case in parnu]
     assert report.warnings == [] and report.engine_warnings == [] and report.unclaimed == []
 

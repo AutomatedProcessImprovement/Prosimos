@@ -32,8 +32,8 @@ def _of_type(ocel, object_type):
 def _customers_of_orders(report):
     """Order id -> its customer, from the run report: the OCEL file doesn't write the attribute."""
     joins = report.object_links["Sales"][0]
-    customers = {join.case: join.object_id for join in joins if join.object_type == "customer"}
-    return {join.object_id: customers[join.case] for join in joins if join.object_type == "order"}
+    customers = {join.case_id: join.object_id for join in joins if join.object_type == "customer"}
+    return {join.object_id: customers[join.case_id] for join in joins if join.object_type == "order"}
 
 
 def test_the_run_writes_every_customer_of_the_catalogue(order_management):

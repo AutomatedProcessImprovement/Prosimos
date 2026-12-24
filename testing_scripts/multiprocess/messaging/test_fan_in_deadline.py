@@ -75,7 +75,7 @@ def test_a_message_sent_at_its_deadline_has_every_part_handed_in_before_it_as_pu
 
     cases = item_cases(report)
     for record in (record for record in report.message_records if record.type == "OrderPicked"):
-        assert [publisher.object_id for publisher in record.publishers] == [
+        assert [publisher.case_id for publisher in record.publishers] == [
             cases[item] for item in item_ids[record.message_id]]
 
 

@@ -34,7 +34,7 @@ class QuoteSettings:
     within: Optional[timedelta] = None  # None, and no within_attribute: no limit
     within_attribute: Optional[str] = None  # the case attribute holding the limit, a number of within_unit
     within_unit: Optional[str] = None  # weeks, days or hours
-    request: Optional[str] = None  # single object type whose ID identifies the quote
+    request: Optional[str] = None  # the single object type whose id identifies the quote; a loaded quote has one
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ class PublishPoint:
 
     event_id: str
     type: str
-    attributes: Tuple[str, ...]  # from the case's values; the engine fills in 'object_id' and 'index'
+    attributes: Tuple[str, ...]  # from the case's values; the engine fills in 'index'
     fan_out: Optional[int] = None
     fan_out_attribute: Optional[str] = None  # the case attribute holding the number
     fan_out_list: Optional[str] = None  # a case attribute holding a list: one message per entry, carried as fan_out_as

@@ -315,6 +315,33 @@ def test_case_id_is_no_reserved_name_of_a_message(bpmn):
                        r"messages.publish\[0\]: 'case_id' not declared as a case, global or event attribute")
 
 
+def test_object_id_is_no_reserved_name_of_a_message(bpmn):
+    _messages_rejected(publish(attributes=["object_id", "city"]), bpmn,
+                       r"messages.publish\[0\]: 'object_id' not declared as a case, global or event attribute")
+
+
+@pytest.mark.parametrize("key, entry", [
+    ("copy", {"object_id": "order_id"}),
+    ("append", {"object_id": "order_id"}),
+    ("aggregate", {"object_id": {"sum": "weight"}}),
+])
+def test_a_consume_entry_may_set_a_case_attribute_named_object_id(bpmn, key, entry):
+    [point] = parse_messages(consume(**{key: entry}), bpmn, {"items", "city"}).consume
+
+    assert [target for target, *_ in getattr(point, key)] == ["object_id"]
+
+
+@pytest.mark.parametrize("section, sent_as", [
+    (publish(fan_out={"list": "items", "as": "object_id"}), lambda point: point.fan_out_as),
+    (quote_section(**{**QUOTE, "quantity": {"list": "items", "as": "object_id"}}),
+     lambda point: point.quote.quantity_as),
+], ids=["fan_out", "quantity"])
+def test_a_list_entry_may_be_sent_as_object_id(bpmn, section, sent_as):
+    [point, *_] = parse_messages(section, bpmn, {"items", "order"}, single_types=("order",)).publish
+
+    assert sent_as(point) == "object_id"
+
+
 # duplicate ids
 
 def test_a_pool_of_100000_passes_the_catalogue_check_well_under_a_second():

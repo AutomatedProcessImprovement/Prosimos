@@ -25,6 +25,7 @@ ASSETS = Path("testing_scripts/assets")
 LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
 START = pytz.utc.localize(datetime(2022, 6, 21, 9))
 LOAN_START = "sid-5B223415-80B9-41F6-BECB-D8D724DDB9F5"
+LOG_COLUMNS = ("process", "activity", "enable_time", "start_time", "end_time", "resource")  # beside the case's values
 POOL = CataloguePool(1500, (
     {"name": "segment", "type": "discrete",
      "values": [{"key": "retail", "value": 0.8}, {"key": "business", "value": 0.2}]},
@@ -58,13 +59,7 @@ def run(config, tmp_path, name="log"):
 
 
 def picked_customers(report, process):
-    return {join.case: join.object_id for join in report.object_links[process][0] if join.object_type == "customer"}
-
-
-def customers_of_cases(report, process):
-    """Case id -> the customer it picked."""
-    return {case_object.object_id: value for name, case_object in report.objects if name == process
-            for attribute, value, _ in case_object.attributes if attribute == "customer"}
+    return {join.case_id: join.object_id for join in report.object_links[process][0] if join.object_type == "customer"}
 
 
 # Order Management
@@ -88,7 +83,7 @@ def test_order_management_picks_its_customer_and_sales_json_doesnt_draw_it(tmp_p
     # a normal case attribute from then on: a column of the log, and copied to items by ProductOrdered
     sales = log[log["process"] == "Sales"]
     assert sales["buyer"].notna().all() and set(sales["buyer"]) == set(customers.values())
-    assert set(customers_of_cases(report, "Warehouse").values()) <= set(customers.values())
+    assert set(log[log["process"] == "Warehouse"]["customer"]) <= set(customers.values())
 
 
 # weights
@@ -200,11 +195,11 @@ RATED = [CatalogueObject("c1", (("segment", "retail"), ("limit", 2000))),
          CatalogueObject("c3", (("segment", "retail"), ("limit", 500)))]
 
 
-def starting_values(report, process):
-    """Case id -> its attribute values when it was created."""
-    return {case_object.object_id: {name: value for name, value, time in case_object.attributes
-                                  if time == case_object.attributes[0][2]}
-            for process_name, case_object in report.objects if process_name == process}
+def starting_values(log, process):
+    """Case id -> its values in its first row of the CSV log: those it was created with, as no message comes before."""
+    rows = log[log["process"] == process].drop_duplicates("case_id").set_index("case_id")
+    return {case: {name: value for name, value in row.items() if name not in LOG_COLUMNS and pd.notna(value)}
+            for case, row in rows.iterrows()}
 
 
 def test_a_case_starts_with_the_attributes_with_names_of_the_object_it_picks(tmp_path):
@@ -212,7 +207,7 @@ def test_a_case_starts_with_the_attributes_with_names_of_the_object_it_picks(tmp
                                          with_attributes=("segment", "limit")), tmp_path)
 
     rated = {obj.id: dict(obj.attributes) for obj in RATED}
-    values = starting_values(report, "Loans")
+    values = starting_values(log, "Loans")
     assert {case["buyer"] for case in values.values()} == {"c1", "c2", "c3"}
     assert all(case == {"buyer": case["buyer"], **rated[case["buyer"]]} for case in values.values())
     # normal case values from then on: columns of the log and attributes of the case's OCEL object
@@ -223,13 +218,13 @@ def test_a_case_starts_with_the_attributes_with_names_of_the_object_it_picks(tmp
 
 
 def test_a_pool_object_brings_the_attributes_drawn_for_it(tmp_path):
-    report, _, ocel = run(picking_loans(tmp_path, 300, POOL, "uniform", with_attributes=("credit_limit",)), tmp_path)
+    _, log, ocel = run(picking_loans(tmp_path, 300, POOL, "uniform", with_attributes=("credit_limit",)), tmp_path)
 
     drawn = {obj["id"]: {attribute["name"]: attribute["value"] for attribute in obj["attributes"]}
              for obj in ocel["objects"] if obj["type"] == "customer"}
-    values = starting_values(report, "Loans").values()
+    values = starting_values(log, "Loans").values()
     assert len(values) == 300
-    assert all(case["credit_limit"] == drawn[case["buyer"]]["credit_limit"] for case in values)
+    assert all(case["credit_limit"] == pytest.approx(drawn[case["buyer"]]["credit_limit"]) for case in values)
 
 
 def test_bringing_attributes_doesnt_change_what_is_picked_or_the_rest_of_the_log(tmp_path):
@@ -331,6 +326,13 @@ def _product_pick(tmp_path, names, *other_references, attributes=None, process="
     return path
 
 
+def test_with_may_bring_an_attribute_named_object_id(tmp_path):
+    config = SimulationConfig.from_json(_product_pick(tmp_path, ["object_id"], attributes={"object_id": "x"}))
+
+    assert [reference.with_attributes for process in config.processes for reference in process.references] == [
+        (("object_id", "object_id"),)]
+
+
 def test_with_naming_an_attribute_not_every_object_has_is_rejected(tmp_path):
     products = json.loads(json.dumps(PRODUCTS_LIST))
     products[3]["attributes"]["volume"] = 2.5  # only one product has a volume
@@ -405,8 +407,3 @@ def test_bringing_an_attribute_the_process_sets_from_a_message_is_rejected(tmp_p
         SimulationConfig.from_json(path)
 
 
-def test_bringing_object_id_is_rejected(tmp_path):
-    path = _product_pick(tmp_path, ["object_id"], attributes={"object_id": "x"})
-
-    with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings object_id, which is reserved for the object's own id"):
-        SimulationConfig.from_json(path)

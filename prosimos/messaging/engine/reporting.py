@@ -1,25 +1,8 @@
-"""What the output asks the engine: attribute history, stalled waits."""
+"""What the output asks the engine: stalled waits."""
 
 
 class Reporting:
     """Answers what the output asks once the run is over."""
-
-    def case_attribute_history(self):
-        """Case id -> (attribute, value, time): its values at creation, then each value a message wrote later."""
-        history = {p_case: [(name, value, createdAt) for name, value in values.items()]
-                   for p_case, (createdAt, values) in self._case_created.items()}
-        for p_case, name, value, copiedAt in self._copied_later:
-            history[p_case].append((name, value, copiedAt))
-        return history
-
-    def case_creation_times(self):
-        """Case id -> when it was created."""
-        return {p_case: createdAt for p_case, (createdAt, _) in self._case_created.items()}
-
-    def only_started_values(self):
-        """Case id -> the attributes whose value at creation is only a start no message wrote: an aggregate's 0 or
-        initial."""
-        return dict(self._only_started)
 
     def stalled_at(self, parked_event):
         """Where a parked case is reported stalled: the race gateway if it waits in a race, else its event."""

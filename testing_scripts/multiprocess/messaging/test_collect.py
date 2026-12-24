@@ -138,7 +138,7 @@ def test_an_order_that_gets_only_2_of_3_items_is_stalled_with_2_of_3():
 
     report = engine.finish()
     [stalled] = report.stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == (report.joined_objects[0].case, 2, 3)
+    assert (stalled.case_id, stalled.collected, stalled.needed) == (report.joined_objects[0].case_id, 2, 3)
 
 
 def test_the_summary_shows_how_many_a_stalled_case_collected():
@@ -149,7 +149,7 @@ def test_the_summary_shows_how_many_a_stalled_case_collected():
 
     report = orchestrate({"Picking": picking, "Orders": orders}, None, 1)
 
-    assert f"  Orders: 1 ({order_cases(report)[0]} collected 2 of 3)" in run_summary(report).splitlines()
+    assert f"  Orders: 1 (Orders-{order_cases(report)[0]} collected 2 of 3)" in run_summary(report).splitlines()
 
 
 def test_the_oldest_case_that_still_needs_messages_gets_the_next_one(tmp_path):
@@ -167,7 +167,7 @@ def test_the_oldest_case_that_still_needs_messages_gets_the_next_one(tmp_path):
     assert log.packed() == {0: at("11:30")}
     report = engine.finish()
     [stalled] = report.stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == (report.joined_objects[1].case, 1, 2)
+    assert (stalled.case_id, stalled.collected, stalled.needed) == (report.joined_objects[1].case_id, 1, 2)
 
 
 def test_copy_is_applied_at_every_claim_the_last_message_winning():

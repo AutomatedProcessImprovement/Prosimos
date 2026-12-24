@@ -32,7 +32,7 @@ class QuoteKind(Enum):
 @dataclass
 class Quote:
     """A quote, modify or cancel for the members that supply its lines. request: the id of the quote's request
-    object (object_id without one); limit: None for no limit; accepted, declined: the reply types."""
+    object; limit: None for no limit; accepted, declined: the reply types."""
 
     kind: QuoteKind
     quote_type: str
@@ -73,9 +73,9 @@ class Verdict(Enum):
 
 @dataclass
 class StalledCase:
-    """A case still waiting for a message when the run ended."""
+    """A case still waiting for a message when the run ended; case_id is its number in its process's log."""
 
-    object_id: str
+    case_id: int
     event_id: str
     message_types: List[str]  # the types it waits for: any one of them resumes it (several in a race)
     waiting_since: datetime
@@ -87,9 +87,10 @@ class StalledCase:
 class _Side:
     """The end of a message at a case and element, as a MessageSide and a CaseElement say it. An end of a Prosimos
     engine writes an OCEL event of its own for it, activity at time at, enabled when the case reached it (a catch
-    event: when it began waiting there); an engine that writes no events leaves these None."""
+    event: when it began waiting there); an engine that writes no events leaves these None. case_id is the case's
+    number in its process's log, None for the orchestrator's own messages."""
 
-    object_id: str
+    case_id: Optional[int]
     element_id: str
     activity: Optional[str] = None
     at: Optional[datetime] = None
@@ -100,22 +101,10 @@ class _Side:
 
 @dataclass(frozen=True)
 class MessageSide(_Side):
-    """One side of a message: the case (its object's id) and element that sent or took the message message_id, as
-    an engine records it (EngineReport.published or claimed)."""
+    """One side of a message: the case and element that sent or took the message message_id, as an engine records
+    it (EngineReport.published or claimed)."""
 
     message_id: str = field(kw_only=True)
-
-
-@dataclass
-class CaseObject:
-    """One case of an engine, with its attributes over time, (attribute, value, time), from its creation on; the OCEL
-    output reads the catalogue ids they name (see output.catalogue_objects)."""
-
-    object_id: str
-    created: datetime
-    attributes: List[Tuple[str, Any, datetime]] = field(default_factory=list)
-    # the attributes whose value at creation is only their start, which no message wrote yet
-    only_started: Tuple[str, ...] = ()
 
 
 class CreatedObject(NamedTuple):
@@ -128,11 +117,11 @@ class CreatedObject(NamedTuple):
 
 @dataclass(frozen=True)
 class JoinedObject:
-    """An object joining one of the engine's cases (its object's id, as in messages) at an element, at time at:
-    created, received, or picked. order places it among the engine's events at the same time: an event at that time
-    holds the object if its own order isn't lower."""
+    """An object joining one of the engine's cases (case_id, its number in its process's log) at an element, at time
+    at: created, received, or picked. order places it among the engine's events at the same time: an event at that
+    time holds the object if its own order isn't lower."""
 
-    case: str
+    case_id: int
     object_type: str
     object_id: str
     element_id: str
@@ -149,7 +138,6 @@ class EngineReport:
     # which of its cases and elements published and took each message: the sending and the taking sides
     published: List[MessageSide] = field(default_factory=list)
     claimed: List[MessageSide] = field(default_factory=list)
-    objects: List[CaseObject] = field(default_factory=list)  # every case it created
     logged_elements: List[str] = field(default_factory=list)  # the element id of each row of its log, in order
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)

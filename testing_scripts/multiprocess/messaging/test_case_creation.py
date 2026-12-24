@@ -5,7 +5,6 @@ first, then to the start event, which creates a new case at the time of the clai
 import json
 from datetime import datetime
 
-import pytest
 import pytz
 
 from prosimos.orchestration.config import ProcessSpec
@@ -105,7 +104,7 @@ def test_the_next_message_after_that_starts_a_new_case_with_drawn_case_attribute
     assert log.cases("Handle") == {0: at("09:00"), 1: at("13:00")}
     assert [row[-1] for row in log.rows] == ["high"] * len(log.rows)  # the case attribute column
     report = engine.finish()
-    assert [case.object_id for case in report.stalled] == [report.objects[1].object_id]
+    assert [case.case_id for case in report.stalled] == [1]
 
 
 def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
@@ -123,19 +122,16 @@ def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
     assert [process for _, process, _ in report.discards] == ["TartuWarehouse"]
 
 
-def _updates_correlated(tmp_path, *, received=False):
-    """started_and_waiting, but started by an Open message, and waiting for the Update meant for it."""
+def _updates_correlated(tmp_path):
+    """started_and_waiting, but started by an Open message bringing a request, and waiting for the Update meant for
+    that request."""
     with open(f"{ASSETS}/started_and_waiting.json") as file:
         settings = json.load(file)
+    settings["objects"] = {"request": {"single": True}}
     settings["messages"]["consume"] = [
-        {"event_id": "Start_Update", "type": "Open"},
+        {"event_id": "Start_Update", "type": "Open", "objects": ["request"]},
         {"event_id": "Catch_Update", "type": "Update",
-         "condition": [[{"attribute": "for_case", "comparison": "=", "case_attribute": "object_id"}]]}]
-    if received:
-        settings["objects"] = {"request": {"single": True}}
-        start, catch = settings["messages"]["consume"]
-        start["objects"] = ["request"]
-        catch["condition"][0][0]["case_attribute"] = "request"
+         "condition": [[{"attribute": "for_case", "comparison": "=", "case_attribute": "request"}]]}]
     path = tmp_path / "updates.json"
     path.write_text(json.dumps(settings))
     log = _Log()
@@ -143,9 +139,9 @@ def _updates_correlated(tmp_path, *, received=False):
 
 
 def test_a_message_for_a_case_a_start_message_will_create_is_claimed_once_the_case_exists(tmp_path):
-    # the Update for Updates-0 comes at 09:00, before any case exists; Open starts case 0 at 09:30,
+    # the Update for the request comes at 09:00, before any case exists; Open starts case 0 with it at 09:30,
     # which handles it for 10 minutes and then claims the pooled Update when it starts waiting
-    updates, log = _updates_correlated(tmp_path, received=True)
+    updates, log = _updates_correlated(tmp_path)
     feed = ScriptedEngine("Feed")
     request = feed.create("request", 0)
     feed.publish_at(at("09:00"), "Update", for_case=request)
@@ -158,25 +154,3 @@ def test_a_message_for_a_case_a_start_message_will_create_is_claimed_once_the_ca
         ("Open", at("09:30")), ("Update", at("09:40"))]
     assert report.discards == [] and report.unclaimed == []
     assert log.cases("Close") == {0: at("09:40")}
-
-
-@pytest.mark.parametrize("for_case, verdict", [
-    ("Updates-0", Verdict.PENDING),  # no case yet, but a start message may create it
-    ("Updates-007", Verdict.DISCARDED),  # case ids have no leading zeros
-    ("Other-0", Verdict.DISCARDED),  # a case of another process
-])
-def test_in_a_process_started_by_messages_a_case_that_doesnt_exist_yet_can_still_come(tmp_path, for_case, verdict):
-    updates, _ = _updates_correlated(tmp_path)
-
-    assert updates.deliver(Message("Update", {"for_case": for_case}, source="Feed"), START) is verdict
-
-
-def test_a_case_that_existed_and_finished_doesnt_come_back(tmp_path):
-    updates, _ = _updates_correlated(tmp_path)
-    updates.deliver(Message("Open", source="Feed"), START)
-    _run_until_idle(updates)
-    updates.deliver(Message("Update", {"for_case": "Updates-0"}, source="Feed"), at("12:00"))
-    _run_until_idle(updates)  # case 0 has finished
-
-    assert updates.deliver(Message("Update", {"for_case": "Updates-0"}, source="Feed"), at("13:00")) is Verdict.DISCARDED
-    assert updates.deliver(Message("Update", {"for_case": "Updates-1"}, source="Feed"), at("13:00")) is Verdict.PENDING

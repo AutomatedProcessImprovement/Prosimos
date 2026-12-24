@@ -54,10 +54,12 @@ def _run(tmp_path, products, name="log"):
         return report, pd.read_csv(tmp_path / f"{name}.csv"), json.load(file)
 
 
-def at_creation(report, process, attribute):
-    """Case id -> the value its attribute was created with."""
-    return {case_object.object_id: next(value for name, value, _ in case_object.attributes if name == attribute)
-            for name, case_object in report.objects if name == process}
+def at_creation(log, process, attribute):
+    """Case id -> the value its attribute was created with: in its first row of the CSV log, as no message comes
+    before; a list is read from its JSON text."""
+    rows = log[log["process"] == process].drop_duplicates("case_id")
+    return {case: json.loads(value) if isinstance(value, str) and value.startswith("[") else value
+            for case, value in zip(rows["case_id"], rows[attribute])}
 
 
 def test_a_fixed_quantity_picks_that_many_ids_into_a_list():
@@ -136,9 +138,9 @@ def picking_run(tmp_path_factory):
 
 
 def test_every_order_picks_as_many_products_as_it_has_items(picking_run):
-    report, _, _ = picking_run
+    _, log, _ = picking_run
 
-    items, products = at_creation(report, "Sales", "item_count"), at_creation(report, "Sales", "products")
+    items, products = at_creation(log, "Sales", "item_count"), at_creation(log, "Sales", "products")
 
     assert len(products) == 100
     ids = {product["id"] for product in PRODUCTS_LIST}
@@ -146,9 +148,9 @@ def test_every_order_picks_as_many_products_as_it_has_items(picking_run):
 
 
 def test_an_order_links_each_product_it_picked(picking_run):
-    report, _, ocel = picking_run
-    by_case = at_creation(report, "Sales", "products")
-    products = {join.object_id: by_case[join.case] for join in report.object_links["Sales"][0]
+    report, log, ocel = picking_run
+    by_case = at_creation(log, "Sales", "products")
+    products = {join.object_id: by_case[join.case_id] for join in report.object_links["Sales"][0]
                 if join.object_type == "order"}
     assert len(products) == 100
 
@@ -166,10 +168,14 @@ def test_the_list_is_a_column_of_the_log(picking_run):
 
     sales = log[log["process"] == "Sales"].groupby("case_id").first()
 
-    products = {int(case.rsplit("-", 1)[1]): picked
-                for case, picked in at_creation(report, "Sales", "products").items()}
-    assert all(json.loads(value) == products[case]
-               for case, value in sales["products"].items())
+    # in the order picked, with a product picked twice twice; the case's links hold each product once
+    joined = {}
+    for join in report.object_links["Sales"][0]:
+        if join.object_type == "product":
+            joined.setdefault(join.case_id, []).append(join.object_id)
+    assert len(sales) == 100
+    assert all(list(dict.fromkeys(json.loads(value))) == joined[case] and len(json.loads(value)) == count
+               for case, value, count in zip(sales.index, sales["products"], sales["item_count"]))
 
 
 def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run):

@@ -57,7 +57,7 @@ def test_a_case_still_waiting_at_the_end_writes_an_event_for_the_message_it_took
     report, events = collected_events(tmp_path, (20,))
 
     [order] = [join for join in report.object_links["Orders"][0] if join.object_type == "order"]
-    assert [case.object_id for _, case in report.stalled] == [order.case]
+    assert [case.case_id for _, case in report.stalled] == [order.case_id]
     assert report.engine_warnings == []
     [claimer] = [claimer for record in report.message_records for claimer in record.claimers]
     assert (claimer.at, claimer.enabled) == (START.replace(minute=20), START.replace(minute=10))

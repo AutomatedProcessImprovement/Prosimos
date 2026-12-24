@@ -75,15 +75,10 @@ class Receiving:
         case_values = self.sim_setup.bpmn_graph.all_attributes[parked_event.p_case]
         self._apply_copy(point, values, case_values)
         self._apply_append(point, values, case_values)
-        aggregated = self._apply_aggregate(point, values, parked_event.p_case, case_values)
+        self._apply_aggregate(point, values, parked_event.p_case, case_values)
         if point.objects:
             self._receive_objects(point, values, objects, parked_event.p_case, case_values, parked_event.task_id,
                                   now)
-        self._copied_later.extend((parked_event.p_case, target, values[source], now)
-                                  for target, source in point.copy if source in values)
-        self._copied_later.extend((parked_event.p_case, target, case_values[target], now)
-                                  for target, source in point.append if source in values)
-        self._copied_later.extend((parked_event.p_case, target, case_values[target], now) for target in aggregated)
         self._collected[key][0] += 1
         if point.same and self._collected[key][3] is None:
             self._collected[key][3] = {name: values[name] for name in point.same}

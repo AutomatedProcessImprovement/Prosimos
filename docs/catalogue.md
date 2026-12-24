@@ -573,7 +573,6 @@ The messages, by the key they are about:
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] multiply needs a number, and 'name' of objects ['b'] of catalogue 'product' isn't one`                                                                                                                                  |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] multiply needs a number, and catalogue 'customer' doesn't always draw 'segment' as one` (a pool)                                                                                                                         |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] names objects ['Walkman'], which are no ids of catalogue 'product'`                                                                                                                                                     |
-| `with`                       | `organizations[0].processes[1].references[0] brings object_id, which is reserved for the object's own id`                                                                                                                                                      |
 
 **Warnings.** A quantity read from an attribute that isn't a whole number of at least 0, once per pick, in the
 run report's warnings; the pick then chooses one object:

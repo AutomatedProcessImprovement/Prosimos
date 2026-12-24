@@ -157,7 +157,7 @@ def test_with_capacity_each_resumed_case_writes_its_own_event(tmp_path):
                            {"Carrier": carrier})
 
     [truck] = [record for record in report.message_records if record.type == "Truck"]
-    orders = {join.case: join.object_id for join in report.object_links["Orders"][0] if join.object_type == "order"}
+    orders = {join.case_id: join.object_id for join in report.object_links["Orders"][0] if join.object_type == "order"}
     assert [(own, time, links) for own, time, _, links in _of(events, "Truck at the dock")] == [
-        (orders[claimer.object_id], _at(START.replace(minute=30)), []) for claimer in truck.claimers]
+        (orders[claimer.case_id], _at(START.replace(minute=30)), []) for claimer in truck.claimers]
     assert len(truck.claimers) == 2

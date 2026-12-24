@@ -132,7 +132,7 @@ Quantity defaults to 1. Its five forms are a non-negative whole number, an inclu
 `{"between": [0, 3]}`, relative weights such as `{"weights": {"0": 1, "2": 3}}`, a case attribute such as
 `{"case_attribute": "count"}`, or one object per list entry as in `{"list": "items", "as": "item"}`.
 Range bounds and weighted counts are non-negative whole numbers. Weights must be non-negative with at least
-one positive weight. Attribute and list names must be non-empty, and `as` reserves `object_id` and `index`.
+one positive weight. Attribute and list names must be non-empty, and `as` reserves `index`.
 
 The `attributes` setting maps each attribute name to its source. For a drawn attribute, use the same `type` and
 `values` as a process `case_attributes` entry. The map key supplies its `name`. For example,
@@ -327,10 +327,10 @@ The CSV log stays a log of tasks: message events are only in the OCEL file.
 | `quotes`           | per quote type, how often each outcome came: `accepted`, `declined`, `canceled`, `cancel_too_late`, `modified_accepted`, `modified_declined`, `declined_as_second`                                                       |
 | `broken_promises`  | per quote type: `count` of the portions that moved on after their quote's `ready_by`, `average_late`, `most_late`; `undelivered`, the portions past their `ready_by` not moved on by the end, `most_overdue` (see below) |
 
-A `StalledCase` has `object_id` (e.g. `order-1`), `event_id` (the catch event it waits at, or the
-event-based gateway for a case waiting in a race, reported once with the types of all its message
-branches), `message_types` (the types it waits for: any one of them resumes it), `waiting_since`, and
-`collected` of `needed` (how many messages it had collected there of the ones it needed; more than one
+A `StalledCase` has `case_id` (the case's number, as in the CSV log's `case_id` column), `event_id` (the
+catch event it waits at, or the event-based gateway for a case waiting in a race, reported once with the types of
+all its message branches), `message_types` (the types it waits for: any one of them resumes it), `waiting_since`,
+and `collected` of `needed` (how many messages it had collected there of the ones it needed; more than one
 with `collect`, see [messaging.md](messaging.md)). The "discarded by every recipient" warning appears even when the discard
 is expected, for example a shipment for an order that was canceled.
 
@@ -348,7 +348,7 @@ counted. The engines say when each portion moved on in `finish()`; durations are
 and took each message, and hands them over in `finish()`, at the end of the run; the orchestrator joins
 them on the message id only then. Nothing it decides during the run uses them, so engines stay black
 boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
-`claimers`, each a `CaseElement` (`process`, `object_id`, `element_id`, and for the OCEL output its event's
+`claimers`, each a `CaseElement` (`process`, `case_id`, `element_id`, and for the OCEL output its event's
 `activity`, `at`, the moment it sent or took the message, and `enabled`, when its case reached the element):
 
 - **publishers**: the case and the throw or end event that published it; with `fan_in`, every case that
@@ -357,7 +357,7 @@ boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publish
   waiting case and that catch event; with `capacity`, every case the message resumed; with `collect`,
   the collecting case, once for each message it claimed. A message that was discarded or never claimed
   has no claimers.
-- **quotes**: a reply's publisher is the orchestrator (`process` `orchestrator`, with no object or element) and
+- **quotes**: a reply's publisher is the orchestrator (`process` `orchestrator`, `case_id` null, no element) and
   its claimer the case that caught it; a quote's or modify's claimers are the items that took its lines, at the
   moment their portion moved on, so the OCEL links each item to the order as for an ordinary message. A case that
   ends with an open quote publishes its cancel where it ended, at the end event (or the terminate end event, or
@@ -459,7 +459,7 @@ like any message, in the same step; the requester catches them with a condition 
 the orchestrator under that name`). A quote without lines is accepted at once, ready by its own time, with
 `portions` 0 and a warning (`ItemQuote m1 from Sales has no lines`).
 
-The reply's `request` is the ID of the quote's named single object, or the case's `object_id` by default.
+The reply's `request` is the ID of the quote's named single object.
 
 **The book.** The orchestrator keeps each quote by its requesting process, the requester's object, and the quote
 type: its state, its limit date, and which member holds each line, booked by which message. It never learns that

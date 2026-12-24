@@ -39,15 +39,16 @@ def test_a_modify_after_a_decline_is_accepted_against_the_original_date(tmp_path
 
     report, _ = run(tmp_path, change, model=_told_then_asks_again)
 
-    assert messages(report, "Sales-0")[2] == (at("09:50") + AFTER_TIES, "QuoteCanceled", None)
+    assert messages(report, ("Sales", 0))[2] == (at("09:50") + AFTER_TIES, "QuoteCanceled", None)
     limit = at("09:40") + 3 * HOUR
-    assert messages(report, "Sales-1")[:5] == [(at("09:40"), "ItemQuote", ["MacBook"]),
-                                               (at("09:40"), "QuoteDeclined", at("13:00")),
-                                               (at("09:55"), "QuoteModified", ["MacBook"]),
-                                               (at("09:55"), "QuoteAccepted", at("10:00")),
-                                               (at("10:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0"]))]
+    assert messages(report, ("Sales", 1))[:5] == [(at("09:40"), "ItemQuote", ["MacBook"]),
+                                                  (at("09:40"), "QuoteDeclined", at("13:00")),
+                                                  (at("09:55"), "QuoteModified", ["MacBook"]),
+                                                  (at("09:55"), "QuoteAccepted", at("10:00")),
+                                                  (at("10:15"), "Shipment",
+                                                   ("TartuWarehouse", [("TartuWarehouse", 0)]))]
     assert at("13:00") > limit >= at("10:00")
-    assert taken(report) == [(at("10:00"), "TartuWarehouse", "TartuWarehouse-0", "QuoteModified", "Sales-1")]
+    assert taken(report) == [(at("10:00"), "TartuWarehouse", 0, "QuoteModified", ("Sales", 1))]
     assert outcomes(report, accepted=1, declined=1, canceled=1, modified_accepted=1)
 
 
@@ -74,14 +75,14 @@ def test_a_case_ended_by_a_terminate_end_event_cancels_its_quote_automatically(t
 
     report, _ = run(tmp_path, change, model=_withdraws)
 
-    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
-                                           (at("09:10"), "QuoteAccepted", at("20:00")),
-                                           (at("11:00"), "QuoteCanceled", None)]
+    assert messages(report, ("Sales", 0)) == [(at("09:10"), "ItemQuote", ["MacBook", "MacBook"]),
+                                              (at("09:10"), "QuoteAccepted", at("20:00")),
+                                              (at("11:00"), "QuoteCanceled", None)]
     [cancel] = [record for record in report.message_records if record.type == "QuoteCanceled"]
     assert [publisher.element_id for publisher in cancel.publishers] == ["Withdrawn"]
     assert taken(report) == []
-    assert [(case.object_id, case.waiting_since) for process, case in report.stalled
-            if process == "TartuWarehouse"] == [("TartuWarehouse-0", at("10:00")), ("TartuWarehouse-1", at("20:00"))]
+    assert [(case.case_id, case.waiting_since) for process, case in report.stalled
+            if process == "TartuWarehouse"] == [(0, at("10:00")), (1, at("20:00"))]
     assert outcomes(report, accepted=1, canceled=1) and report.broken_promises == {"ItemQuote": ON_TIME}
 
 
@@ -107,11 +108,11 @@ def test_an_order_that_quotes_again_after_delivery_replaces_its_quote_and_the_fi
 
     report, rows = run(tmp_path, change, seed=2, model=_orders_again)
 
-    assert messages(report, "Sales-0") == [
+    assert messages(report, ("Sales", 0)) == [
         (at("09:10"), "ItemQuote", ["MacBook", "MacBook"]), (at("09:10"), "QuoteAccepted", at("10:30")),
-        (at("11:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-0", "TartuWarehouse-1"])),
+        (at("11:15"), "Shipment", ("TartuWarehouse", [("TartuWarehouse", 0), ("TartuWarehouse", 1)])),
         (at("11:30"), "ItemQuote", ["MacBook", "MacBook"]), (at("11:30"), "QuoteAccepted", at("13:00")),
-        (at("13:15"), "Shipment", ("TartuWarehouse", ["TartuWarehouse-2", "TartuWarehouse-3"])),
+        (at("13:15"), "Shipment", ("TartuWarehouse", [("TartuWarehouse", 2), ("TartuWarehouse", 3)])),
         (at("13:20"), "QuoteCanceled", None)]
     assert ended(rows, "TartuWarehouse", "1", "Make item") == at("11:00")
     assert outcomes(report, accepted=2)
@@ -150,24 +151,24 @@ def test_ordinary_orders_wait_for_items_no_quote_holds(tmp_path):
 
     report, rows = run(tmp_path, change)
 
-    assert messages(report, "Sales-0") == [(at("09:10"), "ItemQuote", ["MacBook"] * 3),
-                                           (at("09:10"), "QuoteAccepted", at("14:00")),
-                                           (at("13:00") + AFTER_TIES, "QuoteCanceled", None)]
+    assert messages(report, ("Sales", 0)) == [(at("09:10"), "ItemQuote", ["MacBook"] * 3),
+                                              (at("09:10"), "QuoteAccepted", at("14:00")),
+                                              (at("13:00") + AFTER_TIES, "QuoteCanceled", None)]
     case_of = {purchase: case for case, purchase in created(report, "Counter", "purchase").items()}
     asked = {message.id: (case_of[message.attributes["purchase"]], message.time) for message in report.published
              if message.type == "ItemAsked"}
-    assert sorted(asked.values()) == [("Counter-0", at("10:30")), ("Counter-1", at("11:30"))]
+    assert sorted(asked.values()) == [(("Counter", 0), at("10:30")), (("Counter", 1), at("11:30"))]
     assert ended(rows, "TartuWarehouse", "1", "Make item") == at("12:00")
-    assert sorted((asked[record.message_id][0], claimer.object_id) for record in report.message_records
+    assert sorted((asked[record.message_id][0], (claimer.process, claimer.case_id)) for record in report.message_records
                   if record.message_id in asked for claimer in record.claimers) == [
-        ("Counter-0", "TartuWarehouse-0"), ("Counter-1", "TartuWarehouse-1")]
+        (("Counter", 0), ("TartuWarehouse", 0)), (("Counter", 1), ("TartuWarehouse", 1))]
     assert taken(report) == []
     made_by = item_cases(report)
     assert [(message.time, case_of[message.attributes["purchase"]],
              [made_by[item] for item in message.attributes["item"]])
             for message in report.published if message.type == "Shipment"] == [
-        (at("13:15") + AFTER_TIES, "Counter-0", ["TartuWarehouse-0"]),
-        (at("13:15") + AFTER_TIES, "Counter-1", ["TartuWarehouse-1"])]
+        (at("13:15") + AFTER_TIES, ("Counter", 0), [("TartuWarehouse", 0)]),
+        (at("13:15") + AFTER_TIES, ("Counter", 1), [("TartuWarehouse", 1)])]
     assert outcomes(report, accepted=1, canceled=1)
 
 
@@ -187,8 +188,8 @@ def test_a_quote_without_within_is_a_backorder_accepted_however_far_its_ready_by
     report, _ = run(tmp_path, change)
 
     reply = "QuoteDeclined" if within else "QuoteAccepted"
-    assert messages(report, "Sales-1")[:2] == [(at("10:10"), "ItemQuote", ["MacBook"]),
-                                               (at("10:10"), reply, at("10:00") + 2 * DAY)]
+    assert messages(report, ("Sales", 1))[:2] == [(at("10:10"), "ItemQuote", ["MacBook"]),
+                                                  (at("10:10"), reply, at("10:00") + 2 * DAY)]
     if not within:
-        assert messages(report, "Sales-1")[2] == (at("10:15") + 2 * DAY, "Shipment",
-                                                  ("TartuWarehouse", ["TartuWarehouse-1"]))
+        assert messages(report, ("Sales", 1))[2] == (at("10:15") + 2 * DAY, "Shipment",
+                                                     ("TartuWarehouse", [("TartuWarehouse", 1)]))

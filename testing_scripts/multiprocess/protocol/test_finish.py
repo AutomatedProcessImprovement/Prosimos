@@ -73,7 +73,7 @@ def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_a
     report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     reached = next(_time(row[4]) for row in log.rows if row[0] == 1 and row[1] == "Take order")
-    assert report.stalled == [("Sales", StalledCase(report.object_links["Sales"][0][1].case, "Catch_Shipment", ["Shipment"], reached))]
+    assert report.stalled == [("Sales", StalledCase(report.object_links["Sales"][0][1].case_id, "Catch_Shipment", ["Shipment"], reached))]
 
 
 def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
@@ -87,8 +87,8 @@ def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
 
     report = orchestrate({"Sales": sales}, None, 1)
 
-    assert [(process, case.object_id, case.message_types) for process, case in report.stalled] == [
-        ("Sales", report.object_links["Sales"][0][0].case, ["Delay", "Shipment"])]
+    assert [(process, case.case_id, case.message_types) for process, case in report.stalled] == [
+        ("Sales", report.object_links["Sales"][0][0].case_id, ["Delay", "Shipment"])]
 
 
 def test_a_warning_raised_inside_an_engine_appears_in_the_run_report_under_its_name(tmp_path):

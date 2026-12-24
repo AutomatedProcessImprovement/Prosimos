@@ -11,7 +11,7 @@ from prosimos.orchestration.config import check_no_orchestrator, checked_consume
 from prosimos.orchestration.load_balancing import offer_order
 from prosimos.orchestration.quotes import OUTCOMES, QuoteBook, broken_promises
 from prosimos.orchestration.output import plain
-from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CaseObject, CreatedObject, EngineReport,
+from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CreatedObject, EngineReport,
                                             JoinedObject, Message, MessageRecord, QuoteKind, SimulationEngine,
                                             StalledCase, Verdict)
 from prosimos.orchestration.random_generators import generators
@@ -31,8 +31,6 @@ class RunReport:
     stalled: List[Tuple[str, StalledCase]] = field(default_factory=list)  # (process, case) from finish()
     engine_warnings: List[Tuple[str, str]] = field(default_factory=list)  # (process, warning) from finish()
     message_records: List[MessageRecord] = field(default_factory=list)  # per message, joined after finish()
-    # (process, object) for every case, from finish(); for the OCEL output's catalogue objects, not in to_dict()
-    objects: List[Tuple[str, CaseObject]] = field(default_factory=list)
     # process -> the element id of each row of its log, in order, from finish(); for the OCEL output only
     logged_elements: Dict[str, List[str]] = field(default_factory=dict)
     quotes: Dict[str, Dict[str, int]] = field(default_factory=dict)  # quote type -> how often each of OUTCOMES
@@ -75,7 +73,7 @@ class RunReport:
             "unclaimed": [{"group": group, "message": message.id} for group, message in self.unclaimed],
             "discarded_counts": [{"type": message_type, "process": process, "count": count}
                                  for (message_type, process), count in self.discarded_counts.items()],
-            "stalled": [{"process": process, "object_id": case.object_id, "event_id": case.event_id,
+            "stalled": [{"process": process, "case_id": case.case_id, "event_id": case.event_id,
                          "message_types": case.message_types, "waiting_since": when(case.waiting_since),
                          "collected": case.collected, "needed": case.needed}
                         for process, case in self.stalled],
@@ -254,7 +252,6 @@ def orchestrate(
             raise TypeError(f"{name}.finish() must return an EngineReport, got {engine_report!r}")
         report.stalled.extend((name, case) for case in engine_report.stalled)
         report.engine_warnings.extend((name, warning) for warning in engine_report.warnings)
-        report.objects.extend((name, case_object) for case_object in engine_report.objects)
         report.created_objects.extend(engine_report.created_objects)
         if engine_report.link_events is not None:
             report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
@@ -268,7 +265,7 @@ def orchestrate(
             claimers[side.message_id].append(_case_element(name, side))
     for message in report.published:  # the replies to quotes
         if message.source == ORCHESTRATOR:
-            publishers[message.id].append(CaseElement("", "", process=ORCHESTRATOR))
+            publishers[message.id].append(CaseElement(None, "", process=ORCHESTRATOR))
     report.message_records = [MessageRecord(message.id, message.type, publishers[message.id], claimers[message.id])
                               for message in report.published]
     late, overdue = broken_promises(quote_book, moved, report.executed[-1][0] if report.executed else None)

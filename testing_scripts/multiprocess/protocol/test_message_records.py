@@ -28,7 +28,7 @@ def _records(report, message_type):
 
 def _where(element):
     """(process, case id, element id) of a publisher or claimer, or None."""
-    return None if element is None else (element.process, element.object_id, element.element_id)
+    return None if element is None else (element.process, element.case_id, element.element_id)
 
 
 def _publishers(records):
@@ -40,7 +40,7 @@ def _claimers(records):
 
 
 def _cases(report, process):
-    return list(dict.fromkeys(join.case for join in report.object_links[process][0]))
+    return list(dict.fromkeys(join.case_id for join in report.object_links[process][0]))
 
 
 def verdicts_run():
@@ -79,7 +79,7 @@ def test_a_race_branch_records_the_waiting_case_at_its_catch_event():
     assert _publishers(records) == [("Sales", _cases(report, "Sales")[0], "Throw_Shipped")] * 3
     messages = {message.id: message for message in report.published}
     # Shipped for item i goes to the item case started by ItemOrdered i, at its race branch
-    started_by_index = {messages[r.message_id].attributes["index"]: r.claimers[0].object_id
+    started_by_index = {messages[r.message_id].attributes["index"]: r.claimers[0].case_id
                         for r in _records(report, "ItemOrdered")}
     assert _claimers(records) == [
         [("Picking", started_by_index[messages[record.message_id].attributes["index"]], "Catch_Shipped")]
@@ -92,7 +92,7 @@ def test_a_catch_event_records_the_waiting_case():
     records = _records(report, "Shipment")
     assert records  # with this seed, warehouses ship orders
     # the Sales case that created each order
-    case_of = {join.object_id: join.case for join in report.object_links["Sales"][0] if join.object_type == "order"}
+    case_of = {join.object_id: join.case_id for join in report.object_links["Sales"][0] if join.object_type == "order"}
     for record in records:
         messages = {message.id: message for message in report.published}
         order = messages[record.message_id].attributes["order"]
@@ -145,7 +145,7 @@ def test_the_records_are_in_the_report_as_json():
     # The throw and the message start write separate events at the same time.
     placed = (START + timedelta(minutes=10)).isoformat()
     assert first == {"message": report.published[0].id, "type": "ItemOrdered",
-                     "publishers": [{"process": "Sales", "object_id": _cases(report, "Sales")[0], "element_id": "Throw_Items",
+                     "publishers": [{"process": "Sales", "case_id": _cases(report, "Sales")[0], "element_id": "Throw_Items",
                                      "activity": "Items ordered", "at": placed, "enabled": placed}],
-                     "claimers": [{"process": "Picking", "object_id": _cases(report, "Picking")[0], "element_id": "Start_Item",
+                     "claimers": [{"process": "Picking", "case_id": _cases(report, "Picking")[0], "element_id": "Start_Item",
                                    "activity": "Item ordered", "at": placed, "enabled": placed}]}

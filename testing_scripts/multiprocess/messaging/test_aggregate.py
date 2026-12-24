@@ -13,6 +13,7 @@ from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from testing_scripts.multiprocess.messaging.claimed_values import claimed_values, history
 from testing_scripts.multiprocess.messaging.test_append import collect_order
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON, START, at
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
@@ -33,32 +34,28 @@ def settings_with(tmp_path, aggregate, change=lambda settings: None):
 
 def aggregate_items(tmp_path, sent, aggregate):
     """A package sent an ItemPicked with each of sent's attributes by a Picking engine at 09:00, 09:10, ...; the
-    report and the CSV log."""
+    report, the CSV log, and the package's values after each claim (see claimed_values)."""
     picking = ScriptedEngine("Picking")
     for minutes, attributes in zip(range(0, 60, 10), sent):
         picking.publish_at(at(f"09:{minutes:02}"), "ItemPicked", **attributes)
     spec = ProcessSpec("Packages", PACKAGES, settings_with(tmp_path, aggregate))
     config = SimulationConfig(one_organization([spec]),
                               START, 1, extra_processes=["Picking"])
-    report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Picking": picking},
-                                         ocel_out_path=tmp_path / "log.json")
-    return report, pd.read_csv(tmp_path / "log.csv")
-
-
-def aggregate_history(report, attribute):
-    return [(value, time.strftime("%H:%M")) for process, case_object in report.objects if process == "Packages"
-            for name, value, time in case_object.attributes if name == attribute]
+    with claimed_values("Packages") as claims:
+        report = run_multiprocess_simulation(config, tmp_path / "log.csv", {"Picking": picking},
+                                             ocel_out_path=tmp_path / "log.json")
+    return report, pd.read_csv(tmp_path / "log.csv"), claims
 
 
 WEIGHTS = [{"weight": 0.8}, {"weight": 2.1}, {"weight": 1.2}]
 
 
 def test_a_package_of_items_weighing_1_2_0_8_and_2_1_weighs_4_1(tmp_path):
-    report, _ = aggregate_items(tmp_path, WEIGHTS, {"weight": {"sum": "weight"}})
+    _, _, claims = aggregate_items(tmp_path, WEIGHTS, {"weight": {"sum": "weight"}})
 
     # at every claim, the first at the start event. The sum is rounded once, at the end: added one by one,
     # 0.8 + 2.1 + 1.2 is 4.1000000000000005 (0.8 + 2.1 is 2.9000000000000004 either way)
-    assert aggregate_history(report, "weight") == [(0.8, "09:00"), (pytest.approx(2.9), "09:10"), (4.1, "09:20")]
+    assert history(claims, "weight") == [(0.8, "09:00"), (pytest.approx(2.9), "09:10"), (4.1, "09:20")]
 
 
 @pytest.mark.parametrize("function, values", [
@@ -67,16 +64,17 @@ def test_a_package_of_items_weighing_1_2_0_8_and_2_1_weighs_4_1(tmp_path):
     ("max", [0.8, 2.1, 2.1]),
 ])
 def test_count_min_and_max(tmp_path, function, values):
-    report, _ = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight"}})
+    _, _, claims = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight"}})
 
-    assert aggregate_history(report, "result") == list(zip(values, ["09:00", "09:10", "09:20"]))
+    assert history(claims, "result") == list(zip(values, ["09:00", "09:10", "09:20"]))
 
 
 def test_a_sum_of_whole_numbers_is_a_whole_number(tmp_path):
-    report, _ = aggregate_items(tmp_path, [{"weight": 1}, {"weight": 2}, {"weight": 3}], {"weight": {"sum": "weight"}})
+    _, _, claims = aggregate_items(tmp_path, [{"weight": 1}, {"weight": 2}, {"weight": 3}],
+                                   {"weight": {"sum": "weight"}})
 
-    assert [type(value) for value, _ in aggregate_history(report, "weight")] == [int, int, int]
-    assert aggregate_history(report, "weight")[-1] == (6, "09:20")
+    assert [type(value) for value, _ in history(claims, "weight")] == [int, int, int]
+    assert history(claims, "weight")[-1] == (6, "09:20")
 
 
 def test_a_sum_or_count_starts_at_0_and_a_min_or_max_has_no_value_before_the_first_message(tmp_path):
@@ -97,18 +95,18 @@ def test_a_planned_case_starts_with_a_sum_of_0_too(tmp_path):
     def aggregating(settings):
         settings["messages"]["consume"][0]["aggregate"] = {"weight": {"sum": "weight"}}
 
-    report, _ = collect_order(tmp_path, WEIGHTS, aggregating)
+    _, log, claims = collect_order(tmp_path, WEIGHTS, aggregating)
 
-    assert [(value, time.strftime("%H:%M")) for process, case_object in report.objects if process == "Orders"
-            for name, value, time in case_object.attributes if name == "weight"] == [
-        (0, "09:00"), (0.8, "09:20"), (pytest.approx(2.9), "09:30"), (4.1, "09:40")]
+    # 0 at Pick, which ends before the first item comes
+    assert log.set_index("activity")["weight"]["Pick"] == 0
+    assert history(claims, "weight") == [(0.8, "09:20"), (pytest.approx(2.9), "09:30"), (4.1, "09:40")]
 
 
 @pytest.mark.parametrize("function", ["sum", "count"])
 def test_a_message_without_the_attribute_is_skipped_with_one_warning_per_event_and_attribute(tmp_path, function):
-    report, _ = aggregate_items(tmp_path, [{"weight": 0.8}, {}, {}], {"result": {function: "weight"}})
+    report, _, claims = aggregate_items(tmp_path, [{"weight": 0.8}, {}, {}], {"result": {function: "weight"}})
 
-    assert aggregate_history(report, "result")[-1] == ({"sum": 0.8, "count": 1}[function], "09:00")
+    assert [value for value, _ in history(claims, "result")] == [{"sum": 0.8, "count": 1}[function]] * 3
     assert [warning for _, warning in report.engine_warnings if "aggregate" in warning] == [
         "ItemPicked message accepted at Catch_More_Items has no weight to aggregate into result; result is left "
         "unchanged"]
@@ -117,9 +115,9 @@ def test_a_message_without_the_attribute_is_skipped_with_one_warning_per_event_a
 def test_a_value_that_is_not_a_number_is_skipped_with_one_warning_except_for_count(tmp_path):
     sent = [{"weight": 0.8}, {"weight": True}, {"weight": "light"}]
 
-    report, _ = aggregate_items(tmp_path, sent, {"total": {"sum": "weight"}, "items": {"count": "weight"}})
+    report, _, claims = aggregate_items(tmp_path, sent, {"total": {"sum": "weight"}, "items": {"count": "weight"}})
 
-    assert (aggregate_history(report, "total")[-1][0], aggregate_history(report, "items")[-1][0]) == (0.8, 3)
+    assert (history(claims, "total")[-1][0], history(claims, "items")[-1][0]) == (0.8, 3)
     assert [warning for _, warning in report.engine_warnings if "number" in warning] == [
         "ItemPicked message accepted at Catch_More_Items has weight True, which isn't a number to sum into total; "
         "total is left unchanged"]
@@ -139,7 +137,6 @@ def rejected(tmp_path, aggregate, message, change=lambda settings: None):
     ({"weight": {}}, r"aggregate 'weight' must be one function and a message attribute"),
     ({"weight": {"sum": "weight", "max": "weight"}}, r"aggregate 'weight' must be one function and a message attribute"),
     ({"weight": {"sum": 3}}, r"aggregate 'weight' must be one function and a message attribute"),
-    ({"object_id": {"sum": "weight"}}, r"'aggregate' can't set object_id"),
 ])
 def test_a_malformed_aggregate_is_rejected(tmp_path, aggregate, message):
     rejected(tmp_path, aggregate, r"messages.consume\[0\](: )?" + message)

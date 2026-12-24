@@ -38,7 +38,7 @@ class SimResource:
 
 
 class SimBPMEnv(EngineMessaging):
-    def __init__(self, sim_setup: SimDiffSetup, stat_fwriter, log_fwriter, id_prefix=None, *,
+    def __init__(self, sim_setup: SimDiffSetup, stat_fwriter, log_fwriter, *,
                  process=None, seed=None, process_number=1, id_key=None):
         self.sim_setup = sim_setup
         self.sim_resources = dict()
@@ -91,7 +91,6 @@ class SimBPMEnv(EngineMessaging):
         self.sim_setup.bpmn_graph.all_attributes = all_attributes
 
         # held effects (docs/engine-internals.md, "Effects are computed ahead of their time")
-        self.id_prefix = id_prefix or sim_setup.process_name
         self._publish_points = dict()  # event id -> the 'publish' entries for it
         for point in sim_setup.messaging.publish:
             self._publish_points.setdefault(point.event_id, []).append(point)
@@ -149,13 +148,6 @@ class SimBPMEnv(EngineMessaging):
         self._model_averages = dict()  # task id -> (its staff's calendars, its average duration)
         # (case id, event id, consume entry, since when it waited) that took the message deliver() last claimed
         self.claimed_by = []
-        self._case_attribute_names = ({attribute.name for attribute in sim_setup.case_attributes.attributes}
-                                      | {target for point in sim_setup.messaging.consume for target, _ in point.copy}
-                                      | set(self._appended) | set(self._aggregated)
-                                      | {as_name for _, _, as_name in reference_picks if as_name is not None}) - slots
-        self._case_created = dict()  # case id -> (when it was created, its case attribute values then)
-        self._only_started = dict()
-        self._copied_later = []  # (case id, attribute, value, when copied)
         self._reached = set()  # (case id, event id) of each catch event with a consume entry a case has reached
         self._warned_missing_copies = set()
         self._warned_missing_appends = set()
@@ -223,12 +215,6 @@ class SimBPMEnv(EngineMessaging):
         if self._reference_picks:  # after the 'with' values, which read each reference's own picks
             self._join_picked(p_case, sim_setup.bpmn_graph.all_attributes.setdefault(p_case, {}),
                               start_event or sim_setup.bpmn_graph.starting_event, enabled_datetime)
-        case_values = sim_setup.bpmn_graph.all_attributes.get(p_case, {})
-        self._case_created[p_case] = (enabled_datetime, {name: value for name, value in case_values.items()
-                                                         if name in self._case_attribute_names})
-        self._only_started[p_case] = tuple(
-            target for target in self._starting_values()
-            if target in self._aggregated and (p_case, target) not in self._aggregated_values)
         for task in enabled_tasks:
             task_id = task.task_id
             self.events_queue.append_event(
@@ -289,7 +275,7 @@ class SimBPMEnv(EngineMessaging):
                     and self._race_step(c_event)):
                 return
             if c_event.task_id in self._consume_points and c_event.parked_event is None:
-                self._start_fresh(c_event.p_case, c_event.task_id, c_event.enabled_datetime)
+                self._start_fresh(c_event.p_case, c_event.task_id)
                 needed = self._needed(c_event.p_case, c_event.task_id)
                 most = self._most(c_event.p_case, c_event.task_id, needed)
                 if most > 0:

@@ -87,7 +87,6 @@ def test_a_start_condition_may_use_source(tmp_path):
 
 
 @pytest.mark.parametrize("copy, reason", [
-    ({"object_id": "order_id"}, "'copy' can't set object_id, which is reserved"),
     (["order_id"], "'copy' must map case attribute names to message attribute names"),
     ({"order_id": ""}, "'copy' must map case attribute names to message attribute names"),
 ])

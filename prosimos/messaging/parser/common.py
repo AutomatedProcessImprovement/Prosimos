@@ -6,12 +6,12 @@ from datetime import timedelta
 
 from prosimos.exceptions import InvalidSimScenarioException
 
-RESERVED_LIST_NAMES = ("object_id", "index")
+RESERVED_LIST_NAMES = ("index",)
 PERIODS = ("weeks", "days", "hours")  # of a deadline, and of a catalogue change
-# what each multiplicity counts, its least number, and why object_id and index are reserved for its as
+# what each multiplicity counts, its least number, and why index is reserved for its as
 MULTIPLICITIES = {
-    "fan_out": ("message", 0, "object_id is the publishing object's id and index the message's number"),
-    "quantity": ("line", 1, "object_id is the requesting object's id, and index isn't available on quotes")}
+    "fan_out": ("message", 0, "index is the message's number"),
+    "quantity": ("line", 1, "index isn't available on quotes")}
 
 
 def is_number(value):

@@ -55,7 +55,7 @@ def items(report):
 
 
 def item_cases(report):
-    return {join.object_id: join.case for join in report.object_links["Warehouse"][0] if join.object_type == "item"}
+    return {join.object_id: join.case_id for join in report.object_links["Warehouse"][0] if join.object_type == "item"}
 
 
 def publish_for(sender, when, message_type, engine, case=0, kind="order", **attributes):
@@ -106,7 +106,7 @@ def quote_settings(tmp_path, model, quantity=1):
 
 
 def order_cases(report):
-    return [join.case for join in report.object_links["Orders"][0] if join.object_type == "order"]
+    return [join.case_id for join in report.object_links["Orders"][0] if join.object_type == "order"]
 
 
 def warehouse_spec(bpmn, json_path, cases):

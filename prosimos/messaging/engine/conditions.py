@@ -15,8 +15,6 @@ class Conditions:
             return False
         if term.case_attribute is None:
             compared_with = term.value
-        elif term.case_attribute == "object_id":
-            compared_with = self.object_id(p_case)
         else:
             case_values = self.sim_setup.bpmn_graph.get_all_attributes(p_case)
             if term.case_attribute not in case_values:
@@ -54,14 +52,14 @@ class Conditions:
 
     def _could_match(self, condition, values):
         """Whether an unfinished case, or one a start message may still create, could accept the message.
-        Fixed values, case ids and objects exclusive to their creators can be decided now."""
+        Fixed values and objects exclusive to their creators can be decided now."""
         unfinished = self._unfinished
         future_cases = self.sim_setup.messaging.started_by_messages
         if condition is None:
             return bool(unfinished) or future_cases
         for alternative in condition:
-            decided = [term for term in alternative if term.case_attribute in (None, "object_id")
-                       or self._only_creators_can_match(term, values)]
+            decided = [term for term in alternative
+                       if term.case_attribute is None or self._only_creators_can_match(term, values)]
             if any(all(self._term_holds(term, values, p_case) for term in decided) for p_case in unfinished):
                 return True
             if future_cases and all(self._term_could_hold_for_a_future_case(term, values) for term in decided):
@@ -69,16 +67,8 @@ class Conditions:
         return False
 
     def _term_could_hold_for_a_future_case(self, term, values):
-        """For a case a start message may still create: '=' on object_id holds only for an id numbered at least
-        the cases so far; any other comparison might hold."""
+        """For a case a start message may still create, a decided term: a fixed value holds as for any case; an
+        object exclusive to its creators can't be held, since every possible creator already exists."""
         if term.case_attribute is None:
             return self._term_holds(term, values, None)
-        if term.case_attribute in self.object_type_names:
-            return False  # every possible creator already exists
-        if term.attribute not in values:
-            return False
-        if term.comparison != "=":
-            return True
-        prefix, _, number = str(values[term.attribute]).rpartition("-")
-        return (prefix == self.id_prefix and number.isdigit() and str(int(number)) == number
-                and int(number) >= len(self.log_info.trace_list))
+        return False

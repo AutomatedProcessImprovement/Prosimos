@@ -64,8 +64,8 @@ def test_a_package_of_3_items_publishes_packed_to_each_and_each_item_gets_exactl
         ("10:00", {"package": packages[1], "index": 2, "item_id": items[4]}),
         ("10:00", {"package": packages[1], "index": 3, "item_id": items[5]})]
     item_of = {message.id: message.attributes["item_id"] for message in report.published if message.type == "Packed"}
-    cases = {join.object_id: join.case for join in report.object_links["Items"][0]}
-    assert sorted((item_of[record.message_id], [claimer.object_id for claimer in record.claimers])
+    cases = {join.object_id: join.case_id for join in report.object_links["Items"][0]}
+    assert sorted((item_of[record.message_id], [claimer.case_id for claimer in record.claimers])
                   for record in report.message_records if record.type == "Packed") == sorted(
         (item, [cases[item]]) for item in items)
     assert report.stalled == [] and report.engine_warnings == []
@@ -133,9 +133,9 @@ def test_a_fan_out_over_a_list_without_as_is_rejected(tmp_path):
     _rejected(tmp_path, {"list": "item_ids"}, r"'fan_out' over a list needs 'as'")
 
 
-@pytest.mark.parametrize("name", ["object_id", "index"])
-def test_as_equal_to_a_reserved_name_is_rejected(tmp_path, name):
-    _rejected(tmp_path, {"list": "item_ids", "as": name}, rf"'fan_out' as can't be {name}, which is reserved")
+def test_as_equal_to_a_reserved_name_is_rejected(tmp_path):
+    _rejected(tmp_path, {"list": "item_ids", "as": "index"}, r"'fan_out' as can't be index, which is reserved: index "
+                                                             r"is the message's number")
 
 
 @pytest.mark.parametrize("fan_out, message", [

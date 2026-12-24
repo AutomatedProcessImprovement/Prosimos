@@ -20,13 +20,14 @@
     {"name": "city", "type": "discrete",
      "values": [{"key": "Tartu", "value": 0.4}, {"key": "Tallinn", "value": 0.3}, {"key": "Tapa", "value": 0.2}, {"key": "Pärnu", "value": 0.1}]}
   ],
+  "objects": {"order": {"created_by": "Start", "single": true}},
   "messages": {
     "consume": [
       {"event_id": "Catch_Shipment", "type": "Shipment",
-       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "object_id"}]],
-       "copy": {"shipment_id": "object_id", "shipped_by": "source"}},
+       "condition": [[{"attribute": "order_id", "comparison": "=", "case_attribute": "order"}]],
+       "copy": {"shipment_id": "shipment", "shipped_by": "source"}},
       {"event_id": "Catch_Delivered", "type": "Delivered",
-       "condition": [[{"attribute": "object_id", "comparison": "=", "case_attribute": "shipment_id"},
+       "condition": [[{"attribute": "shipment", "comparison": "=", "case_attribute": "shipment_id"},
                       {"attribute": "source", "comparison": "=", "case_attribute": "shipped_by"}]]}
     ]
   }

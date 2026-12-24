@@ -22,10 +22,10 @@ def read_attributes(entry, where, declared):
               f"on the same entry")
     fan_out = entry.get("fan_out")
     # (a reserved as is reported by read_multiplicity)
-    if isinstance(fan_out, dict) and fan_out.get("as") in attributes and fan_out["as"] not in ("object_id", "index"):
+    if isinstance(fan_out, dict) and fan_out.get("as") in attributes and fan_out["as"] != "index":
         fail(f"{where}: {fan_out['as']!r} is both in 'attributes' and fan_out's 'as': each message carries its own "
               f"entry of {fan_out.get('list')} under that name, so it can't also carry the case's attribute")
-    unknown = [name for name in attributes if name not in ("object_id", "index") and name not in declared]
+    unknown = [name for name in attributes if name != "index" and name not in declared]
     if unknown:
         fail(f"{where}: {', '.join(map(repr, unknown))} not declared as a case, global or event attribute")
     return tuple(attributes)
@@ -33,7 +33,7 @@ def read_attributes(entry, where, declared):
 
 def read_fan_in(entry, where, declared, object_attributes=(), object_types=()):
     """A publish entry with fan_in: e.g. {"fan_in": {"case_attribute": "items"}, "same": ["order_id"],
-    "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}."""
+    "attributes": ["order_id", {"item_ids": "item_id"}, {"total_weight": {"sum": "weight"}}]}."""
     if "fan_out" in entry:
         fail(f"{where}: fan_in and fan_out can't be combined on one entry: one turns several cases into one "
               f"message, the other one case into several messages")
@@ -114,9 +114,6 @@ def _fan_in_attributes(entry, where, declared, same):
     sources = [source for _, source in gathered] + [source for _, _, source, _ in computed]
     if "index" in names + sources:
         fail(f"{where}: 'index' numbers the messages of a fan_out, but a fan-in entry sends one message per group")
-    if "object_id" in names:
-        fail(f"{where}: a fan-in message can't carry object_id: it has several publishers. Send their ids as a "
-              f"list, e.g. {{\"item_ids\": \"object_id\"}}")
     repeated = sorted(name for name, times in Counter(names).items() if times > 1)
     if repeated:
         fail(f"{where}: 'attributes' sends {', '.join(map(repr, repeated))} more than once")
@@ -127,7 +124,7 @@ def _fan_in_attributes(entry, where, declared, same):
         fail(f"{where}: {', '.join(map(repr, differing))} {reason}: send it as a list, "
               f"{{<name>: \"{differing[0]}\"}}, or a function over the members, {{<name>: {{\"sum\": "
               f"\"{differing[0]}\"}}}}")
-    undeclared = [source for source in sources if source != "object_id" and source not in declared]
+    undeclared = [source for source in sources if source not in declared]
     if undeclared:
         fail(f"{where}: {', '.join(map(repr, undeclared))} not declared as a case, global or event attribute")
     return tuple(plain), tuple(gathered), tuple(computed)

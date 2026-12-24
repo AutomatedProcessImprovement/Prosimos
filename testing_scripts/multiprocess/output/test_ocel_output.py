@@ -306,7 +306,7 @@ _TYPES = {"Sales": "order", "Warehouse": "item", "Packaging": "package"}
 
 def _task_objects(report):
     """Match CSV case numbers and OCEL task links through the object created by each process."""
-    return {(process, int(join.case.rsplit("-", 1)[1])): join.object_id
+    return {(process, join.case_id): join.object_id
             for process, kind in _TYPES.items() for join in report.object_links[process][0]
             if join.object_type == kind}
 

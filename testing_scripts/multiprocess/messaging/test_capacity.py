@@ -108,7 +108,7 @@ def test_a_truck_that_finds_none_is_pending_and_resumes_the_first_order_to_arriv
 
     assert [(process, time) for _, process, time in report.claims] == [("Orders", at("09:01"))]
     assert log.loaded() == {0: at("09:01")}
-    assert [case.object_id for _, case in report.stalled] == [order_cases(report)[1]]
+    assert [case.case_id for _, case in report.stalled] == [order_cases(report)[1]]
 
 
 def test_capacity_can_be_read_from_the_message(tmp_path):

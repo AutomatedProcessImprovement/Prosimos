@@ -51,8 +51,8 @@ def _customers(report):
     """Case id -> the customer its repair copied."""
     customer = {made.id: dict((name, value) for name, value, _ in made.attributes).get("customer")
                 for made in report.created_objects}
-    # the log names a case by its number, the joins by its name ending in that number
-    return {join.case.rsplit("-", 1)[1]: customer[join.object_id] for join in report.object_links["Repairs"][0]}
+    # the log and the joins name a case by its number, the log as text
+    return {str(join.case_id): customer[join.object_id] for join in report.object_links["Repairs"][0]}
 
 
 def test_a_process_may_have_several_start_events(tmp_path):

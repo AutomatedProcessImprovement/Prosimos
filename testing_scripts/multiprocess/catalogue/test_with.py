@@ -47,10 +47,10 @@ def test_a_plain_name_copies_the_attribute_and_may_rename_it(tmp_path):
                                  organizations=one_organization([dataclasses.replace(loans, references=(reference,))],
                                                                 config.catalogue))
 
-    report, _, _ = run(config, tmp_path)
+    _, log, _ = run(config, tmp_path)
 
     rated = {obj.id: dict(obj.attributes) for obj in RATED}
-    values = starting_values(report, "Loans").values()
+    values = starting_values(log, "Loans").values()
     assert len(values) == 200
     assert all(case["segment"] == rated[case["buyer"]]["segment"]
                and case["credit"] == rated[case["buyer"]]["limit"] and "limit" not in case for case in values)
@@ -115,17 +115,16 @@ def priced_run(tmp_path_factory):
 def test_every_order_starts_with_the_sum_of_its_products_prices(priced_run):
     report, log, _ = priced_run
 
-    products, prices = at_creation(report, "Sales", "products"), at_creation(report, "Sales", "price")
-    dearest = at_creation(report, "Sales", "dearest")
+    products, prices = at_creation(log, "Sales", "products"), at_creation(log, "Sales", "price")
+    dearest = at_creation(log, "Sales", "dearest")
 
     assert len(products) == 100
     assert any(len(set(picked)) < len(picked) for picked in products.values())  # some order repeats a product
     assert all(prices[order] == pytest.approx(sum(PRICE[product] for product in products[order]))
                and dearest[order] == max(PRICE[product] for product in products[order]) for order in products)
     # a normal case value from then on: a column of the log
-    sales = log[log["process"] == "Sales"].groupby("case_id").first()
-    prices_by_number = {int(case.rsplit("-", 1)[1]): price for case, price in prices.items()}
-    assert all(value == pytest.approx(prices_by_number[case]) for case, value in sales["price"].items())
+    sales = log[log["process"] == "Sales"]
+    assert all(value == pytest.approx(prices[case]) for case, value in zip(sales["case_id"], sales["price"]))
 
 
 def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path, priced_run):

@@ -201,18 +201,6 @@ def test_a_message_for_a_finished_case_is_discarded():
     assert engine.deliver(shipment(held(engine, 1)), at("13:00")) is Verdict.CLAIMED  # case 1 still waits
 
 
-@pytest.mark.parametrize("message", [
-    shipment("Sales-7"),  # no such case
-    shipment("Billing-0"),  # a case of another process
-    Message("Shipment", {}, source="Warehouse"),  # no order_id at all
-])
-def test_a_message_no_case_can_ever_accept_is_discarded(message):
-    engine, _ = _sales(2, json_path=f"{ASSETS}/sales.json")
-    _run_until_idle(engine)
-
-    assert engine.deliver(message, at("12:00")) is Verdict.DISCARDED
-
-
 def _second_branch(*tasks, or_split=False):
     """Settings for the models where a second branch runs tasks (task id, seconds) while the case waits."""
     def change(settings):
@@ -260,15 +248,6 @@ def test_an_or_join_after_a_waiting_branch_waits_for_it(tmp_path):
     _run_until_idle(engine)
 
     assert log.times("Close order") == {0: at("18:00")}
-
-
-def test_a_message_for_a_case_that_has_not_started_yet_is_pending():
-    # all cases exist from the start of the run; "no such case" means beyond the number of cases
-    engine, _ = _sales(5, json_path=f"{ASSETS}/sales.json")
-    engine.step()  # only case 0 has started
-
-    assert engine.deliver(shipment("Sales-4"), START) is Verdict.PENDING
-    assert engine.deliver(shipment("Sales-5"), START) is Verdict.DISCARDED
 
 
 class _NotToBeScanned(dict):
@@ -411,15 +390,26 @@ def test_a_claim_that_moves_a_case_to_a_second_catch_event_lets_a_pending_copy_b
     assert log.times("Close order") == {0: at("12:00")}
 
 
+def test_a_condition_on_object_id_compares_with_a_case_attribute_of_that_name(tmp_path):
+    # no case holds object_id, so the Shipment for "Sales-0" can't be decided: it waits, as for any case attribute
+    def on_object_id(settings):
+        settings["messages"]["consume"][0]["condition"][0][0]["case_attribute"] = "object_id"
+
+    engine, _ = _sales(2, json_path=_settings(tmp_path, on_object_id))
+    _run_until_idle(engine)
+
+    assert engine.deliver(shipment("Sales-0"), at("12:00")) is Verdict.PENDING
+
+
 def _delivered_to(json_path):
-    """Order Sales-0 waits for its Shipment, copying the shipment's object_id and source, then for its Delivered.
-    The two warehouses both make shipments, so each has its own shipment-0: Tartu's is Sales-0's, and Tallinn's
-    Delivered{shipment-0} comes first. Who sent the Delivered Sales-0 took, and when."""
+    """The one order waits for its Shipment, copying the shipment and its source, then for its Delivered. The two
+    warehouses both make shipments, so each has its own shipment-0: Tartu's is the order's, and Tallinn's
+    Delivered{shipment-0} comes first. Who sent the Delivered the order took, and when."""
     sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales_delivered.bpmn", json_path, 1), START, None, seed=1)
     tartu, tallinn = ScriptedEngine("TartuWarehouse"), ScriptedEngine("TallinnWarehouse")
-    tartu.publish_at(at("12:00"), "Shipment", order_id="Sales-0", object_id="shipment-0")
-    tallinn.publish_at(at("13:00"), "Delivered", object_id="shipment-0")
-    tartu.publish_at(at("14:00"), "Delivered", object_id="shipment-0")
+    tartu.at(at("12:00"), lambda now: [Message("Shipment", {"order_id": held(sales), "shipment": "shipment-0"})])
+    tallinn.publish_at(at("13:00"), "Delivered", shipment="shipment-0")
+    tartu.publish_at(at("14:00"), "Delivered", shipment="shipment-0")
 
     report = orchestrate({"Sales": sales, "TartuWarehouse": tartu, "TallinnWarehouse": tallinn}, None, 1)
     messages = {message.id: message for message in report.published}

@@ -146,12 +146,13 @@ def price_rise(tmp_path_factory):
 
 
 def _created(report, process):
-    return {case.object_id: case.created for name, case in report.objects if name == process}
+    """Case id -> when it was created: when its products joined it, picked at its start."""
+    return {join.case_id: join.at for join in report.object_links[process][0] if join.object_type == "product"}
 
 
 def test_a_pick_reads_the_values_valid_when_the_case_is_created(price_rise):
-    report, _, _, start = price_rise
-    products, prices, created = (at_creation(report, "Sales", "products"), at_creation(report, "Sales", "price"),
+    report, log, _, start = price_rise
+    products, prices, created = (at_creation(log, "Sales", "products"), at_creation(log, "Sales", "price"),
                                  _created(report, "Sales"))
 
     rises = {order: (created[order] - start) // (3 * DAY) for order in products}
@@ -162,11 +163,9 @@ def test_a_pick_reads_the_values_valid_when_the_case_is_created(price_rise):
 
 
 def test_a_value_already_given_to_a_case_doesnt_change(price_rise):
-    report, log, _, _ = price_rise
+    _, log, _, _ = price_rise
 
     # an order keeps the price it was placed at
-    assert all([name for name, _, _ in case.attributes].count("price") == 1
-               for process, case in report.objects if process == "Sales")
     assert log[log["process"] == "Sales"].groupby("case_id")["price"].nunique().max() == 1
 
 

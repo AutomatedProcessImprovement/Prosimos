@@ -32,11 +32,6 @@ class ProcessSpec:
         object.__setattr__(self, "references", tuple(dataclasses.replace(reference, process=self.name, number=number)
                                                      for number, reference in enumerate(self.references)))
 
-    @property
-    def id_prefix(self) -> str:
-        """Its cases' ids are <id prefix>-<number>: the process's name."""
-        return self.name
-
 
 CONFIG_KEYS = {"organizations", "start_time", "seed", "consumer_groups", "load_balancing"}
 POLICIES = ("preferred", "weighted")  # a group without one is offered in random order

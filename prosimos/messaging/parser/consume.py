@@ -151,8 +151,6 @@ def read_copy(entry, where, key="copy"):
     if not isinstance(copy, dict) or not all(isinstance(target, str) and target and isinstance(source, str) and source
                                              for target, source in copy.items()):
         fail(f"{where}: '{key}' must map case attribute names to message attribute names")
-    if "object_id" in copy:
-        fail(f"{where}: '{key}' can't set object_id, which is reserved for the object's own id")
     return tuple(copy.items())
 
 
@@ -174,8 +172,6 @@ def read_aggregate(entry, where, case_attributes):
     if not isinstance(aggregate, dict) or not all(isinstance(target, str) and target and isinstance(spec, dict)
                                                   for target, spec in aggregate.items()):
         fail(f"{where}: 'aggregate' must map case attribute names to {{<function>: <message attribute>}}")
-    if "object_id" in aggregate:
-        fail(f"{where}: 'aggregate' can't set object_id, which is reserved for the object's own id")
     result = []
     for target, spec in aggregate.items():
         check_keys(f"{where}.aggregate.{target}", spec, AGGREGATE_FUNCTIONS | {"initial"})

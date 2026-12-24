@@ -6,7 +6,7 @@ from prosimos.messaging.parser.common import PERIODS, check_keys, fail, read_mul
 
 QUOTE_KEYS = {"quantity", "within", "accepted", "declined", "cancel", "modify", "request"}
 PORTION_SIZE = "portion_size"
-NEEDED = ("quantity", "accepted", "declined", "cancel")
+NEEDED = ("quantity", "accepted", "declined", "cancel", "request")
 TYPES = ("accepted", "declined", "cancel", "modify")
 
 
@@ -33,7 +33,8 @@ def read_quote(entry, where, declared, single_types=()):
         fail(f"{in_quote}.request must name a single object type in the process's objects section, got {request!r}")
     missing = [key for key in NEEDED if key not in quote]
     if missing:
-        fail(f"{where}: 'quote' needs quantity, accepted, declined, and cancel; it has no {', '.join(missing)}")
+        fail(f"{where}: 'quote' needs quantity, accepted, declined, cancel, and request; it has no "
+             f"{', '.join(missing)}")
     names = {key: quote[key] for key in TYPES if key in quote}
     for key, name in names.items():
         if not isinstance(name, str) or not name.strip():

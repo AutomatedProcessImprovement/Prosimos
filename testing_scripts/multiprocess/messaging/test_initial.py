@@ -14,8 +14,8 @@ from prosimos.orchestration.protocol import Message
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import _products
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
-from testing_scripts.multiprocess.messaging.test_aggregate import (WEIGHTS, aggregate_history, aggregate_items,
-                                                                   rejected, settings_with)
+from testing_scripts.multiprocess.messaging.claimed_values import history
+from testing_scripts.multiprocess.messaging.test_aggregate import WEIGHTS, aggregate_items, rejected, settings_with
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, START
 
 # the examples of docs/catalogue.md: initial 5, over the values 476 and 99.99, and over none
@@ -103,10 +103,10 @@ def test_initial_on_a_plain_copy_is_rejected(tmp_path):
     ("max", [5, 5, 5]),  # and as a floor
 ])
 def test_aggregate_works_over_initial_and_the_claimed_messages(tmp_path, function, values):
-    report, _ = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight", "initial": 5}})
+    _, _, claims = aggregate_items(tmp_path, WEIGHTS, {"result": {function: "weight", "initial": 5}})
 
-    assert aggregate_history(report, "result") == [(pytest.approx(value), at) for value, at in
-                                                   zip(values, ["09:00", "09:10", "09:20"])]
+    assert history(claims, "result") == [(pytest.approx(value), at) for value, at in
+                                         zip(values, ["09:00", "09:10", "09:20"])]
 
 
 @pytest.mark.parametrize("function", ["sum", "count", "min", "max"])

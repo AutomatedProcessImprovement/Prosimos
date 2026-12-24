@@ -36,9 +36,9 @@ class Values:
                       in self._aggregated.items() if initial is not None or function in ("sum", "count"))
         return values
 
-    def _start_fresh(self, p_case, event_id, when):
+    def _start_fresh(self, p_case, event_id):
         """A case reaching a catch event it reached before, back through a loop, starts its entries' appended and
-        aggregated values over; the output writes each as cleared at when, as a starting value no message wrote."""
+        aggregated values over."""
         if (p_case, event_id) not in self._reached:
             self._reached.add((p_case, event_id))
             return
@@ -49,11 +49,9 @@ class Values:
         for target in appended | aggregated:
             case_values[target] = starting.get(target)
             self._aggregated_values.pop((p_case, target), None)
-        self._copied_later.extend((p_case, name, None, when) for name in sorted(appended | aggregated))
 
     def _apply_aggregate(self, point, values, p_case, case_values):
-        """Adds the message's values to the case's aggregates; returns the attributes it wrote."""
-        written = []
+        """Adds the message's values to the case's aggregates."""
         for target, function, source_name, initial in point.aggregate:
             if source_name not in values:
                 if (point.event_id, source_name) not in self._warned_missing_aggregates:
@@ -73,8 +71,6 @@ class Values:
             aggregated = self._aggregated_values.setdefault((p_case, target), [])
             aggregated.append(value)
             case_values[target] = aggregate_of(function, aggregated, initial)
-            written.append(target)
-        return written
 
     def _apply_copy(self, point, values, case_values):
         for target, source_name in point.copy:

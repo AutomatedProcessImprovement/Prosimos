@@ -39,7 +39,7 @@ def test_2_4_with_1_order_waiting_stays_pending_then_resumes_2_when_the_2nd_orde
 
     assert [(process, time) for _, process, time in report.claims] == [("Orders", at("09:11"))]  # one truck
     assert log.loaded() == {0: at("09:11"), 1: at("09:11")}
-    assert [case.object_id for _, case in report.stalled] == [order_cases(report)[2]]
+    assert [case.case_id for _, case in report.stalled] == [order_cases(report)[2]]
 
 
 def test_2_4_answers_pending_while_fewer_than_2_are_waiting(tmp_path):
@@ -82,7 +82,7 @@ def test_a_message_still_waiting_at_the_end_is_reported_unclaimed(tmp_path):
 
     assert report.claims == [] and log.loaded() == {}
     assert [(group, message.type) for group, message in report.unclaimed] == [("Orders", "Truck")]
-    assert [case.object_id for _, case in report.stalled] == order_cases(report)
+    assert [case.case_id for _, case in report.stalled] == order_cases(report)
 
 
 def test_a_min_without_max_resumes_every_waiting_case(tmp_path):

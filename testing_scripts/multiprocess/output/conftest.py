@@ -21,6 +21,6 @@ def management_run(tmp_path_factory):
 def packed_items(management_run):
     """Package object ID -> items claimed by its packing case."""
     report, *_ = management_run
-    packages = {join.case: join.object_id for join in report.object_links["Packaging"][0]
+    packages = {join.case_id: join.object_id for join in report.object_links["Packaging"][0]
                 if join.object_type == "package"}
     return {packages[case]: items for case, items in package_items(report).items()}

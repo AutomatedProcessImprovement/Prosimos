@@ -183,7 +183,7 @@ def test_a_case_stalled_below_min_reports_how_many_of_min_it_collected(tmp_path)
     report, _, _ = _run(tmp_path, {"min": 2, "max": 5}, [("10:00", "i1")])
 
     [(_, stalled)] = report.stalled
-    assert (stalled.object_id, stalled.collected, stalled.needed) == (order_cases(report)[0], 1, 2)
+    assert (stalled.case_id, stalled.collected, stalled.needed) == (order_cases(report)[0], 1, 2)
 
 
 def test_in_a_race_the_message_branch_wins_when_min_is_reached(tmp_path):

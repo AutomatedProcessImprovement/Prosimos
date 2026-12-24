@@ -98,11 +98,6 @@ def test_index_is_rejected(bpmn, attributes):
               **{**ORDER_PICKED, "attributes": attributes})
 
 
-def test_object_id_by_its_name_is_rejected(bpmn):
-    _rejected(bpmn, r"a fan-in message can't carry object_id: it has several publishers. Send their ids as a list, "
-                    r"e.g. \{\"item_ids\": \"object_id\"\}", **{**ORDER_PICKED, "attributes": ["object_id"]})
-
-
 def test_fan_in_together_with_fan_out_is_rejected(bpmn):
     _rejected(bpmn, r"messages.publish\[0\]: fan_in and fan_out can't be combined on one entry",
               **{**ORDER_PICKED, "fan_out": 2})
@@ -110,6 +105,7 @@ def test_fan_in_together_with_fan_out_is_rejected(bpmn):
 
 @pytest.mark.parametrize("attributes, message", [
     ([{"item_ids": "item_id"}], r"'item_id' not declared as a case, global or event attribute"),
+    ([{"item_ids": "object_id"}], r"'object_id' not declared as a case, global or event attribute"),
     ([{"total_weight": {"avg": "weight"}}], r"messages.publish\[0\].attributes.total_weight: unknown key 'avg'; "
                                             r"allowed: count, initial, max, min, sum$"),
     ([{"total_weight": {"sum": "weight", "max": "weight"}}], r"attribute 'total_weight' must be one function and a "

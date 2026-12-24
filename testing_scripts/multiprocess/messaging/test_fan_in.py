@@ -254,6 +254,6 @@ def test_every_member_is_a_publisher_of_the_message(items_run):
     records = [record for record in report.message_records if record.type == "OrderPicked"]
     assert len(records) == ORDERS
     for record in records:
-        assert [(publisher.object_id, publisher.element_id) for publisher in record.publishers] == [
+        assert [(publisher.case_id, publisher.element_id) for publisher in record.publishers] == [
             (cases[item], "Throw_OrderPicked") for item in item_ids[record.message_id]]
         assert [claimer.process for claimer in record.claimers] == ["Packaging"]

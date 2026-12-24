@@ -81,7 +81,6 @@ def test_reads_object_quantity(entry, expected):
     ({"case_attribute": " "}, "case_attribute.*non-empty"), ({"case_attribute": 3}, "case_attribute.*string"),
     ({"list": "items"}, "list.*requires 'as'"), ({"list": [], "as": "item"}, "list.*string"),
     ({"list": "items", "as": " "}, "as.*non-empty"),
-    ({"list": "items", "as": "object_id"}, "as.*object_id.*reserved"),
     ({"list": "items", "as": "index"}, "as.*index.*reserved"),
     ({"between": [1, 2], "step": 1}, "unknown key 'step'"), ({}, "exactly one"),
     ({"case_attribute": "count", "weights": {"1": 1}}, "exactly one"),

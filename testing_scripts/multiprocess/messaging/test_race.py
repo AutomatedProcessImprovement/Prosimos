@@ -326,7 +326,7 @@ def test_a_case_waiting_in_a_race_of_two_message_branches_is_stalled_at_the_gate
 
     report = quote.finish()
     assert report.stalled == [
-        StalledCase(report.joined_objects[0].case, "Race", ["QuoteAccepted", "QuoteRejected"], START.replace(hour=9, minute=10))]
+        StalledCase(report.joined_objects[0].case_id, "Race", ["QuoteAccepted", "QuoteRejected"], START.replace(hour=9, minute=10))]
 
 
 def test_with_a_timer_as_well_the_first_of_the_three_branches_wins(tmp_path):

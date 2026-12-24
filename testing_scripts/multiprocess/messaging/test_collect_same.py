@@ -44,8 +44,8 @@ def _run(tmp_path, published, collect="all", same=("customer",)):
         picking.at(at(time), lambda now, items=items: items)
     report = orchestrate({"Orders": orders, "Picking": picking}, None, 1)
     item_of = {message.id: message.attributes["item_id"] for message in report.published}
-    case_of = {record.message_id: record.claimers[0].object_id for record in report.message_records if record.claimers}
-    numbers = {join.case: number for number, join in enumerate(report.object_links["Orders"][0])}
+    case_of = {record.message_id: record.claimers[0].case_id for record in report.message_records if record.claimers}
+    numbers = {join.case_id: number for number, join in enumerate(report.object_links["Orders"][0])}
     taken = {item_of[message_id]: (numbers[case_of[message_id]], time.strftime("%H:%M"))
              for message_id, _, time in report.claims}
     return report, log, taken

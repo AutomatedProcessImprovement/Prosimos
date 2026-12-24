@@ -99,20 +99,21 @@ def gives_up_after(sales, delay):
 
 
 def created(report, process, object_type):
-    """Case object id, e.g. Sales-0 -> the object of the type its case created, of the process."""
-    return {join.case: join.object_id for join in report.object_links[process][0] if join.object_type == object_type}
+    """(process, case id) -> the object of the type its case created, of the process."""
+    return {(process, join.case_id): join.object_id for join in report.object_links[process][0]
+            if join.object_type == object_type}
 
 
 def item_cases(report):
-    """Item id -> the warehouse case that made it, e.g. TartuWarehouse-0."""
+    """Item id -> the warehouse case that made it, as (process, case id)."""
     return {item: case for warehouse in ("TartuWarehouse", "TallinnWarehouse")
             for case, item in created(report, warehouse, "item").items()}
 
 
 def messages(report, case):
-    """The messages of the order of the Sales case, e.g. Sales-0, in time order: (time, type, what): the products of a
-    quote or modify, the ready_by or earliest of a reply, the warehouse and items (their cases) of a Shipment,
-    nothing for a cancel."""
+    """The messages of the order of the Sales case, (process, case id), in time order: (time, type, what): the
+    products of a quote or modify, the ready_by or earliest of a reply, the warehouse and items (their cases) of a
+    Shipment, nothing for a cancel."""
     order, made_by = created(report, "Sales", "order")[case], item_cases(report)
     story = []
     for message in report.published:
@@ -129,11 +130,11 @@ def messages(report, case):
 
 
 def taken(report):
-    """Each line an item took: (time, warehouse, item's case, the quote or modify message's type, its order's Sales
+    """Each line an item took: (time, warehouse, item's case id, the quote or modify message's type, its order's Sales
     case), in time order."""
     sent = {message.id: message for message in report.published}
     case_of = {order: case for case, order in created(report, "Sales", "order").items()}
-    return sorted(((claimer.at, claimer.process, claimer.object_id, sent[record.message_id].type,
+    return sorted(((claimer.at, claimer.process, claimer.case_id, sent[record.message_id].type,
                     case_of[sent[record.message_id].attributes["order"]])
                    for record in report.message_records if sent[record.message_id].quote is not None
                    for claimer in record.claimers), key=lambda taken: taken[0])
