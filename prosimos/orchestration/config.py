@@ -12,7 +12,7 @@ from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import PERIODS, is_number, is_whole_number, unknown_keys
 from prosimos.orchestration.catalogue.checks import checked_catalogue
 from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, CatalogueObject, CataloguePool,
-                                                    Computed, GrowingCatalogue, NewShare, QuantityFrom, Reference)
+                                                    Computed, QuantityFrom, Reference)
 from prosimos.orchestration.protocol import ORCHESTRATOR
 from prosimos.simulation_properties_parser import parse_datetime
 
@@ -139,7 +139,7 @@ class Organization:
     name: str
     processes: List[ProcessSpec] = field(default_factory=list)
     # name -> objects with no events of their own, shared by its processes
-    catalogues: Dict[str, Union[List[CatalogueObject], CataloguePool, GrowingCatalogue]] = field(default_factory=dict)
+    catalogues: Dict[str, Union[List[CatalogueObject], CataloguePool]] = field(default_factory=dict)
     # how its catalogues' attributes change over the run, in order (see Timetable)
     catalogue_changes: Tuple[CatalogueChange, ...] = ()
     # catalogue name -> the only processes whose references may name it; a catalogue not listed is open to all
@@ -165,7 +165,7 @@ class SimulationConfig:
         return [spec for organization in self.organizations for spec in organization.processes]
 
     @property
-    def catalogue(self) -> Dict[str, Union[List[CatalogueObject], CataloguePool, GrowingCatalogue]]:
+    def catalogue(self) -> Dict[str, Union[List[CatalogueObject], CataloguePool]]:
         """Every organization's catalogues, name -> objects, for the OCEL output; a process uses its organization's."""
         return {name: entry for organization in self.organizations for name, entry in organization.catalogues.items()}
 
@@ -243,11 +243,8 @@ class SimulationConfig:
 
 
 def _catalogue(path, where, entries):
-    if isinstance(entries, dict):  # a pool, or growing without size
+    if isinstance(entries, dict):  # a pool
         _check_keys(path, where, entries, {"size", "attributes"})
-    if isinstance(entries, dict) and "size" not in entries:
-        return GrowingCatalogue(tuple(entries.get("attributes", [])))
-    if isinstance(entries, dict):
         return CataloguePool(entries.get("size"), tuple(entries.get("attributes", [])))
     return [_catalogue_object(path, f"{where}[{number}]", entry) for number, entry in enumerate(entries)]
 
@@ -360,12 +357,10 @@ def _reference(path, where, entry, with_objects=False):
         raise ValueError(f"{path}: {where} is missing {missing}")
     link_events, pick = entry.get("link_events"), entry.get("pick")
     if isinstance(pick, dict):
-        _check_keys(path, f"{where}.pick", pick, {"weights", "new_share"})
-    # anything else but "uniform" and "new" is rejected when the configuration is checked
+        _check_keys(path, f"{where}.pick", pick, {"weights"})
+    # anything else but "uniform" is rejected when the configuration is checked
     if isinstance(pick, dict) and list(pick) == ["weights"] and isinstance(pick["weights"], dict):
         pick = tuple(pick["weights"].items())
-    elif isinstance(pick, dict) and list(pick) == ["new_share"]:
-        pick = NewShare(pick["new_share"])
     quantity = entry.get("quantity")
     if isinstance(quantity, dict):
         _check_keys(path, f"{where}.quantity", quantity, {"case_attribute"})

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter, defaultdict
 
 from prosimos.case_attributes import CaseAttribute
@@ -11,8 +10,7 @@ from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import fail, is_number, is_whole_number
 from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
 from prosimos.messaging.parser.reading import message_event_names
-from prosimos.orchestration.catalogue.model import (CataloguePool, Computed, GrowingCatalogue, NewShare, QuantityFrom,
-                                                    catalogue_ids)
+from prosimos.orchestration.catalogue.model import CataloguePool, Computed, QuantityFrom, catalogue_ids
 from prosimos.simulation_properties_parser import parse_simulation_model
 
 
@@ -59,10 +57,9 @@ def checked_catalogue(organizations):
     references = [(f"{where}.references[{number}]", reference)
                   for where, spec in placed for number, reference in enumerate(spec.references)]
     for name, entry in catalogue.items():
-        if not isinstance(entry, (CataloguePool, GrowingCatalogue)):
+        if not isinstance(entry, CataloguePool):
             continue
-        if isinstance(entry, CataloguePool) and (not isinstance(entry.size, int) or isinstance(entry.size, bool)
-                                                 or entry.size < 1):
+        if not isinstance(entry.size, int) or isinstance(entry.size, bool) or entry.size < 1:
             problems.append(f"catalogue {name!r}: size must be a whole number of at least 1, got {entry.size!r}")
         for number, attribute in enumerate(entry.attributes):
             try:
@@ -73,22 +70,6 @@ def checked_catalogue(organizations):
     repeated = sorted(object_id for object_id, times in Counter(ids).items() if times > 1)
     if repeated:
         problems.append(f"catalogue ids are repeated: {repeated}")
-    growing = [name for name, entry in catalogue.items() if isinstance(entry, GrowingCatalogue)]
-    for name in growing:
-        created_id = re.compile(rf"{re.escape(name)}-\d+")
-        like_created = sorted({object_id for object_id in ids if created_id.fullmatch(object_id)})
-        if like_created:
-            problems.append(f"catalogue ids look like the ids growing catalogue {name!r} creates "
-                            f"({name}-<number>): {like_created}")
-        creators = [where for where, reference in references if reference.catalogue == name and reference.creates]
-        if not creators:
-            problems.append(f"growing catalogue {name!r} needs exactly one reference that creates its objects "
-                            f'("new" or new_share), got 0')
-        elif len(creators) > 1:
-            # in an organization, one process creates the objects; the others learn their ids from messages
-            problems.append(f"growing catalogue {name!r} has more than one reference that creates its objects "
-                            f'("new" or new_share): {", ".join(creators)}; one creates them, the others learn their '
-                            f"ids from messages")
     for number, organization in enumerate(organizations):
         problems.extend(_access_problems(f"organizations[{number}].catalogue_access", organization))
     # (organization, catalogue name) -> the processes that may name it
@@ -189,8 +170,6 @@ def check_object_catalogues(objects, process, organization):
             if catalogue in access and process not in access[catalogue]:
                 fail(f"{where}.{key}: {process} can't use catalogue {catalogue!r}", section="objects")
             entry = catalogues[catalogue]
-            if isinstance(entry, GrowingCatalogue):
-                fail(f"{where}.{key} cannot use growing catalogue {catalogue!r}", section="objects")
             if isinstance(source, PickedAttribute) and isinstance(source.how, tuple):
                 if isinstance(entry, CataloguePool):
                     fail(f"{where}.how.weights cannot be used on pool {catalogue!r}; pools require a uniform pick",
@@ -226,9 +205,6 @@ def _change_problems(change, catalogues, owners):
     entry = catalogues[name]
     arithmetic = change.operation in ("multiply", "add")
     if change.objects is not None:
-        if isinstance(entry, GrowingCatalogue):
-            return [f"names objects {list(change.objects)} of growing catalogue {name!r}, which has none when the run "
-                    f"starts; without objects, the change applies to every object it creates"]
         unknown = [object_id for object_id in change.objects if object_id not in catalogue_ids(name, entry)]
         if unknown:
             return [f"names objects {unknown}, which are no ids of catalogue {name!r}"]
@@ -252,17 +228,9 @@ def _change_problems(change, catalogues, owners):
 
 
 def _pick_problems(reference, entry, specs):
-    if isinstance(entry, GrowingCatalogue) and not reference.creates:
-        return [f'picks from growing catalogue {reference.catalogue!r}, which only takes "new" or {{"new_share": ...}}']
-    if reference.creates:
-        if entry is not None and not isinstance(entry, GrowingCatalogue):
-            return [f'picks "new" or new_share from catalogue {reference.catalogue!r}, which is no growing catalogue']
-        share = reference.pick.share if isinstance(reference.pick, NewShare) else 1
-        if not isinstance(share, (int, float)) or isinstance(share, bool) or not 0 < share <= 1:
-            return [f"new_share must be a number above 0 and at most 1, got {share!r}"]
-    elif reference.pick != "uniform":
+    if reference.pick != "uniform":
         if not isinstance(reference.pick, tuple):
-            return ['pick must be "uniform", {"weights": {id: weight, ...}}, "new" or {"new_share": share}']
+            return ['pick must be "uniform" or {"weights": {id: weight, ...}}']
         if isinstance(entry, CataloguePool):
             return [f"has weights on pool {reference.catalogue!r}; a pool can only be picked from uniformly"]
         if entry is not None:
@@ -280,9 +248,6 @@ def _quantity_problems(reference, specs):
     quantity = reference.quantity
     if reference.pick is None:
         return ["has quantity but no pick; quantity says how many objects the pick chooses"]
-    if reference.creates:
-        return ['has quantity with "new" or new_share; quantity works with "uniform" or weights, which choose among '
-                'the objects there are']
     if isinstance(quantity, QuantityFrom):
         with open(specs[reference.process].json_path) as file:
             declared = {entry.get("name") for entry in json.load(file).get("case_attributes", [])}
@@ -369,9 +334,6 @@ def _with_problems(reference, entry, specs, picked, brought):
                  and isinstance(pair[1].source, str) and pair[1].source) for pair in pairs)):
         return ['with must map attribute names to an attribute of the picked object or to one function of one, '
                 f'{{"sum" | "count" | "min" | "max": <attribute>}}, got {_with_json(pairs)!r}']
-    if isinstance(entry, GrowingCatalogue):
-        return [f"has with on growing catalogue {reference.catalogue!r}; with doesn't read a growing catalogue yet, "
-                f"a known limitation"]
     copied = [name for name, source in pairs if isinstance(source, str)]
     if reference.quantity is not None and copied:
         return [f"copies {copied} on a pick with quantity; a list pick needs a function over the picked objects, "

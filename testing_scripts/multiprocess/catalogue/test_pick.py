@@ -35,17 +35,6 @@ POOL = CataloguePool(1500, (
 THREE = [CatalogueObject("c1"), CatalogueObject("c2"), CatalogueObject("c3")]
 
 
-def loans_config(cases, catalogue, pick, seed=1, with_attributes=()):
-    """Old-form Loans for growing catalogues only."""
-    return SimulationConfig(one_organization([
-        ProcessSpec("Loans", *LOANS, cases,
-                    references=(Reference("customer", "customer", o2o="applies for", reverse=True, link_events=(),
-                                          pick=pick,
-                                          with_attributes=tuple((name, name) for name in with_attributes)),))],
-        {"customer": catalogue}),
-        START, seed)
-
-
 def picking_loans(tmp_path, cases, catalogue, pick, seed=1, with_attributes=()):
     """Keep the picked customer in the log as buyer and link it to the loan in OCEL."""
     settings = json.loads(Path(LOANS[1]).read_text())
@@ -285,6 +274,14 @@ def test_a_pool_size_below_1_or_not_a_whole_number_is_rejected(tmp_path, size):
         SimulationConfig.from_json(path)
 
 
+def test_a_catalogue_of_only_attributes_is_a_pool_without_a_size_and_is_rejected(tmp_path):
+    path = management(tmp_path, catalogues={"customer": {"attributes": []}},
+                      references={"Sales": [{**CUSTOMER, "pick": "uniform"}]})
+
+    with pytest.raises(ValueError, match=r"catalogue 'customer': size must be a whole number of at least 1, got None"):
+        SimulationConfig.from_json(path)
+
+
 def test_pool_attributes_prosimos_cant_parse_are_rejected(tmp_path):
     path = management(tmp_path, catalogues={"customer": {"size": 10, "attributes": [
         {"name": "segment", "type": "discrete", "values": [{"key": "retail", "value": 0.5}]}]}}, references={})
@@ -319,10 +316,12 @@ def test_picking_an_attribute_the_process_copies_from_a_message_is_rejected(tmp_
         SimulationConfig.from_json(path)
 
 
-def test_an_unknown_pick_is_rejected(tmp_path):
-    path = management(tmp_path, references={"Sales": [{**CUSTOMER, "pick": "random"}]})
+@pytest.mark.parametrize("pick", ["random", "new"])
+def test_an_unknown_pick_is_rejected(tmp_path, pick):
+    path = management(tmp_path, references={"Sales": [{**CUSTOMER, "pick": pick}]})
 
-    with pytest.raises(ValueError, match=r'processes\[0\].references\[0\] pick must be "uniform", \{"weights"'):
+    with pytest.raises(ValueError, match=r'processes\[0\].references\[0\] pick must be "uniform" or '
+                                         r'\{"weights": \{id: weight, \.\.\.\}\}$'):
         SimulationConfig.from_json(path)
 
 
@@ -385,20 +384,6 @@ def test_with_without_a_pick_loads(tmp_path):
     [reference] = warehouse.references
 
     assert reference.pick is None and reference.with_attributes == (("weight", "weight"),)
-
-
-@pytest.mark.parametrize("pick", [{"pick": "new"}, {}])  # a pick creating its objects, or a value received
-def test_with_on_a_growing_catalogue_is_rejected_as_a_known_limitation(tmp_path, pick):
-    references = [{"object_attribute": "product", "catalogue": "product", **pick, "with": {"weight": "weight"}}]
-    if not pick:  # the growing catalogue's objects are created by another reference
-        references.append({"object_attribute": "gift", "catalogue": "product", "pick": "new"})
-    path = config_with(tmp_path, catalogues={"product": {"attributes": [
-        {"name": "weight", "type": "discrete", "values": [{"key": 1, "value": 1}]}]}},
-                       references={"Warehouse": references})
-
-    with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] has with on growing catalogue 'product'; with doesn't "
-                                         r"read a growing catalogue yet, a known limitation"):
-        SimulationConfig.from_json(path)
 
 
 def test_with_naming_an_attribute_not_every_object_has_is_rejected(tmp_path):

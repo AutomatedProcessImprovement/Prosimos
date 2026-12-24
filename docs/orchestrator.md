@@ -98,9 +98,9 @@ group names a process that doesn't exist, or the catalogues and references break
 has exactly one policy; a weighted policy gives every member, and only members, a weight that is a number of at
 least 0, not all 0, and a preferred one lists each member exactly once.
 It is also rejected for a key it doesn't know, at the top level (a top-level `processes`, for example: processes
-belong to an organization), in an organization entry, a process entry, a catalogue (a listed object, a pool or a
-growing catalogue), a reference or its `pick`, since a misspelled key would otherwise be ignored and change the
-run without any message, and every message names where the key is:
+belong to an organization), in an organization entry, a process entry, a catalogue (a listed object or a pool), a
+reference or its `pick`, since a misspelled key would otherwise be ignored and change the run without any message,
+and every message names where the key is:
 `organizations[0].processes[0].references[0]: unknown key 'link_event'; allowed: catalogue, link_events, o2o, object_attribute, pick, quantity, reverse, tag_along, with`.
 
 **Organizations.** An organization is a box around a business's processes and its data: inside, its processes
@@ -143,7 +143,7 @@ the `as` name is reserved for the list entry and cannot also be declared in `att
 A catalogue pick such as `"product": {"pick": "parts", "with": {"mass": "weight"}}` selects from the process's
 organization catalogue `parts`. The optional `how` defaults to `"uniform"`. To weight individual catalogue IDs,
 use `"how": {"weights": {"p1": 1, "p2": 3}}`. Weights must be non-negative with at least one positive weight.
-Pool picks must be uniform. Growing catalogues cannot be picked from by object attributes.
+Pool picks must be uniform.
 
 On a pick or a copy, the optional `with` maps each additional attribute name to a plain catalogue attribute name.
 On a copy, `catalogue` and `with` must appear together. For example,
@@ -283,8 +283,8 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   from its values.
 
 **Objects without events: the catalogue.** Some objects never have events of their own: customers,
-products, suppliers. An organization's `catalogues` declare them (each a list, a generated pool, or a growing
-catalogue), shared by its processes, and each of a process's `references` says that one of its attributes' value
+products, suppliers. An organization's `catalogues` declare them (each a list or a generated pool), shared by
+its processes, and each of a process's `references` says that one of its attributes' value
 is the id of an object of one of its organization's catalogues, and, with `pick`, chooses the value when a case
 is created. A process
 never refers to another organization's catalogue: what it knows of another organization's objects comes in

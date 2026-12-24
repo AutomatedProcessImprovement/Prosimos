@@ -2,8 +2,8 @@
 Catalogue changes (docs/catalogue.md, "Changes"): an organization's catalogue_changes change its catalogues'
 attributes on the clock, every period from the start of the run or once at a moment. They are worked out in advance
 into a timetable, and whoever reads a value reads the one valid at that moment: a pick's 'with' when the case is
-created, a received 'with' at the claim, a growing catalogue's new object when it is created. The OCEL file writes a
-changing attribute's value at every change, up to the end of the run.
+created, a received 'with' at the claim. The OCEL file writes a changing attribute's value at every change, up to the
+end of the run.
 """
 import dataclasses
 import json
@@ -11,11 +11,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from prosimos.orchestration.catalogue.model import Between, CatalogueChange, GrowingCatalogue
+from prosimos.orchestration.catalogue.model import Between, CatalogueChange
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management, with_partner
-from testing_scripts.multiprocess.catalogue.test_pick import PICKING, START as LOANS_START, loans_config, run
+from testing_scripts.multiprocess.catalogue.test_catalogue import management, with_partner
+from testing_scripts.multiprocess.catalogue.test_pick import run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
 from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
 from testing_scripts.multiprocess.messaging.test_collect import START, at
@@ -218,29 +218,6 @@ def _end(ocel):
     return max(_parsed(event["time"]) for event in ocel["events"])
 
 
-@pytest.fixture(scope="module")
-def growing_run(tmp_path_factory):
-    """30 loans, each creating a customer, who draws a credit limit of 1000; 100 more every hour from the start of
-    the run."""
-    customers = GrowingCatalogue(({"name": "credit_limit", "type": "discrete", "values": [{"key": 1000, "value": 1}]},))
-    config = _with_changes(loans_config(30, customers, "new"),
-                           CatalogueChange("customer", "credit_limit", "add", 100, every=timedelta(hours=1)))
-    _, _, ocel = run(config, tmp_path_factory.mktemp("growing"))
-    return ocel
-
-
-def _hours(moment):
-    return (moment - LOANS_START) // timedelta(hours=1)
-
-
-def test_a_growing_catalogues_new_object_starts_from_the_value_valid_when_it_is_created(growing_run):
-    limits = _timed(growing_run, "customer", "credit_limit")
-
-    first = [limit[0] for limit in limits.values()]
-    assert len(first) == 30 and len({_hours(created) for _, created in first}) > 3
-    assert all(value == 1000 + 100 * _hours(created) for value, created in first)
-
-
 # the OCEL output
 
 def test_the_ocel_file_has_a_timed_value_at_every_change_up_to_the_end_of_the_run(price_rise):
@@ -254,15 +231,6 @@ def test_the_ocel_file_has_a_timed_value_at_every_change_up_to_the_end_of_the_ru
         assert [time for _, time in timed] == [start + rise * 3 * DAY for rise in range(rises + 1)]
         assert [value for value, _ in timed] == pytest.approx([PRICE[product] * 1.1 ** rise
                                                                for rise in range(rises + 1)])
-
-
-def test_a_new_object_gets_the_changes_after_its_creation(growing_run):
-    end = _end(growing_run)
-
-    for timed in _timed(growing_run, "customer", "credit_limit").values():
-        _, created = timed[0]
-        assert timed[1:] == [(1000 + 100 * hour, LOANS_START + hour * timedelta(hours=1))
-                             for hour in range(_hours(created) + 1, _hours(end) + 1)]
 
 
 def test_changes_at_one_moment_give_one_timed_value_and_changes_after_the_run_none(tmp_path):
@@ -285,9 +253,7 @@ WHERE = r"organizations\[0\].catalogue_changes\[0\]"
 
 
 def _rejected(tmp_path, change, message, partner=None, catalogues=None, references=None):
-    configure = config_with if references and any(ref.get("pick") == "new" for refs in references.values()
-                                                  for ref in refs) else management
-    path = configure(tmp_path, catalogues=catalogues, references=references)
+    path = management(tmp_path, catalogues=catalogues, references=references)
     if partner is not None:
         path = with_partner(path, "Warehouse", partner)
     data = json.loads(path.read_text())
@@ -397,13 +363,3 @@ def test_set_on_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
 def test_a_change_naming_unknown_objects_is_rejected(tmp_path):
     _rejected(tmp_path, {**CHANGE, "objects": ["Kindle", "Walkman"]},
               rf"{WHERE} names objects \['Walkman'\], which are no ids of catalogue 'product'")
-
-
-def test_a_change_naming_objects_of_a_growing_catalogue_is_rejected(tmp_path):
-    _rejected(tmp_path, {"catalogue": "customer", "attribute": "credit_limit", "every": {"weeks": 4}, "add": 100,
-                         "objects": ["customer-1"]},
-              rf"{WHERE} names objects \['customer-1'\] of growing catalogue 'customer', which has none when the run "
-              r"starts; without objects, the change applies to every object it creates",
-              catalogues={"customer": {"attributes": [
-                  {"name": "credit_limit", "type": "discrete", "values": [{"key": 1000, "value": 1}]}]}},
-              references={"Sales": [{**PICKING, "pick": "new"}]})

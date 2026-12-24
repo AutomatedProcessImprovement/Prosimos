@@ -3,7 +3,7 @@ import random
 from typing import Dict, Optional
 
 from prosimos.messaging.engine.object_ids import object_id_key
-from prosimos.orchestration.catalogue.picks import drawn_catalogues, grown_catalogues, picks_of
+from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.ocel_writer import OcelProcess, write_ocel
@@ -47,11 +47,9 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     engines.update(extra_engines)
 
     report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)
-    # the OCEL output needs every organization's catalogue objects, the growing ones as the run left them
+    # the OCEL output needs every organization's catalogue objects
     catalogue = {name: objects for organization in config.organizations
-                 for name, objects in grown_catalogues(organization, config.seed, drawn[organization.name],
-                                                        [pick for spec in organization.processes
-                                                         for pick in picks[spec.name]]).items()}
+                 for name, objects in drawn[organization.name].items()}
 
     if log_out_path is not None:
         merged_log.write(log_out_path)

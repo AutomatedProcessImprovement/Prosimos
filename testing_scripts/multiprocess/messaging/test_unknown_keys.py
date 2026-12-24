@@ -108,15 +108,6 @@ def test_count_is_no_key_of_a_pool(tmp_path):
                                r"size$", counted)
 
 
-def test_a_growing_catalogue(tmp_path):
-    # a misspelled size would otherwise make the pool a growing catalogue
-    def misspelled(data):
-        data["organizations"][0]["catalogues"]["customer"] = {"cont": 10, "attributes": []}
-
-    _config_rejected(tmp_path, r"organizations\[0\].catalogues.customer: unknown key 'cont'; allowed: attributes, size$",
-                     misspelled)
-
-
 def test_a_catalogue_change(tmp_path):
     def misspelled(data):
         data["organizations"][0]["catalogue_changes"] = [{"catalogue": "product", "attribute": "price",
@@ -157,8 +148,16 @@ def test_a_pick_object(tmp_path):
     def misspelled(data):
         data["organizations"][0]["processes"][0]["references"][0]["pick"] = {"weight": {"c1": 1}}
 
-    _config_rejected(tmp_path, r"processes\[0\].references\[0\].pick: unknown key 'weight'; allowed: new_share, weights$",
+    _config_rejected(tmp_path, r"processes\[0\].references\[0\].pick: unknown key 'weight'; allowed: weights$",
                      misspelled)
+
+
+def test_new_share_is_no_key_of_a_pick(tmp_path):
+    def sharing(data):
+        data["organizations"][0]["processes"][0]["references"][0]["pick"] = {"new_share": 0.3}
+
+    _config_rejected(tmp_path, r"processes\[0\].references\[0\].pick: unknown key 'new_share'; allowed: weights$",
+                     sharing)
 
 
 def test_catalogues_and_references_are_keys_of_a_process_not_of_the_top_level(tmp_path):

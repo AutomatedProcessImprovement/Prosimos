@@ -4,7 +4,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from prosimos.orchestration.catalogue.model import CatalogueObject, GrowingCatalogue
+from prosimos.orchestration.catalogue.model import CatalogueObject
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess
@@ -107,14 +107,11 @@ def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[Catalo
     ids_of = {name: {obj.id for obj in catalogue_objects} for name, catalogue_objects in catalogue.items()}
     history = {(process, case_object.object_id): case_object.attributes for process, case_object in objects}
     warned, referred = set(), set()
-    first_taken = {}  # (catalogue name, id) -> when the first case took it
     # a catalogue object that joined a case of a process with an objects section is written too
     for settings in processes.values():
         for join in settings.joins:
             if join.object_id in ids_of.get(join.object_type, ()):
-                key = (join.object_type, join.object_id)
-                referred.add(key)
-                first_taken[key] = min(join.at, first_taken.get(key, join.at))
+                referred.add((join.object_type, join.object_id))
     def in_catalogue(reference, value):
         if str(value) in ids_of[reference.catalogue]:
             return True
@@ -137,21 +134,13 @@ def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[Catalo
             for value in values(case, reference.object_attribute):
                 if in_catalogue(reference, value):
                     referred.add((reference.catalogue, str(value)))
-                    taken = min(time for name, taken_value, time in history[case]
-                                if name == reference.object_attribute and value in _entries(taken_value))
-                    key = (reference.catalogue, str(value))
-                    first_taken[key] = min(taken, first_taken.get(key, taken))
-
-    def time_of(name, object_id):
-        growing = isinstance(config.catalogue[name], GrowingCatalogue)
-        return first_taken[(name, object_id)] if growing else config.start_datetime
 
     end = max((_as_datetime(row["end_time"]) for _, row in rows), default=config.start_datetime)
 
     def timed(name, object_id, attributes):
-        """An object's attributes, (attribute, value, time): its values when written, then at each change up to the
-        end of the run, its last event."""
-        time = time_of(name, object_id)
+        """An object's attributes, (attribute, value, time): its values at the start of the run, then at each change up
+        to the end of the run, its last event."""
+        time = config.start_datetime
         if timetables is None:
             return [(attribute, value, time) for attribute, value in attributes]
         timetable = timetables[name]

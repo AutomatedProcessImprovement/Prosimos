@@ -13,8 +13,8 @@ from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Pick
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
-from testing_scripts.multiprocess.catalogue.test_catalogue import config_with, management
-from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PICKING, PRODUCTS_LIST
+from testing_scripts.multiprocess.catalogue.test_catalogue import management
+from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
@@ -196,20 +196,6 @@ def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run
 def test_an_invalid_quantity_is_rejected(tmp_path, products, problem):
     with pytest.raises(ValueError, match=rf"{SALES} {problem}"):
         sales_picking(tmp_path, products)
-
-
-PRODUCTS = {"object_attribute": "products", "catalogue": "product", "pick": "uniform"}
-
-
-@pytest.mark.parametrize("pick", ["new", {"new_share": 0.5}])
-def test_quantity_on_a_growing_catalogue_is_rejected(tmp_path, pick):
-    path = config_with(tmp_path, catalogues={"customer": CUSTOMERS, "product": {"attributes": []}},
-                       references={"Sales": [{**PICKING, "pick": "uniform"},
-                                             {**PRODUCTS, "pick": pick, "quantity": 3}]})
-
-    with pytest.raises(ValueError, match=rf'{SALES} has quantity with "new" or new_share; quantity works with '
-                                         r'"uniform" or weights'):
-        SimulationConfig.from_json(path)
 
 
 def test_a_quantity_object_with_another_key_is_rejected(tmp_path):

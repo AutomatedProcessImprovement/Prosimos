@@ -10,7 +10,7 @@ from prosimos.case_attributes import CaseAttribute
 from prosimos.messaging.engine.values import aggregate_of
 from prosimos.messaging.parser.common import is_whole_number
 from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
-from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, NewShare, QuantityFrom, catalogue_ids
+from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, QuantityFrom, catalogue_ids
 from prosimos.orchestration.catalogue.timetable import CatalogueValues, Timetable
 from prosimos.orchestration.random_generators import engine_random_states
 from prosimos.warning_logger import warning_logger
@@ -99,23 +99,6 @@ class Received:
         return None
 
 
-class NewPick:
-    """A case attribute picked from a growing catalogue: a new id for every case, or for share of them, the rest
-    reusing one created so far; like Pick, from a generator of its own."""
-
-    def __init__(self, name: str, catalogue: str, share: float, seed: Optional[int], process: str):
-        self.name, self.catalogue, self._share = name, catalogue, share
-        self.created = 0
-        self._generator = random.Random()
-        self._generator.setstate(engine_random_states(seed, f"pick/{process}/{name}")[0])
-
-    def get_next_value(self):
-        if self.created == 0 or self._share == 1 or self._generator.random() < self._share:
-            self.created += 1
-            return f"{self.catalogue}-{self.created}"
-        return f"{self.catalogue}-{self._generator.randint(1, self.created)}"
-
-
 def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[CatalogueObject]],
              timetable: Timetable) -> List[Pick]:
     """The attributes a process's references pick, and those their 'with' brings, as timetable changes them."""
@@ -125,10 +108,7 @@ def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[
 
     picks = []
     for reference in spec.references:
-        if reference.creates:
-            share = reference.pick.share if isinstance(reference.pick, NewShare) else 1
-            picks.append(NewPick(reference.picked_into, reference.catalogue, share, seed, spec.name))
-        elif reference.pick is None:
+        if reference.pick is None:
             for name, source in reference.with_attributes:
                 function, attribute, initial = ((source.function, source.source, source.initial)
                                                 if isinstance(source, Computed) else (None, source, None))
@@ -168,23 +148,10 @@ def object_catalogue_values(object_types, catalogues: Dict[str, List[CatalogueOb
 
 
 def drawn_catalogues(organization: Organization, seed: Optional[int]) -> Dict[str, List[CatalogueObject]]:
-    """An organization's catalogues, name -> their objects as the run starts; none yet for a growing one."""
+    """An organization's catalogues, name -> their objects as the run starts."""
     return {name: list(entry) if isinstance(entry, list) else _drawn_objects(seed, name, entry.attributes,
                                                                             catalogue_ids(name, entry))
             for name, entry in organization.catalogues.items()}
-
-
-def grown_catalogues(organization: Organization, seed: Optional[int], catalogues: Dict[str, List[CatalogueObject]],
-                     picks: List[Pick]) -> Dict[str, List[CatalogueObject]]:
-    """An organization's catalogues after the run, with the objects each growing one's pick created. Drawn now,
-    they get the values they'd have got when created, since nothing else draws from their generators."""
-    grown = dict(catalogues)
-    for pick in picks:
-        if isinstance(pick, NewPick):
-            attribute_specs = organization.catalogues[pick.catalogue].attributes
-            grown[pick.catalogue] = _drawn_objects(seed, pick.catalogue, attribute_specs,
-                                                   [f"{pick.catalogue}-{number}" for number in range(1, pick.created + 1)])
-    return grown
 
 
 def _drawn_objects(seed, name, attribute_specs, ids) -> List[CatalogueObject]:

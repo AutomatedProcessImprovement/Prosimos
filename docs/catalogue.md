@@ -49,13 +49,12 @@ cases of a Packaging process. A customer who only places orders is referred to b
 in the catalogue. If customers had events of their own as customers, e.g. registering or changing their
 address, they would be the cases of a process too.
 
-## The three catalogue forms
+## The two catalogue forms
 
 | Form    | Written as                                    | Ids                                     | Use it when                                                    | Written to OCEL                            |
 |---------|-----------------------------------------------|-----------------------------------------|----------------------------------------------------------------|--------------------------------------------|
 | List    | `[{"id": ..., "attributes": {...}}, ...]`     | as given                                | the objects are few and known, each with its own values        | every object, referred to or not           |
 | Pool    | `{"size": N, "attributes": [...]}`            | `<name>-1` to `<name>-N`                | the set is fixed but too large to type out                     | only the objects some case refers to       |
-| Growing | `{"attributes": [...]}`                       | `<name>-1`, `<name>-2`, ... as created  | the population isn't fixed: new customers keep arriving        | the objects cases created                  |
 
 The catalogue's name (`customer` above) is the objects' OCEL type.
 
@@ -95,23 +94,6 @@ The ids are `customer-1` to `customer-1500`. Each object's attributes are drawn 
 run, from a generator seeded from the seed and the catalogue's name, so the same seed gives the same pool.
 Only the objects that some case's referenced attribute names are written, with their attributes timed at
 the start of the run: with 2,000 orders picking uniformly from 1,500 customers, about 1,100 of them.
-
-### Growing
-
-```json
-"customer": {"attributes": [
-  {"name": "segment", "type": "discrete",
-   "values": [{"key": "retail", "value": 0.8}, {"key": "business", "value": 0.2}]}]}
-```
-
-- `attributes` (optional): as for a pool. There is no list and no `size`.
-
-The catalogue starts empty. One reference of the organization creates its objects as cases are created, with
-`"pick": "new"` or `{"new_share": ...}` (see below); its other processes learn the ids from messages. Ids are
-numbered in creation order: planned cases are created in case order when the engine is built, message-started
-ones when their message arrives. Each new object's attributes are drawn in creation order, from a generator
-seeded from the seed and the catalogue's name, so the same seed gives the same objects. They are timed when the
-first case took the object's id, with the values valid then (see "Changes").
 
 ## References
 
@@ -215,8 +197,6 @@ them:
 |-----------------------------|--------------|---------------------------------------------------------------------------|
 | `"uniform"`                 | list or pool | any object, all equally likely                                            |
 | `{"weights": {id: w, ...}}` | list         | an object with chances in proportion to the weights                       |
-| `"new"`                     | growing      | an object of its own, created for it                                      |
-| `{"new_share": s}`          | growing      | a new object for share `s` of the cases; for the rest, one created so far |
 
 The tables below are the picks of the first 6 orders of a Sales process (object type `order`) with seed 1, as a run gives them;
 the list examples use the catalogue `c1`, `c2`, `c3`.
@@ -234,20 +214,6 @@ pool's ids aren't known by name.
 | Order    | order-0 | order-1 | order-2 | order-3 | order-4 | order-5 |
 |----------|---------|---------|---------|---------|---------|---------|
 | customer | c1      | c1      | c2      | c3      | c1      | c1      |
-
-**`"new"`**: every case creates its own object, 1 case ↔ 1 object.
-
-| Order    | order-0    | order-1    | order-2    | order-3    | order-4    | order-5    |
-|----------|------------|------------|------------|------------|------------|------------|
-| customer | customer-1 | customer-2 | customer-3 | customer-4 | customer-5 | customer-6 |
-
-**`{"new_share": 0.3}`**: 30% of the cases create a new object, the rest reuse one created so far,
-uniformly. The first case always creates one. `new_share` is above 0 and at most 1; 1 is the same as
-`"new"`.
-
-| Order    | order-0          | order-1    | order-2          | order-3    | order-4    | order-5    |
-|----------|------------------|------------|------------------|------------|------------|------------|
-| customer | customer-1 (new) | customer-1 | customer-2 (new) | customer-2 | customer-2 | customer-1 |
 
 Since reuse is uniform among the objects created so far, the earliest objects are candidates longest and
 end up with the most cases.
@@ -280,8 +246,7 @@ of the first 4 orders of Order Management's Sales with seed 1, with its 20 produ
   the process draws in its `case_attributes`, read when the case is created. A value it draws that isn't a
   whole number of at least 0 picks one object, with one warning.
 - Without `quantity`, the pick chooses one object, a single value, as before.
-- `quantity` needs a `pick`, and not `"new"` or `new_share`, which create objects rather than choose among them.
-  With `with`, a list pick computes values over the objects it chose (see "With").
+- `quantity` needs a `pick`. With `with`, a list pick computes values over the objects it chose (see "With").
 - The list is a column of the log, as JSON text, and messages and `copy` carry it like any other value.
   Choosing more objects draws more from the pick's own generator only, so the rest of the run stays the same.
 
@@ -339,9 +304,9 @@ attribute, on the left, to where the value comes from, on the right, in the shap
 The values are case values like those drawn in `case_attributes` from then on: columns of the log, and usable in
 conditions, `copy`, published messages and `aggregate`.
 
-- `with` reads a list or a pool, whose objects and attributes exist from the start of the run, not a growing
-  catalogue (a known limitation), and every object of the catalogue must have each attribute it names; a sum, a
-  min or a max needs it as a number (on a pool: a continuous attribute, or a discrete one whose keys are numbers).
+- `with` reads a list or a pool, whose objects and attributes exist from the start of the run, and every object
+  of the catalogue must have each attribute it names; a sum, a min or a max needs it as a number (on a pool: a
+  continuous attribute, or a discrete one whose keys are numbers).
 - On a pick with `quantity`, a plain name is a load error: say what to compute over the objects. On a single pick
   a function is allowed, over the one object: a sum is its value, a count is 1.
 - `initial` is a number, negative too, and only next to a function: a plain copy has none.
@@ -419,7 +384,7 @@ products from 1 December 2024 on.
 | Key         | Required                        | Example                       | Meaning                                                                                                                 |
 |-------------|---------------------------------|-------------------------------|-------------------------------------------------------------------------------------------------------------------------|
 | `catalogue` | yes                             | `"product"`                   | a catalogue of the same organization                                                                                    |
-| `attribute` | yes                             | `"price"`                     | the attribute it changes, which every object it changes has (on a pool or a growing catalogue: one of its `attributes`) |
+| `attribute` | yes                             | `"price"`                     | the attribute it changes, which every object it changes has (on a pool: one of its `attributes`)           |
 | `every`     | one of `every`, `at`            | `{"days": 60}`                | repeated, counted from the start of the run: `{"weeks" \| "days" \| "hours": n}`, n a number above 0                    |
 | `at`        |                                 | `"2024-12-01T00:00:00+00:00"` | once, at that time; a time without a time zone is taken as UTC                                                          |
 | `multiply`  | one of `multiply`, `add`, `set` | `1.03`                        | multiplies the value by a number, or by an amount drawn from `{"between": [low, high]}`; the attribute must be a number |
@@ -456,16 +421,15 @@ rest of the run doesn't change. Without a seed, they differ from run to run.
 |----------------------------------|---------------------------------------------------------------------------------------------|
 | a pick's `with`                  | when the case is created                                                                    |
 | a `with` for a received value    | when the case is created, or at the claim, for a value copied or appended at a catch        |
-| a growing catalogue's new object | when it is created: its drawn value, with every change so far applied                       |
-| the OCEL output                  | at the start of the run (a growing catalogue's object: at its creation) and at every change |
+| the OCEL output                  | at the start of the run and at every change                                                 |
 
 A value already given to a case stays: an order keeps the price it was placed at. In Order Management, whose
 product prices rise by 3% every 60 days, an order of just a Kindle (79.99 at the start, plus the fee of 5.00)
 costs 84.99 in May 2023, 87.39 in June and 97.73 in February 2024, and keeps that price to the end.
 
-**In the OCEL output**, a changed attribute is written with its value at the start of the run, or at a
-growing catalogue's object's creation, and again at every change after that, up to the end of the run, its last
-event; changes at the same moment give one value. Order Management's Kindle, with seed 1:
+**In the OCEL output**, a changed attribute is written with its value at the start of the run, and again at every
+change after that, up to the end of the run, its last event; changes at the same moment give one value. Order
+Management's Kindle, with seed 1:
 
 ```json
 {"id": "Kindle", "type": "product",
@@ -476,8 +440,6 @@ event; changes at the same moment give one value. Order Management's Kindle, wit
                 {"name": "price", "value": 98.38, "time": "2024-05-27T06:00:00.000000Z"}]}
 ```
 
-- A growing catalogue's objects change too, from their creation on. Its objects don't exist when the run
-  starts, so a change on it can't name any in `objects`: without `objects`, it changes every object it creates.
 - An organization changes only its own catalogues: what another knows of them reaches it only in messages.
 
 ## Worked example: Order Management
@@ -655,8 +617,7 @@ of the run.
   ```
 
 Items and packages carry `customer` too, but only as a case attribute: the Warehouse and Packaging have no
-reference on it, though they could, since the customers are Shop's. To have every order come from a new customer
-instead, replace the list with `"customer": {"attributes": [...]}` and the pick with `"new"`.
+reference on it, though they could, since the customers are Shop's.
 
 ## Errors and warnings
 
@@ -682,10 +643,10 @@ instead, replace the list with `"customer": {"attributes": [...]}` and the pick 
 | `organizations[0].catalogue_changes[0]: objects must be a non-empty list of object ids, got []`                                    | another `objects`                                     |
 
 All the others are collected and raised together, as one `ValueError` starting `Invalid catalogue: `, the
-problems separated by `; `. A growing catalogue with only a `"uniform"` pick, for example, breaks two rules:
+problems separated by `; `. A pool of size 0 picked from with weights, for example, breaks two rules:
 
 ```
-Invalid catalogue: growing catalogue 'customer' needs exactly one reference that creates its objects ("new" or new_share), got 0; organizations[0].processes[0].references[0] picks from growing catalogue 'customer', which only takes "new" or {"new_share": ...}
+Invalid catalogue: catalogue 'customer': size must be a whole number of at least 1, got 0; organizations[0].processes[0].references[0] has weights on pool 'customer'; a pool can only be picked from uniformly
 ```
 
 The messages, by the key they are about:
@@ -694,10 +655,7 @@ The messages, by the key they are about:
 |------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `id`                         | `catalogue ids are repeated: ['x']` (ids are unique across all catalogues)                                                                                                                                                                                     |
 | `size`                       | `catalogue 'customer': size must be a whole number of at least 1, got 0`                                                                                                                                                                                       |
-| `attributes` (pool, growing) | `catalogue 'customer': attributes[0]: InvalidCaseAttributeException: Case attribute segment: probabilities' sum should be equal to 1` (Prosimos's own message)                                                                                                 |
-| growing catalogue            | `catalogue ids look like the ids growing catalogue 'customer' creates (customer-<number>): ['customer-2']`                                                                                                                                                     |
-| growing catalogue            | `growing catalogue 'customer' needs exactly one reference that creates its objects ("new" or new_share), got 0                                                                                                                                                 |
-| growing catalogue            | `growing catalogue 'customer' has more than one reference that creates its objects ("new" or new_share): organizations[0].processes[0].references[0], organizations[0].processes[2].references[0]; one creates them, the others learn their ids from messages` |
+| `attributes` (pool)          | `catalogue 'customer': attributes[0]: InvalidCaseAttributeException: Case attribute segment: probabilities' sum should be equal to 1` (Prosimos's own message)                                                                                                 |
 | `catalogue`                  | `organizations[0].processes[0].references[0] names unknown catalogue 'clients'`                                                                                                                                                                                |
 | `catalogue`                  | `organizations[1].processes[0].references[0] names catalogue 'product' of organization Shop; a reference names a catalogue of its own organization`                                                                                                            |
 | `catalogue_access`           | `organizations[0].processes[1].references[0]: Warehouse can't use catalogue 'customer': Shop allows only Sales, Billing`                                                                                                                                       |
@@ -707,7 +665,7 @@ The messages, by the key they are about:
 | `catalogue_access`           | `organizations[0].catalogue_access.customer names ['Billing'], which are no processes of organization Shop`                                                                                                                                                    |
 | catalogue name               | `catalogue 'customer' is declared by more than one organization: Shop, Partner`                                                                                                                                                                                |
 | `link_events`                | `organizations[0].processes[0].references[0] link_events names ['confrim order'], which are no tasks or message events of process Sales`                                                                                                                       |
-| `pick`                       | `organizations[0].processes[0].references[0] pick must be "uniform", {"weights": {id: weight, ...}}, "new" or {"new_share": share}`                                                                                                                            |
+| `pick`                       | `organizations[0].processes[0].references[0] pick must be "uniform" or {"weights": {id: weight, ...}}`                                                                                                                            |
 | `pick`                       | `organizations[0].processes[0].references[0] picks customer, which process Sales also draws in its case_attributes`                                                                                                                                            |
 | `pick`                       | `organizations[0].processes[1].references[0] picks customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                           |
 | `pick`                       | `organizations[0].processes[2].references[0] picks item_ids, which process Packaging also appends to from a message (consume entries at ['Catch_Items'])`                                                                                                      |
@@ -715,13 +673,9 @@ The messages, by the key they are about:
 | `quantity`                   | `organizations[0].processes[0].references[1] has quantity but no pick; quantity says how many objects the pick chooses`                                                                                                                                        |
 | `quantity`                   | `organizations[0].processes[0].references[1] quantity must be a whole number of at least 0 or {"case_attribute": <case attribute>}, got -1`                                                                                                                    |
 | `quantity`                   | `organizations[0].processes[0].references[1] quantity reads 'lines', which process Sales doesn't draw in its case_attributes; the quantity is read when the case is created`                                                                                   |
-| `quantity`                   | `organizations[0].processes[0].references[1] has quantity with "new" or new_share; quantity works with "uniform" or weights, which choose among the objects there are`                                                                                         |
 | `weights`                    | `organizations[0].processes[0].references[0] weights name ['c99'], which are no ids of catalogue 'customer'`                                                                                                                                                   |
 | `weights`                    | `organizations[0].processes[0].references[0] weights must be numbers of at least 0, not all 0, got {'c1': 0, 'c2': 0}`                                                                                                                                         |
 | `weights`                    | `organizations[0].processes[0].references[0] has weights on pool 'customer'; a pool can only be picked from uniformly`                                                                                                                                         |
-| `"new"`, `new_share`         | `organizations[0].processes[0].references[0] picks "new" or new_share from catalogue 'customer', which is no growing catalogue`                                                                                                                                |
-| `"new"`, `new_share`         | `organizations[0].processes[0].references[0] picks from growing catalogue 'customer', which only takes "new" or {"new_share": ...}`                                                                                                                            |
-| `new_share`                  | `organizations[0].processes[0].references[0] new_share must be a number above 0 and at most 1, got 1.5`                                                                                                                                                        |
 | `with`                       | `organizations[0].processes[1].references[0] with must map attribute names to an attribute of the picked object or to one function of one, {"sum" \| "count" \| "min" \| "max": <attribute>}, got ['weight', 'price']`                                         |
 | `with`                       | `organizations[0].processes[0].references[1] copies ['price'] on a pick with quantity; a list pick needs a function over the picked objects, e.g. {"sum": "price"}`                                                                                            |
 | `with`                       | `organizations[0].processes[2].references[0] copies ['price'] from item_ids, a list process Packaging appends to from messages; a list needs a function over its objects, e.g. {"sum": "price"}, recomputed at every claim`                                    |
@@ -729,7 +683,6 @@ The messages, by the key they are about:
 | `with`                       | `organizations[0].processes[0].references[1] with sums, or takes the min or max of, ['price'], which not every object of catalogue 'product' has as a number`                                                                                                  |
 | `with`                       | `organizations[0].processes[0].references[1] with 'price' initial must be a number, got '5'`                                                                                                                                                                   |
 | `with`                       | `organizations[0].processes[0].references[1] with 'price' has initial but no function; initial is the first value a sum, count, min or max works over, and a plain copy has none`                                                                              |
-| `with`                       | `organizations[0].processes[1].references[0] has with on growing catalogue 'product'; with doesn't read a growing catalogue yet, a known limitation`                                                                                                           |
 | `with`                       | `organizations[0].processes[1].references[0] with names ['volume'], which not every object of catalogue 'product' has`                                                                                                                                         |
 | `with`                       | `organizations[0].processes[1].references[0] brings price, which process Warehouse also draws in its case_attributes`                                                                                                                                          |
 | `with`                       | `organizations[0].processes[1].references[0] brings customer, which process Warehouse also copies from a message (consume entries at ['Start_Item'])`                                                                                                          |
@@ -738,11 +691,10 @@ The messages, by the key they are about:
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes unknown catalogue 'products'`                                                                                                                                                                                   |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes catalogue 'product' of organization Partner; an organization changes its own catalogues`                                                                                                                        |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes 'colour', which objects ['iPhone X', ...] of catalogue 'product' don't have`                                                                                                                                    |
-| `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes 'colour', which catalogue 'customer' doesn't draw in its attributes` (a pool or a growing catalogue)                                                                                                            |
+| `catalogue_changes`          | `organizations[0].catalogue_changes[0] changes 'colour', which catalogue 'customer' doesn't draw in its attributes` (a pool)                                                                                                                                    |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] multiply needs a number, and 'name' of objects ['b'] of catalogue 'product' isn't one`                                                                                                                                  |
-| `catalogue_changes`          | `organizations[0].catalogue_changes[0] multiply needs a number, and catalogue 'customer' doesn't always draw 'segment' as one` (a pool or a growing catalogue)                                                                                                 |
+| `catalogue_changes`          | `organizations[0].catalogue_changes[0] multiply needs a number, and catalogue 'customer' doesn't always draw 'segment' as one` (a pool)                                                                                                                         |
 | `catalogue_changes`          | `organizations[0].catalogue_changes[0] names objects ['Walkman'], which are no ids of catalogue 'product'`                                                                                                                                                     |
-| `catalogue_changes`          | `organizations[0].catalogue_changes[0] names objects ['customer-1'] of growing catalogue 'customer', which has none when the run starts; without objects, the change applies to every object it creates`                                                       |
 | `with`                       | `organizations[0].processes[1].references[0] brings object_id, which is reserved for the object's own id`                                                                                                                                                      |
 
 `link_events` is not checked for extra engines, which have no BPMN model.
@@ -775,12 +727,8 @@ it through its configuration, where the pick declares the attribute.
 
 ## Limitations
 
-- **One creator per growing catalogue.** In an organization, only one reference creates a growing catalogue's
-  objects, so a process can't create them through two attributes (e.g. the buyer and the recipient of an order),
-  and its organization's other processes learn the ids from messages. Organizations never share a catalogue:
-  what one knows reaches another in messages.
+- **Organizations never share a catalogue:** what one knows reaches another in messages.
 - **The organization isn't written in the OCEL output** yet: catalogue objects and the processes' objects don't
   say whose they are.
-- **`with` doesn't read a growing catalogue** yet, picked or received: its objects are created during the run.
 - **Changes come only from the clock.** Changes caused by what processes do (picking an item lowers its stock)
   and random changes are future work.

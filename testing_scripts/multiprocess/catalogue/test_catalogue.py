@@ -127,7 +127,7 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
 # load errors
 
 def config_with(tmp_path, catalogues=None, references=None, **changes):
-    """Old-form configuration for tests of removed keys and growing catalogues."""
+    """Old-form configuration for tests of removed keys."""
     return _configured(tmp_path, OLD_CONFIG, catalogues, references, changes)
 
 

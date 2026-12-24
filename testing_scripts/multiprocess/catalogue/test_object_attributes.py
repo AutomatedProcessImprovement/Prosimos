@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.catalogue.model import CatalogueObject, CataloguePool, GrowingCatalogue
+from prosimos.orchestration.catalogue.model import CatalogueObject, CataloguePool
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import load_process
 from prosimos.orchestration.simulation import run_multiprocess_simulation
@@ -48,7 +48,6 @@ def test_loads_uniform_pool_pick(tmp_path, source):
     ({"pick": "parts", "how": {"weights": {"missing": 1}}}, {"parts": _PRODUCTS}, {}, "how.weights.*missing"),
     ({"pick": "parts", "with": {"mass": "weight"}}, {"parts": [*_PRODUCTS, CatalogueObject("p3")]}, {},
      "with.*weight.*not every object"),
-    ({"pick": "parts"}, {"parts": GrowingCatalogue()}, {}, "pick.*growing catalogue"),
     ({"pick": "parts", "how": {"weights": {"parts-1": 1}}}, {"parts": CataloguePool(2)}, {}, "how.weights.*pool"),
     ({"copy": "chosen", "catalogue": "parts", "with": {"mass": "weight"}}, {}, {}, "catalogue.*unknown catalogue"),
     ({"copy": "chosen", "catalogue": "parts", "with": {"mass": "weight"}}, {"parts": _PRODUCTS}, {"parts": ["Other"]},

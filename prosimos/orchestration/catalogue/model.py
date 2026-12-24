@@ -23,20 +23,6 @@ class CataloguePool:
 
 
 @dataclass(frozen=True)
-class GrowingCatalogue:
-    """A catalogue that starts empty; a "new" or new_share pick creates its objects, <name>-1, <name>-2, ..."""
-
-    attributes: Tuple[Dict[str, Any], ...] = ()
-
-
-@dataclass(frozen=True)
-class NewShare:
-    """A pick on a growing catalogue: share of the cases create an object, the rest reuse one created so far."""
-
-    share: float
-
-
-@dataclass(frozen=True)
 class Computed:
     """A 'with' value: function over the attribute source of the objects, and initial, as aggregate does."""
 
@@ -97,7 +83,7 @@ class Reference:
     o2o: Optional[str] = None
     reverse: bool = False
     link_events: Optional[Tuple[str, ...]] = None
-    pick: Union[None, str, Tuple[Tuple[str, float], ...], NewShare] = None
+    pick: Union[None, str, Tuple[Tuple[str, float], ...]] = None
     with_attributes: Tuple[Tuple[str, Union[str, Computed]], ...] = ()  # JSON "with"
     tag_along: bool = False
     quantity: Union[None, int, QuantityFrom] = None
@@ -111,15 +97,9 @@ class Reference:
         which no log column shows and which the engine empties into the case's objects at the case's start."""
         return self.object_attribute if self.object_attribute is not None else f"references[{self.number}]"
 
-    @property
-    def creates(self) -> bool:
-        return self.pick == "new" or isinstance(self.pick, NewShare)
-
 
 def catalogue_ids(name, entry) -> List[str]:
-    """The ids known when the run starts: none yet for a growing catalogue."""
-    if isinstance(entry, GrowingCatalogue):
-        return []
+    """The ids known when the run starts."""
     if isinstance(entry, CataloguePool):
         return [f"{name}-{number}" for number in range(1, entry.size + 1)] if isinstance(entry.size, int) else []
     return [obj.id for obj in entry]
