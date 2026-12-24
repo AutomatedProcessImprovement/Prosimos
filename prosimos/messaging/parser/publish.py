@@ -1,4 +1,4 @@
-"""The rules of 'publish' entries: fan-out, attributes, fan-in, deadline, and carry."""
+"""The rules of 'publish' entries: fan-out, attributes, fan-in, and deadline."""
 from collections import Counter
 
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS, PublishPoint
@@ -8,28 +8,6 @@ from prosimos.messaging.parser.consume import read_same
 
 ONE_SIZE = "a whole number of at least 1 or {\"case_attribute\": <case attribute>}"
 MIN_MAX = "{\"min\": <whole number>, \"max\": <whole number or case_attribute>}"
-
-
-def read_carry(entry, where, tasks, writing_events):
-    """The entry's optional 'carry': true, or a list of activities, tasks or message events that write OCEL events
-    (writing_events: by id and name -> whether they do); it needs a qualifier on the entry."""
-    if "carry" not in entry:
-        return False
-    carry = entry["carry"]
-    if not (isinstance(carry, bool)
-            or isinstance(carry, list) and all(isinstance(name, str) and name.strip() for name in carry)):
-        fail(f"{where}: 'carry' must be true or a list of activities (names or ids of tasks or message events), got "
-             f"{carry!r}")
-    named = [name for name in carry if name not in tasks] if isinstance(carry, list) else []
-    unknown = [name for name in named if name not in writing_events]
-    if unknown:
-        fail(f"{where}: carry names {unknown}, which are no tasks or message events of the process")
-    silent = [name for name in named if not writing_events[name]]
-    if silent:
-        fail(f"{where}: carry names {silent[0]}, which writes no event: its entry has no qualifier")
-    if carry and "qualifier" not in entry:
-        fail(f"{where}: carry needs a qualifier on the same entry; a carried link needs its role word")
-    return tuple(carry) if isinstance(carry, list) else carry
 
 
 def read_attributes(entry, where, declared):
@@ -53,7 +31,7 @@ def read_attributes(entry, where, declared):
     return tuple(attributes)
 
 
-def read_fan_in(entry, where, declared, links, object_attributes=(), object_types=()):
+def read_fan_in(entry, where, declared, object_attributes=(), object_types=()):
     """A publish entry with fan_in: e.g. {"fan_in": {"case_attribute": "items"}, "same": ["order_id"],
     "attributes": ["order_id", {"item_ids": "object_id"}, {"total_weight": {"sum": "weight"}}]}."""
     if "fan_out" in entry:
@@ -86,9 +64,7 @@ def read_fan_in(entry, where, declared, links, object_attributes=(), object_type
         fail(f"{where}: 'same' names {', '.join(map(repr, undeclared))}, not declared as a case, global or event "
               f"attribute")
     plain, gathered, computed = _fan_in_attributes(entry, where, set(declared) | set(object_types), same)
-    qualifier, o2o, carry = links
-    return PublishPoint(entry["event_id"], entry["type"], plain, qualifier=qualifier, o2o=o2o, carry=carry,
-                        fan_in=number, fan_in_attribute=attribute, same=same, gathered=gathered, computed=computed,
+    return PublishPoint(entry["event_id"], entry["type"], plain, fan_in=number, fan_in_attribute=attribute, same=same, gathered=gathered, computed=computed,
                         deadline=read_period(entry, where, "deadline"), fan_in_min=fewest,
                         fan_in_min_attribute=fewest_attribute, object_attributes=object_attributes)
 

@@ -215,10 +215,7 @@
           "weight": {
             "sum": "weight"
           }
-        },
-        "qualifier": "item",
-        "carry": true,
-        "o2o": "contains"
+        }
       }
     ]
   }

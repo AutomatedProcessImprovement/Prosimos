@@ -305,8 +305,7 @@ after the event's BPMN name (its id without one), and that event links the objec
   waiting. A message taken on a race branch that later lost the race is still written. With `capacity`, each
   resumed case writes its own event.
 
-The CSV log stays a log of tasks: message events are only in the OCEL file. The `qualifier`, `o2o`, and `carry` keys
-of message entries are still read and checked ([messaging.md](messaging.md)), but no longer change the output.
+The CSV log stays a log of tasks: message events are only in the OCEL file.
 
 **Run report.** `run_multiprocess_simulation` (and `orchestrate`) return a `RunReport`;
 `RunReport.to_dict()` gives it as plain lists and dicts with times as ISO strings, which is what
@@ -349,9 +348,8 @@ counted. The engines say when each portion moved on in `finish()`; durations are
 and took each message, and hands them over in `finish()`, at the end of the run; the orchestrator joins
 them on the message id only then. Nothing it decides during the run uses them, so engines stay black
 boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
-`claimers`, each a `CaseElement` (`process`, `object_id`, `element_id`, its end's `qualifier`, and for the OCEL
-output its event's `activity`, `at`, the moment it sent or took the message, and `enabled`, when its case reached
-the element; its entry's `o2o` object link and `carry`, if any):
+`claimers`, each a `CaseElement` (`process`, `object_id`, `element_id`, and for the OCEL output its event's
+`activity`, `at`, the moment it sent or took the message, and `enabled`, when its case reached the element):
 
 - **publishers**: the case and the throw or end event that published it; with `fan_in`, every case that
   handed in a part, in the order the parts came in, each with its own publish record;
@@ -566,7 +564,7 @@ its items take in order, and returns a freed line's item to the shelf ([messagin
 **`finish()`**: called once on every engine after the loop stops, i.e. when no engine has a next
 event. It returns an `EngineReport` with the engine's stalled cases, the warnings it raised during the
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
-the message id, object id, element id, and the end's `qualifier`, `activity`, `at`, `enabled`, `o2o`, and `carry`),
+the message id, object id, element id, and the end's `activity`, `at`, and `enabled`),
 its cases as objects, the objects it created (`created_objects`), the element id of each log row
 (`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
 of each log row's event among the events at its time (`logged_orders`), and each type's `link_events`,

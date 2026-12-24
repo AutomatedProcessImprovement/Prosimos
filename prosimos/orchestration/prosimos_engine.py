@@ -239,12 +239,10 @@ class ProsimosEngine(SimulationEngine):
         def order(p_case, element_id, at):
             return env.pass_orders[p_case, element_id, at]
 
-        published = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
-                                 *event(element_id, when, when), point.o2o, point.carry,
+        published = [MessageSide(env.object_id(p_case), element_id, *event(element_id, when, when),
                                  order(p_case, element_id, when), message_id=message.id)
-                     for message, p_case, element_id, point, when in self._published]
-        claimed = [MessageSide(env.object_id(p_case), element_id, point.qualifier or "",
-                               *event(element_id, when, enabled), point.o2o, point.carry,
+                     for message, p_case, element_id, _, when in self._published]
+        claimed = [MessageSide(env.object_id(p_case), element_id, *event(element_id, when, enabled),
                                order(p_case, element_id, when), message_id=message_id)
-                   for message_id, p_case, element_id, point, when, enabled in self._claimed]
+                   for message_id, p_case, element_id, _, when, enabled in self._claimed]
         return published, claimed

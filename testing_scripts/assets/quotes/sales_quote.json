@@ -98,7 +98,6 @@
         "attributes": [
           "object_id"
         ],
-        "qualifier": "requests",
         "quote": {
           "quantity": 1,
           "within": {
@@ -114,8 +113,7 @@
         "type": "QuoteCanceled",
         "attributes": [
           "object_id"
-        ],
-        "qualifier": "cancels"
+        ]
       }
     ],
     "consume": [
@@ -135,7 +133,6 @@
       {
         "event_id": "Catch_Shipped",
         "type": "Shipped",
-        "qualifier": "receives",
         "condition": [
           [
             {

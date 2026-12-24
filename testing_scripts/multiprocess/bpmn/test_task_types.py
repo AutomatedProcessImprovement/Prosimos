@@ -3,7 +3,7 @@ Task types: a user, service, send, receive, script, manual or business rule task
 same durations, resources and log row.
 """
 from prosimos.control_flow_manager import TASK_TAGS
-from prosimos.messaging.parser.reading import parse_messages
+from prosimos.messaging.parser.objects import parse_objects
 from testing_scripts.multiprocess.bpmn.test_end_events import _log, _model
 
 FLOWS = [("start", "Start", "Approve"), ("approved", "Approve", "Notify"), ("notified", "Notify", "End")]
@@ -34,13 +34,10 @@ def test_every_task_type_runs(tmp_path):
     assert [row["activity"] for row in rows] == [f"A_{tag}" for tag in TASK_TAGS]
 
 
-def test_carry_may_name_a_user_task(tmp_path):
-    bpmn, _ = _model(tmp_path, {"Start": "startEvent", "Approve": "userTask",
-                                "Notified": "intermediateThrowEvent:message", "Archive": "userTask", "End": "endEvent"},
-                     [("start", "Start", "Approve"), ("approved", "Approve", "Notified"),
-                      ("notified", "Notified", "Archive"), ("archived", "Archive", "End")])
+def test_created_by_and_link_events_may_name_a_user_task(tmp_path):
+    bpmn, _ = _model(tmp_path, {"Start": "startEvent", "Approve": "userTask", "Archive": "userTask", "End": "endEvent"},
+                     [("start", "Start", "Approve"), ("approved", "Approve", "Archive"), ("archived", "Archive", "End")])
 
-    model = parse_messages({"publish": [{"event_id": "Notified", "type": "Notified", "qualifier": "approval",
-                                         "carry": ["Archive"]}]}, bpmn, set())
+    [approval] = parse_objects({"approval": {"created_by": "Approve", "link_events": ["Archive"]}}, bpmn, "P")
 
-    assert model.publish[0].carry == ("Archive",)
+    assert (approval.created_by, approval.link_events) == ("Approve", ("Archive",))

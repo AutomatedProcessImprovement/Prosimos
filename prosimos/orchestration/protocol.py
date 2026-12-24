@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 
 ORCHESTRATOR = "orchestrator"  # the source of the replies to quotes, so no process may have this name
@@ -91,13 +91,9 @@ class _Side:
 
     object_id: str
     element_id: str
-    qualifier: str = ""
     activity: Optional[str] = None
     at: Optional[datetime] = None
     enabled: Optional[datetime] = None
-    o2o: Optional[str] = None  # qualifier of the OCEL link from its case's object to the other end's, if any
-    # the later events of its case that also link the other end's object: True for all, or the activities named
-    carry: Union[bool, Tuple[str, ...]] = False
     # with at: its place among its engine's events at that time (see JoinedObject)
     order: Optional[int] = None
 
@@ -171,7 +167,7 @@ class EngineReport:
 
 @dataclass(frozen=True)
 class CaseElement(_Side):
-    """One element of one case of the process; for a message, also its OCEL event and links, as in its MessageSide."""
+    """One element of one case of the process; for a message, also its OCEL event, as in its MessageSide."""
 
     process: str = field(kw_only=True)
 

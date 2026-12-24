@@ -92,8 +92,6 @@ def quote_settings(tmp_path, model, quantity=1):
     kind, creator = ("order", "Place_Order") if sales else ("item", "Start")
     settings["objects"] = {kind: {"created_by": creator, "single": True}}
     messages = settings["messages"]
-    for point in messages["publish"] + messages["consume"]:
-        point.pop("qualifier", None)
     if sales:
         messages["publish"][0]["quote"].update(request="order", quantity=quantity)
         for point in messages["publish"]:

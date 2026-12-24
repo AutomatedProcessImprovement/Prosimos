@@ -3,24 +3,23 @@ import json
 import xml.etree.ElementTree as ET
 from collections import Counter
 
-from prosimos.control_flow_manager import TASK_TAGS
 from prosimos.messaging.model import ConsumePoint, MessagingModel, PublishPoint
 from prosimos.messaging.parser.common import check_keys, fail, read_multiplicity, read_object_attributes
 from prosimos.messaging.parser.consume import (check_aggregated_only, check_appended_only,
                                                check_collect_has_its_own_event, check_races, check_start,
                                                read_aggregate, read_append, read_capacity, read_collect, read_condition,
                                                read_copy, read_objects, read_same)
-from prosimos.messaging.parser.publish import read_attributes, read_carry, read_fan_in
+from prosimos.messaging.parser.publish import read_attributes, read_fan_in
 from prosimos.messaging.parser.quote import check_quote_replies, check_quote_types, read_quote
 
 BPMN_NS = "{http://www.omg.org/spec/BPMN/20100524/MODEL}"
 MESSAGE_DEFINITION = BPMN_NS + "messageEventDefinition"
 PUBLISHING_EVENTS = {"intermediateThrowEvent": "an intermediate message throw event", "endEvent": "a message end event"}
 CONSUMING_EVENTS = {"intermediateCatchEvent": "an intermediate message catch event", "startEvent": "a message start event"}
-PUBLISH_KEYS = {"event_id", "type", "attributes", "fan_out", "fan_in", "same", "deadline", "qualifier", "o2o",
-                "carry", "quote", "object_attributes"}
+PUBLISH_KEYS = {"event_id", "type", "attributes", "fan_out", "fan_in", "same", "deadline", "quote",
+                "object_attributes"}
 CONSUME_KEYS = {"event_id", "type", "condition", "copy", "append", "aggregate", "capacity", "collect", "same",
-                "qualifier", "o2o", "carry", "objects", "object_attributes"}
+                "objects", "object_attributes"}
 
 
 def parse_messages_file(json_path, bpmn_path, also_declared=(), object_types=(), single_types=()) -> MessagingModel:
@@ -60,7 +59,6 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
     check_keys("messages", messages_json, {"publish", "consume"})
 
     events, gateway_branches = _bpmn_events(bpmn_path)
-    activities = _tasks(bpmn_path), writing_message_events(bpmn_path, messages_json)
     # consume first, so a malformed copy is reported as such, not as an undeclared published attribute
     consume, collecting = [], []
     # fan_out and fan_in get their own reasons below
@@ -76,10 +74,10 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
                 fail(f"{where}.object_attributes[{name!r}]: type must be listed in this consume entry's 'objects'")
         point = ConsumePoint(entry["event_id"], entry["type"], read_condition(entry, where), read_copy(entry, where),
                              starts_case, most, most_attribute, low, low_attribute,
-                             _name(entry, "qualifier", where), _name(entry, "o2o", where),
-                             read_append(entry, where, case_attributes), read_aggregate(entry, where, case_attributes),
-                             high, high_attribute, read_same(entry, where), fewest, fewest_attribute,
-                             read_carry(entry, where, *activities), objects=objects,
+                             append=read_append(entry, where, case_attributes),
+                             aggregate=read_aggregate(entry, where, case_attributes), collect_max=high,
+                             collect_max_attribute=high_attribute, same=read_same(entry, where), capacity_min=fewest,
+                             capacity_min_attribute=fewest_attribute, objects=objects,
                              object_attributes=object_attributes)
         if "fan_out" in entry:
             fail(f"{where}: fan_out is only for publish entries, on throw and end events: only they publish, and a "
@@ -98,11 +96,10 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
     check_races(consume, events, gateway_branches)
     publish = []
     for where, entry in _entries(messages_json, "publish", PUBLISH_KEYS, events, PUBLISHING_EVENTS):
-        links = _name(entry, "qualifier", where), _name(entry, "o2o", where), read_carry(entry, where, *activities)
         object_attributes = read_object_attributes(entry, where)
         quote = read_quote(entry, where, declared_attributes, single_types)
         if "fan_in" in entry:
-            publish.append((where, read_fan_in(entry, where, declared_attributes, links, object_attributes,
+            publish.append((where, read_fan_in(entry, where, declared_attributes, object_attributes,
                                                object_types)))
             continue
         for key in ("same", "deadline"):
@@ -114,7 +111,7 @@ def parse_messages(messages_json, bpmn_path, declared_attributes, case_attribute
         list_fields = id_fields if isinstance(fan_out, dict) and "list" in fan_out else declared_attributes
         publish.append((where, PublishPoint(entry["event_id"], entry["type"],
                                             read_attributes(entry, where, id_fields),
-                                            *read_multiplicity(entry, where, list_fields, "fan_out"), *links,
+                                            *read_multiplicity(entry, where, list_fields, "fan_out"),
                                             quote=quote, object_attributes=object_attributes)))
     check_quote_types(publish)
     check_quote_replies(consume, publish, _event_names(bpmn_path))
@@ -151,32 +148,13 @@ def _check_event(where, event_id, events, allowed_kinds):
               f"event): draw one catch event per path, or a gateway before {event_id}")
 
 
-def _name(entry, key, where):
-    """The entry's optional OCEL qualifier, 'qualifier' or 'o2o'; None without the key."""
-    if key not in entry:
-        return None
-    if not isinstance(entry[key], str) or not entry[key].strip():
-        fail(f"{where}: '{key}' must be a non-empty string")
-    return entry[key]
-
-
-def writing_message_events(bpmn_path, messages_json):
-    """The model's events with a 'publish' or 'consume' entry, by id and by name -> whether they write OCEL events
-    of their own: whether one of their entries has a qualifier."""
+def message_event_names(bpmn_path, messages_json):
+    """The ids and names of the model's events with a 'publish' or 'consume' entry."""
     names = _event_names(bpmn_path)
     sections = messages_json if isinstance(messages_json, dict) else {}
-    writes = {}
-    for entry in [*sections.get("publish", []), *sections.get("consume", [])]:
-        if isinstance(entry, dict) and entry.get("event_id") in names:
-            writes[entry["event_id"]] = writes.get(entry["event_id"], False) or bool(entry.get("qualifier"))
-    return {key: written for event_id, written in writes.items() for key in (event_id, names[event_id])}
-
-
-def _tasks(bpmn_path):
-    """The ids and names of the model's tasks."""
-    tags = {BPMN_NS + tag for tag in TASK_TAGS}
-    return {key for element in ET.parse(bpmn_path).getroot().iter() if element.tag in tags
-            for key in (element.attrib.get("id"), element.attrib.get("name")) if key}
+    return {key for entry in [*sections.get("publish", []), *sections.get("consume", [])]
+            if isinstance(entry, dict) and entry.get("event_id") in names
+            for key in (entry["event_id"], names[entry["event_id"]])}
 
 
 def _event_names(bpmn_path):

@@ -49,13 +49,10 @@ Start ──> Place order ──> (Throw_OrderPlaced) ──> (Catch_Shipment) �
   "consume": [
     {"event_id": "Catch_Shipment", "type": "Shipment",
      "condition": [[{"attribute": "order_id", "comparison": "=",
-                     "case_attribute": "object_id"}]],
-     "qualifier": "received shipment"}
+                     "case_attribute": "object_id"}]]}
   ]
 }
 ```
-
-`qualifier` is still read and checked, but no longer changes the output (see **qualifier** below).
 
 **publish**: each entry names a publishing event, the message `type`, and the `attributes` the
 message carries (optional, default none). Their values are copied from the case when it passes the
@@ -330,11 +327,8 @@ A plain number or `case_attribute` means min = max, except that with a deadline 
 its deadline). The receiver can tell a short group from a full one by counting its parts, e.g.
 `{"parcels": {"count": "object_id"}}` in the attributes.
 
-**qualifier**, **o2o**, and **carry** (optional, on any entry; `carry` only on an entry with a `qualifier`) are
-still read and checked, but no longer change the output: every message end writes its own OCEL event, linking the
-objects its case holds ([orchestrator.md](orchestrator.md), "Message events"), and a process has no case objects for
-them to link. `qualifier` and `o2o` are non-empty strings; `carry` is `true`, `false`, or a list of the model's tasks
-and message events (names or ids), a message event only if its entry has a `qualifier`.
+Every message end writes its own OCEL event, linking the objects its case holds ([orchestrator.md](orchestrator.md),
+"Message events"); the objects' links to each other come from the `objects` section's `o2o`.
 
 One event may appear in several entries: under `publish`, passing it publishes one message per
 entry (or `fan_out` messages); under `consume`, a case waiting there accepts any of the entries' types. To wait
@@ -381,7 +375,7 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - The section holds only `publish` and `consume`, each a list.
 - No key is unknown: in the section, its entries, their `fan_out`, `fan_in`, `collect` and `capacity`, and
   condition terms. A misspelled key would otherwise be ignored and change the run without any message:
-  `messages.consume[0]: unknown key 'colect'; allowed: aggregate, append, capacity, carry, collect, condition, copy, event_id, o2o, qualifier, same, type`.
+  `messages.consume[0]: unknown key 'colect'; allowed: aggregate, append, capacity, collect, condition, copy, event_id, object_attributes, objects, same, type`.
 - Every `event_id` exists in the BPMN model.
 - A `publish` event is an intermediate message throw event or a message end event.
 - A `consume` event is an intermediate message catch event or a message start event.
@@ -449,9 +443,6 @@ The section is checked when the model is loaded. An invalid section stops loadin
 - `collect` and `capacity` aren't on the same entry (see "Many messages for many cases").
 - `same` is a non-empty list of message attribute names, each listed once, on an entry with `collect`:
   without one, a case takes a single message, so there is nothing to compare it with.
-- `qualifier` and `o2o`, where given, are non-empty strings; `carry` is `true`, `false` or a list of the model's
-  tasks and message events (names or ids), a message event only if its entry has a `qualifier`, and `carry` only
-  on an entry with a `qualifier`.
 - A start event's condition (a `consume` entry on a start event) uses only fixed values and `source`,
   not `case_attribute`: there is no case yet to compare with.
 - `quote` (see "Quotes") has no unknown key, in itself or its `within`; it needs `quantity`, `accepted`,
@@ -795,13 +786,11 @@ order's own patience, and may later change or cancel the quote:
 ```json
 "publish": [
   {"event_id": "Throw_Quote", "type": "ItemQuote", "attributes": ["object_id"],
-   "qualifier": "requests", "o2o": "contains",
    "quote": {"quantity": {"list": "products", "as": "product"},
              "within": {"days": {"case_attribute": "patience"}},
              "accepted": "QuoteAccepted", "declined": "QuoteDeclined",
              "cancel": "QuoteCanceled", "modify": "QuoteModified"}},
-  {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["object_id"],
-   "qualifier": "requests", "o2o": "contains"},
+  {"event_id": "Throw_Modify", "type": "QuoteModified", "attributes": ["object_id"]},
   {"event_id": "Throw_Cancel", "type": "QuoteCanceled", "attributes": ["object_id"]}
 ],
 "consume": [
@@ -855,8 +844,7 @@ until a line takes it:
 "consume": [
   {"event_id": "Shelf", "type": "ItemQuote",
    "condition": [[{"attribute": "product", "comparison": "=", "case_attribute": "product"}]],
-   "copy": {"order_id": "object_id", "portion_size": "portion_size"},
-   "qualifier": "reserved for"}
+   "copy": {"order_id": "object_id", "portion_size": "portion_size"}}
 ]
 ```
 

@@ -1,7 +1,7 @@
 """A process's 'messages' section once read (docs/messaging.md): the parser builds it, the engine acts on it."""
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple
 
 COMPARISONS = ("=", "!=", "<", "<=", ">", ">=", "in")  # the ones branch rules understand
 AGGREGATE_FUNCTIONS = {"sum", "count", "min", "max"}
@@ -48,10 +48,6 @@ class PublishPoint:
     fan_out_attribute: Optional[str] = None  # the case attribute holding the number
     fan_out_list: Optional[str] = None  # a case attribute holding a list: one message per entry, carried as fan_out_as
     fan_out_as: Optional[str] = None
-    qualifier: Optional[str] = None  # of its messages' OCEL links; None: no links
-    o2o: Optional[str] = None  # OCEL link from the publishing case's object to each claimer's
-    # the later events of the case that also link the claimers' objects: True for all, or the activities named
-    carry: Union[bool, Tuple[str, ...]] = False
     fan_in: Optional[int] = None  # the number of members whose parts make one message
     fan_in_attribute: Optional[str] = None  # the case attribute holding that number
     # case attributes the members of one group share, sent by their plain names; () makes one group at a time
@@ -90,8 +86,6 @@ class ConsumePoint:
     capacity_attribute: Optional[str] = None  # the message attribute holding that max
     collect: int = 1  # min messages a case claims here before it goes on
     collect_attribute: Optional[str] = None  # the case attribute holding that min
-    qualifier: Optional[str] = None  # of its messages' OCEL links; None: no links
-    o2o: Optional[str] = None  # OCEL link from the claiming case's object to the publisher's
     append: Tuple[Tuple[str, str], ...] = ()  # (case attribute, message attribute): added to a list
     # (case attribute, function, message attribute, initial): over every message claimed into that case attribute
     aggregate: Tuple[Tuple[str, str, str, Optional[float]], ...] = ()
@@ -100,8 +94,6 @@ class ConsumePoint:
     same: Tuple[str, ...] = ()  # message attributes every message a case claims here has the same values of
     capacity_min: int = 1  # min cases waiting before one message resumes them
     capacity_min_attribute: Optional[str] = None
-    # the later events of the case that also link the publisher's object: True for all, or the activities named
-    carry: Union[bool, Tuple[str, ...]] = False
     objects: tuple[str, ...] = ()
     object_attributes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 

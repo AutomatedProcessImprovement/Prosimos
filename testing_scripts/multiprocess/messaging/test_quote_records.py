@@ -72,7 +72,7 @@ def test_the_automatic_cancel_attaches_where_the_case_ended(tmp_path, terminate)
 
     [_, automatic] = _records(report, "QuoteCanceled")
     [publisher] = automatic.publishers
-    assert (publisher.object_id, publisher.element_id, publisher.qualifier) == ("Sales-1", "End_Gave_Up", "cancels")
+    assert (publisher.object_id, publisher.element_id) == ("Sales-1", "End_Gave_Up")
     gave_up = START + timedelta(hours=3, minutes=10, microseconds=1)  # a race timer's branch goes on 1 µs late
     assert (publisher.activity, publisher.at, publisher.enabled) == ("End_Gave_Up", gave_up, gave_up)
     assert report.engine_warnings == []

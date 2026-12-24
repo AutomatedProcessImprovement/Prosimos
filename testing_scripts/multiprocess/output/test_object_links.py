@@ -1,18 +1,7 @@
 """
 Object-to-object links in OCEL.
 """
-import json
-from datetime import datetime
-
 import pytest
-import pytz
-
-from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
-
-ASSETS = "testing_scripts/assets/messaging"
-START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
 def _related(ocel, object_type):
@@ -40,14 +29,3 @@ def test_pm4py_reads_the_object_links(management_run):
 
     assert len(read.o2o) == sum(len(obj["relationships"]) for obj in ocel["objects"])
     assert set(read.o2o["ocel:qualifier"]) == {"part of", "contains", "places", "is a"}
-
-
-def test_an_o2o_key_must_be_a_non_empty_string(tmp_path):
-    with open(f"{ASSETS}/orders_and_trucks.json") as file:
-        settings = json.load(file)
-    settings["messages"]["consume"][0]["o2o"] = ""
-    (tmp_path / "orders.json").write_text(json.dumps(settings))
-    spec = ProcessSpec("Orders", f"{ASSETS}/orders_and_trucks.bpmn", str(tmp_path / "orders.json"), 1)
-
-    with pytest.raises(InvalidSimScenarioException, match=r"messages.consume\[0\]: 'o2o' must be a non-empty string"):
-        ProsimosEngine(spec, START, None, seed=1)

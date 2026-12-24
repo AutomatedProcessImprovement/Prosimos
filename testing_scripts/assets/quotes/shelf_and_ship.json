@@ -69,7 +69,6 @@
       {
         "event_id": "Shelf",
         "type": "ItemQuote",
-        "qualifier": "reserved for",
         "copy": {
           "order_id": "object_id"
         }
@@ -81,8 +80,7 @@
         "type": "Shipped",
         "attributes": [
           "order_id"
-        ],
-        "qualifier": "ships"
+        ]
       }
     ]
   }

@@ -184,8 +184,8 @@ def _messages_rejected(section, bpmn_path, message):
 
 def test_a_publish_entry(bpmn):
     _messages_rejected(publish(atributes=["order"]), bpmn,
-                       r"messages.publish\[0\]: unknown key 'atributes'; allowed: attributes, carry, deadline, "
-                       r"event_id, fan_in, fan_out, o2o, object_attributes, qualifier, quote, same, type$")
+                       r"messages.publish\[0\]: unknown key 'atributes'; allowed: attributes, deadline, event_id, "
+                       r"fan_in, fan_out, object_attributes, quote, same, type$")
 
 
 @pytest.mark.parametrize("section, where", [(publish(count=3), r"messages.publish\[0\]"),
@@ -197,8 +197,14 @@ def test_count_is_no_key_of_a_message_entry(bpmn, section, where):
 
 def test_a_consume_entry(bpmn):
     _messages_rejected(consume(colect="all"), bpmn,
-                       r"messages.consume\[0\]: unknown key 'colect'; allowed: aggregate, append, capacity, carry, "
-                       r"collect, condition, copy, event_id, o2o, object_attributes, objects, qualifier, same, type$")
+                       r"messages.consume\[0\]: unknown key 'colect'; allowed: aggregate, append, capacity, collect, "
+                       r"condition, copy, event_id, object_attributes, objects, same, type$")
+
+
+@pytest.mark.parametrize("section, where", [(publish, r"messages.publish\[0\]"), (consume, r"messages.consume\[0\]")])
+@pytest.mark.parametrize("key, value", [("qualifier", "order"), ("carry", True), ("o2o", "comprises")])
+def test_the_keys_that_linked_the_two_ends_of_a_message_are_unknown(bpmn, section, where, key, value):
+    _messages_rejected(section(**{key: value}), bpmn, rf"{where}: unknown key '{key}'; allowed: ")
 
 
 def test_a_fan_out_object(bpmn):

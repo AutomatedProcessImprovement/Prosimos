@@ -13,7 +13,6 @@ from prosimos.orchestration.config import Organization, ProcessSpec, SimulationC
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
 from testing_scripts.multiprocess.order_management_old_form import CONFIG as OLD_CONFIG
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -90,37 +89,6 @@ def test_pm4py_reads_the_customers(order_management):
     assert (read.objects["ocel:type"] == "customer").sum() == 15
     assert (read.o2o["ocel:qualifier"] == "places").sum() == 100
     assert (read.relations["ocel:qualifier"] == "customer").sum() == 200
-
-
-# a reference's link_events, checked against the model and the settings of one process P, the Sales model
-
-SALES = str(Path(OLD_CONFIG).parent / "sales.bpmn")
-SETTINGS = None  # the path of P's JSON settings, {}: the configuration's checks read them, nothing runs them
-
-
-@pytest.fixture(autouse=True)
-def _empty_settings(tmp_path, monkeypatch):
-    path = tmp_path / "p.json"
-    path.write_text("{}")
-    monkeypatch.setattr(f"{__name__}.SETTINGS", str(path))
-
-
-def _items_ordered(qualifier):
-    """P's settings get an entry for its throw event place order, with the qualifier or none."""
-    entry = {"event_id": "Throw_ItemOrdered", "type": "ItemOrdered", **({"qualifier": qualifier} if qualifier else {})}
-    Path(SETTINGS).write_text(json.dumps({"messages": {"publish": [entry]}}))
-
-
-def test_link_events_naming_a_message_event_without_a_qualifier_is_rejected():
-    # it writes no event, so the link would never appear
-    _items_ordered(None)
-
-    with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] link_events names place order, which "
-                                         r"writes no event: its entry has no qualifier"):
-        SimulationConfig(one_organization(
-            [ProcessSpec("P", SALES, SETTINGS, 1,
-                         references=(Reference("customer", "customer", link_events=("place order",)),))],
-            {"customer": [CatalogueObject("c1"), CatalogueObject("c2")]}), START)
 
 
 # organizations: the processes of one organization share its catalogues

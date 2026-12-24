@@ -200,10 +200,7 @@
           "object_id",
           "index",
           "customer"
-        ],
-        "qualifier": "item",
-        "carry": true,
-        "o2o": "comprises"
+        ]
       }
     ]
   },

@@ -146,8 +146,6 @@ def test_the_records_are_in_the_report_as_json():
     placed = (START + timedelta(minutes=10)).isoformat()
     assert first == {"message": report.published[0].id, "type": "ItemOrdered",
                      "publishers": [{"process": "Sales", "object_id": _cases(report, "Sales")[0], "element_id": "Throw_Items",
-                                     "qualifier": "", "activity": "Items ordered", "at": placed,
-                                     "enabled": placed, "o2o": None, "carry": False}],
+                                     "activity": "Items ordered", "at": placed, "enabled": placed}],
                      "claimers": [{"process": "Picking", "object_id": _cases(report, "Picking")[0], "element_id": "Start_Item",
-                                   "qualifier": "", "activity": "Item ordered", "at": placed,
-                                   "enabled": placed, "o2o": None, "carry": False}]}
+                                   "activity": "Item ordered", "at": placed, "enabled": placed}]}

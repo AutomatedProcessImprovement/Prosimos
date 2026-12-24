@@ -4,18 +4,14 @@ OCEL event links.
 import json
 from datetime import datetime
 
-import pytest
 import pytz
 
-from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.bpmn.test_end_events import _model
 from testing_scripts.multiprocess.output.test_message_events import collected_events
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
-ASSETS = "testing_scripts/assets/messaging"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
@@ -99,15 +95,3 @@ def test_the_events_of_a_process_without_an_objects_section_are_those_of_one_wit
     (tmp_path / "empty").mkdir()
 
     assert _delivery_ocel(tmp_path / "without", None)[1] == _delivery_ocel(tmp_path / "empty", {})[1]
-
-
-def test_a_message_qualifier_must_be_a_non_empty_string(tmp_path):
-    with open(f"{ASSETS}/orders_and_trucks.json") as file:
-        settings = json.load(file)
-    settings["messages"]["consume"][0]["qualifier"] = ""
-    (tmp_path / "orders.json").write_text(json.dumps(settings))
-    spec = ProcessSpec("Orders", f"{ASSETS}/orders_and_trucks.bpmn", str(tmp_path / "orders.json"), 1)
-
-    with pytest.raises(InvalidSimScenarioException,
-                       match=r"messages.consume\[0\]: 'qualifier' must be a non-empty string"):
-        ProsimosEngine(spec, START, None, seed=1)
