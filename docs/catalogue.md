@@ -65,9 +65,10 @@ products from all event links in Sales.
 Objects can also join by receipt. Warehouse receives product and order ids in each ProductOrdered message.
 Selected object values travel in the message's `objects` part, keyed by id. See [messaging.md](messaging.md).
 
-Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
-assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
-`<type>-<16 hex>`. A received or picked object keeps its original id.
+Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
+an id that starts with the creator's process name and is unique within that engine. Prosimos uses
+`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
+its original id.
 
 ## The two catalogue forms
 

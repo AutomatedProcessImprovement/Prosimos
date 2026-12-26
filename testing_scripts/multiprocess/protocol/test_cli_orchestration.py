@@ -77,7 +77,7 @@ def test_the_quick_start_runs_as_written(tmp_path):
     config, command, summary = re.findall(r"```(?:json)?\n(.*?)```", quick_start, re.DOTALL)[:3]
     assert config == _text(Path(CONFIG))
 
-    words = shlex.split(command)
+    words = shlex.split(command.replace("\\\n", ""))
     assert words[:3] == ["poetry", "run", "prosimos"] and words[words.index("--config") + 1] == CONFIG
     # the output files go to tmp_path instead of the current folder
     arguments = [str(tmp_path / word) if previous.endswith("_out_path") else word

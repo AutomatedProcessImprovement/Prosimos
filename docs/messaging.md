@@ -470,9 +470,10 @@ Each process defines objects and links in its settings JSON under `objects`. An 
 creation (`created_by` with optional `quantity` and `attributes`), receipt, or catalogue pick. A `single`
 type holds at most one id. Use `link_events` and `qualifier` for event links and `o2o` for object links.
 
-Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
-assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
-`<type>-<16 hex>`. A received or picked object keeps its original id.
+Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
+an id that starts with the creator's process name and is unique within that engine. Prosimos uses
+`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
+its original id.
 
 The message's flat `attributes` identify objects. Its separate `objects` part maps each id to its values.
 In Order Management, Warehouse sends an item id and customer in the flat attributes. The publish entry's

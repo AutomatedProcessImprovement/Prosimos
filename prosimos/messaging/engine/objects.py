@@ -3,7 +3,7 @@ import hashlib
 import json
 import dataclasses
 import random
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from prosimos.case_attributes import CaseAttribute
-from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.messaging.engine.values import aggregate_of
 from prosimos.messaging.parser.common import is_number, is_whole_number
 from prosimos.messaging.parser.objects import (AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute,
@@ -60,7 +59,7 @@ class ObjectCreation:
     _reference_picks = ()  # (slot, catalogue, as name or None) of each reference that picks, in order
     _catalogue_types = frozenset()  # the organization's catalogues: their types' lists keep every unit
 
-    def configure_objects(self, types, seed, process, process_number, id_key):
+    def configure_objects(self, types, seed, process):
         self.object_type_names = tuple(obj.name for obj in types)
         self.single_type_names = frozenset(obj.name for obj in types if obj.single)
         self._objects_process = process
@@ -88,20 +87,16 @@ class ObjectCreation:
             if obj.created_by is not None:
                 self._creators[obj.created_by].append(obj)
         self.sim_setup.bpmn_graph.watched_elements.update(self._creators)
-        if not 1 <= process_number <= 65535:
-            raise ValueError(f"Object creation requires a process number from 1 to 65535, got {process_number}")
-        self._process_number = process_number
-        self._id_key = id_key if id_key is not None else object_id_key(seed)
-        quantity_seed = seed if seed is not None else random.SystemRandom().getrandbits(128)
-        self._quantity_rng = random.Random(json.dumps([quantity_seed, process, "quantity"]))
-        self._object_counters = Counter()
+        object_seed = seed if seed is not None else random.SystemRandom().getrandbits(128)
+        self._quantity_rng = random.Random(json.dumps([object_seed, process, "quantity"]))
+        self._id_rng = random.Random(json.dumps([object_seed, process, "ids"]))
         self._warned_quantities = set()
         # drawn object attributes draw from Python and NumPy states of their own, like an engine's
-        key = json.dumps([quantity_seed, process, "attributes"])
+        key = json.dumps([object_seed, process, "attributes"])
         numpy_seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big")
         self._attribute_states = random.Random(key).getstate(), np.random.RandomState(numpy_seed).get_state()
         self._warned_copies = set()
-        self._pick_rng = random.Random(json.dumps([quantity_seed, process, "picks"]))
+        self._pick_rng = random.Random(json.dumps([object_seed, process, "picks"]))
         self._warned_lookups = set()
         self._warned_computed = set()
 
@@ -125,8 +120,6 @@ class ObjectCreation:
             if obj.single and count and values[obj.name] is not None:
                 raise ValueError(f"process {self._objects_process!r}, case {case_id}: {element_id} creates a second "
                                  f"{obj.name}, which is single: the case already holds {values[obj.name]}")
-            if self._object_counters[obj.name] + count >= 1 << 48:
-                raise OverflowError(f"Object counter for type {obj.name!r} would exceed 2^48 - 1")
             ids = []
             for number in range(count):
                 object_id = self._next_object_id(obj.name)
@@ -369,6 +362,7 @@ class ObjectCreation:
         return []
 
     def _next_object_id(self, name):
-        self._object_counters[name] += 1
-        block = (self._process_number << 48) | self._object_counters[name]
-        return f"{name}-{permute_object_block(block, self._id_key):016x}"
+        while True:
+            object_id = f"{self._objects_process}-{name}-{self._id_rng.getrandbits(32):08x}"
+            if object_id not in self.objects:
+                return object_id

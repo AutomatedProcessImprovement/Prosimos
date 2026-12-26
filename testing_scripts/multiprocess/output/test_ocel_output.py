@@ -199,10 +199,11 @@ def test_a_message_entry_with_only_a_type_writes_its_throw_and_start_events(tmp_
     path = tmp_path / "ocel.json"
     run_multiprocess_simulation(SimulationConfig(one_organization(processes), START, seed=1), ocel_out_path=path)
 
-    events = {event["type"]: event for event in json.loads(path.read_text())["events"]}
-    [order] = [link["objectId"] for link in events["Order placed"]["relationships"]]
-    [item] = [link["objectId"] for link in events["Item ordered"]["relationships"]]
-    assert (order.split("-")[0], item.split("-")[0]) == ("order", "item")
+    ocel = json.loads(path.read_text())
+    events = {event["type"]: event for event in ocel["events"]}
+    ids = {obj["type"]: obj["id"] for obj in ocel["objects"]}
+    assert [link["objectId"] for link in events["Order placed"]["relationships"]] == [ids["order"]]
+    assert [link["objectId"] for link in events["Item ordered"]["relationships"]] == [ids["item"]]
     # a throw writes when it sends, a start event when it takes the message
     assert events["Item ordered"]["time"] >= events["Order placed"]["time"]
 

@@ -99,7 +99,7 @@ def test_quote_replies_modify_cancel_and_portion_use_the_single_objects_id(tmp_p
                              objects={"order": {"single": True, "created_by": "Place_Order"}})
     ask, accepted, modify, modified, cancel = report.published
     order = ask.attributes["order"]
-    assert order.startswith("order-")
+    assert order == report.object_links["Sales"][0][0].object_id
     assert [message.quote.request for message in (ask, modify, cancel)] == [order] * 3
     assert [reply.attributes["request"] for reply in (accepted, modified)] == [order, order]
     assert [message_id for message_id, process, _ in report.claims if process == "Sales"] == [accepted.id, modified.id]

@@ -69,10 +69,9 @@ own for them, seeded from the run seed and the process name, puts them into the 
 the caller's back after it, so they change neither the engine's own draws nor the counts. Picks draw from a
 generator of their own too, seeded from the run seed and the process name; the catalogues they pick from, with the
 values `with` reads as the timetable changes them, are handed to the engine when it is built, as for references.
-Each engine records the created objects and maintains its own 48-bit counter per type, starting at 1. The high 16
-bits of the ID block hold the process number, starting at 1 in configuration order across organizations. An
-eight-round Feistel permutation with HMAC-SHA256 rounds maps each block to a distinct 16-digit hex suffix. All
-engines receive the same immutable key, derived from the run seed or generated randomly for an unseeded run.
+Each Prosimos engine draws the eight hex digits in `<process>-<type>-<8 hex>` from a separate random
+generator seeded with the run seed and process name. If the id is already in the engine's object registry,
+the engine draws again. These draws leave the engine's other random sequences unchanged.
 
 **Fan-in parts** are held the same way: releasing a part puts it on its group's pile (`_piles`, keyed by the
 entry and its `same` values) instead of publishing, and the release that completes the pile publishes the

@@ -99,7 +99,9 @@ def test_the_ocel_output_writes_each_created_object_once_with_an_id_of_its_type(
 
     assert Counter(obj["type"] for obj in objects) == {"order": 20, "invoice": 20, "shipment": 17}
     assert len({obj["id"] for obj in objects}) == len(objects)
-    assert all(obj["id"].startswith(f"{obj['type']}-") for obj in objects)
+    assert {obj["id"] for obj in objects} == {
+        join.object_id for joins, *_ in report.object_links.values() for join in joins
+    }
     # 12 shipments from Tartu, 5 from Tallinn
     created = {process: sum(join.object_type == "shipment" for join in report.object_links[process][0])
                for process in SERVES}

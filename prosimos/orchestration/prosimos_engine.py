@@ -89,7 +89,7 @@ class ProsimosEngine(SimulationEngine):
     manages_global_generators = True
 
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
-                 picks: Tuple["Pick", ...] = (), *, organization=None, process_number=1, id_key=None,
+                 picks: Tuple["Pick", ...] = (), *, organization=None,
                  catalogues=None, timetable=None):
         self._spec = spec
         self._warnings: List[str] = []
@@ -106,8 +106,7 @@ class ProsimosEngine(SimulationEngine):
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
                                               if attribute.name == pick.quantity.case_attribute))
-            self._env = SimBPMEnv(sim_setup, None, log_writer, process=spec.name,
-                                  seed=seed, process_number=process_number, id_key=id_key)
+            self._env = SimBPMEnv(sim_setup, None, log_writer, process=spec.name, seed=seed)
             # its organization's catalogue values, for the 'with' of its references (see Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks

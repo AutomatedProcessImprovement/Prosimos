@@ -106,9 +106,10 @@ their values. A case holds at most one object of a `single` type. `link_events` 
 labels their links. `o2o` links objects to each other. Messages send ids in their attributes and the selected
 values of each object in the message's `objects` part.
 
-Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
-assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
-`<type>-<16 hex>`. A received or picked object keeps its original id.
+Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
+an id that starts with the creator's process name and is unique within that engine. Prosimos uses
+`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
+its original id.
 
 See:
 

@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from prosimos.messaging.engine.object_ids import object_id_key, permute_object_block
 from prosimos.orchestration import simulation
 from prosimos.orchestration.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
 from prosimos.orchestration.catalogue.picks import drawn_catalogues
@@ -19,8 +18,7 @@ _START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 _MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")
 
 
-def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_number=1, catalogues=None,
-            changes=()):
+def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", catalogues=None, changes=()):
     """The engine of the rework loop with the objects section; with catalogues, of organization Shop, which holds
     them and changes them with changes, built as a run builds it."""
     settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
@@ -30,9 +28,9 @@ def _engine(tmp_path, objects, *, cases=1, seed=1, process="Warehouse", process_
     path.write_text(json.dumps(settings))
     spec = ProcessSpec(process, str(_MODEL), str(path), cases)
     if catalogues is None:
-        return ProsimosEngine(spec, _START, seed=seed, process_number=process_number)
+        return ProsimosEngine(spec, _START, seed=seed)
     organization = Organization("Shop", [spec], catalogues, tuple(changes))
-    return ProsimosEngine(spec, _START, seed=seed, process_number=process_number, organization=organization,
+    return ProsimosEngine(spec, _START, seed=seed, organization=organization,
                           catalogues=drawn_catalogues(organization, seed),
                           timetable=Timetable(tuple(changes), _START, seed))
 
@@ -62,7 +60,7 @@ def test_task_creates_at_completion_using_current_case_value(tmp_path):
     assert list(env.objects) == values["item"]
     assert len(values["item"]) == 2
     for object_id, obj in env.objects.items():
-        assert re.fullmatch(r"item-[0-9a-f]{16}", object_id)
+        assert re.fullmatch(r"Warehouse-item-[0-9a-f]{8}", object_id)
         assert (obj.id, obj.object_type) == (object_id, "item")
     assert _joins(engine) == [(0, object_id, "Make", due) for object_id in values["item"]]
 
@@ -110,14 +108,14 @@ def test_single_type_starts_as_none_and_holds_a_plain_id_next_to_a_list_type(tmp
     assert (values["order"], values["item"]) == (None, [])
     engine.step()
     order, *items = engine._env.objects
-    assert values["order"] == order and re.fullmatch(r"order-[0-9a-f]{16}", order)
+    assert values["order"] == order and re.fullmatch(r"Warehouse-order-[0-9a-f]{8}", order)
     assert values["item"] == items and len(items) == 2
 
 
 def test_single_type_created_again_in_a_loop_stops_the_run(tmp_path):
     engine = _engine(tmp_path, {"inspection": {"created_by": "Inspect", "single": True}})
     with pytest.raises(ValueError, match=r"process 'Warehouse', case 0: Inspect creates a second inspection, which is "
-                                         r"single: the case already holds inspection-[0-9a-f]{16}$") as error:
+                                         r"single: the case already holds ") as error:
         _run(engine)
     [first] = engine._env.objects
     assert str(error.value).endswith(first)
@@ -156,7 +154,7 @@ def test_list_quantity_creates_one_object_per_entry_in_order_each_with_its_entry
         ("Kindle", [("product", "Kindle", due)]), ("iPad", [("product", "iPad", due)]),
         ("Kindle", [("product", "Kindle", due)])]
     assert _joins(engine) == [(0, object_id, "Make", due) for object_id in ids]
-    assert len(set(ids)) == 3 and all(re.fullmatch(r"item-[0-9a-f]{16}", object_id) for object_id in ids)
+    assert len(set(ids)) == 3 and all(re.fullmatch(r"Warehouse-item-[0-9a-f]{8}", object_id) for object_id in ids)
 
 
 def test_list_quantity_reads_the_list_at_creation_time(tmp_path):
@@ -515,58 +513,64 @@ def test_a_list_object_keeps_its_entry_first_next_to_its_computed_values(tmp_pat
                                              (["product", "siblings", "color"], "iPad", 2)]
 
 
-def test_object_ids_are_reproducible_and_distinct_across_processes(tmp_path):
-    objects = {"item": {"created_by": "Start"}}
-    first = _run(_engine(tmp_path, objects))
-    assert first == _run(_engine(tmp_path, objects))
-    second = _run(_engine(tmp_path, objects, process="Other", process_number=2))
-    assert len(first) == len(second) == 1
-    assert set(first).isdisjoint(second)
+def test_object_id_format_and_process_seed(tmp_path):
+    objects = {"item": {"created_by": "Start", "quantity": 3}}
+
+    def suffixes(process):
+        ids = list(_run(_engine(tmp_path, objects, process=process)))
+        assert len(ids) == 3
+        assert all(re.fullmatch(rf"{process}-item-[0-9a-f]{{8}}", value) for value in ids)
+        return [value[-8:] for value in ids]
+
+    assert suffixes("Warehouse") != suffixes("Other")
 
 
-@pytest.mark.parametrize("seed", [1, None])
-def test_run_assigns_process_numbers_in_configuration_order(tmp_path, monkeypatch, seed):
+def test_same_seed_reproduces_object_ids(tmp_path):
+    objects = {"item": {"created_by": "Start", "quantity": 3}}
+    ids = list(_run(_engine(tmp_path, objects, seed=7)))
+    assert ids == list(_run(_engine(tmp_path, objects, seed=7)))
+    assert ids != list(_run(_engine(tmp_path, objects, seed=8)))
+
+
+def test_extra_id_draws_leave_other_draws_unchanged(tmp_path):
+    objects = {"item": {"created_by": "Start", "quantity": {"between": [1, 3]},
+                        "attributes": {"color": _COLOR, "weight": _WEIGHT, "product": {"pick": "product"}}}}
+
+    def run(extra_draws):
+        engine = _engine(tmp_path, objects, cases=12, catalogues=_PRODUCTS)
+        for _ in range(extra_draws):
+            engine._env._id_rng.getrandbits(32)
+        records = _run(engine)
+        return [(join.case_id, join.at, records[join.id].values) for join in engine._env.object_joins]
+
+    assert run(0) == run(10)
+
+
+def test_object_id_clash_is_redrawn(tmp_path, monkeypatch):
+    engine = _engine(tmp_path, {"item": {"created_by": "Start"}}, cases=2)
+    draws = iter([1, 1, 2])
+    monkeypatch.setattr(engine._env._id_rng, "getrandbits", lambda bits: next(draws))
+    records = _run(engine)
+    assert len(records) == 2
+    assert list(records) == [join.id for join in engine._env.object_joins]
+    assert not list(draws)
+
+
+def test_adding_a_process_preserves_object_ids(tmp_path):
     settings = json.loads(_MODEL.with_name("rework_loop_limited.json").read_text())
-    settings["objects"] = {"item": {"created_by": "Start"}}
+    settings["objects"] = {"item": {"created_by": "Start", "quantity": 3}}
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(settings))
-    specs = [ProcessSpec(name, str(_MODEL), str(path), 1) for name in ("Z", "C", "A")]
-    config = SimulationConfig([Organization("First", specs[:1]), Organization("Second", specs[1:])], _START, seed=seed)
-    orchestrate = simulation.orchestrate
 
-    def check_ids(engines, *args):
-        report = orchestrate(engines, *args)
-        key = engines["Z"]._env._id_key
-        for number, spec in enumerate(specs, start=1):
-            suffix = permute_object_block((number << 48) | 1, key)
-            assert list(engines[spec.name]._env.objects) == [f"item-{suffix:016x}"]
-        return report
+    def ids(names):
+        specs = [ProcessSpec(name, str(_MODEL), str(path), 1) for name in names]
+        config = SimulationConfig([Organization("Shop", specs)], _START, seed=1)
+        report = simulation.run_multiprocess_simulation(config)
+        return [join.object_id for join in report.object_links["Warehouse"][0]]
 
-    monkeypatch.setattr(simulation, "orchestrate", check_ids)
-    simulation.run_multiprocess_simulation(config)
-
-
-def test_object_id_permutation_round_trip():
-    blocks = [0, 1, 2**32 - 1, 2**32, 2**48, (2 << 48) + 1, 2**64 - 1]
-    for key in (object_id_key(7), object_id_key(None)):
-        encrypted = [permute_object_block(block, key) for block in blocks]
-        assert len(set(encrypted)) == len(blocks)
-        assert [permute_object_block(block, key, decrypt=True) for block in encrypted] == blocks
-
-
-def test_object_counter_limit(tmp_path):
-    engine = _engine(tmp_path, {"item": {"created_by": "Start"}}, cases=2)
-    engine._env._object_counters["item"] = 2**48 - 2
-    engine.step()
-    assert len(engine._env.objects) == 1
-    with pytest.raises(OverflowError, match="item.*exceed"):
-        _run(engine)
-    assert len(engine._env.objects) == 1
-
-
-def test_process_number_limit():
-    with pytest.raises(ValueError, match="65535 processes"):
-        SimulationConfig([], _START, extra_processes=tuple(str(n) for n in range(65536)))
+    original = ids(["Warehouse"])
+    assert len(original) == 3
+    assert ids(["Other", "Warehouse"]) == original
 
 
 def test_message_start_throw_and_end_create_at_pass_time(tmp_path):

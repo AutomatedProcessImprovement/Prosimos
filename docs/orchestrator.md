@@ -247,12 +247,12 @@ Each value is kept with the time it was set, as (attribute, value, time), like a
 created object's values at its creation, its computed ones included. An attribute's current value is the latest
 set. The engine records when and where each object joins a case.
 
-Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
-assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
-`<type>-<16 hex>`. A received or picked object keeps its original id.
+Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
+an id that starts with the creator's process name and is unique within that engine. Prosimos uses
+`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
+its original id.
 
-With a fixed seed and process order, Prosimos reproduces its ids. It supports at most
-65,535 processes, and each process can create up to 2^48 - 1 objects of each type.
+With a fixed seed, adding another process leaves the sequence of ids for an existing process unchanged.
 
 Objects also join a case when it receives them. A consume entry's `objects` names types whose values in the message
 are ids of objects of those types, one id or a list of ids. When the entry takes a message, at a catch event or a
@@ -537,9 +537,10 @@ Orchestrator Protocol (kept outside this repository). In code it is the `Simulat
 `prosimos/orchestration/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
 add another kind of engine, implement these nine methods.
 
-Identify a case by `process` and `case_id`, as in the CSV log. Object ids are opaque. Every engine must
-assign globally unique ids to the objects it creates. Each engine chooses its own format. Prosimos uses
-`<type>-<16 hex>`. A received or picked object keeps its original id.
+Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
+an id that starts with the creator's process name and is unique within that engine. Prosimos uses
+`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
+its original id.
 
 Each engine is a black box: no process may read or change another process's cases, queues,
 resources, attributes or logs, and the orchestrator doesn't look inside engines either. Anything
