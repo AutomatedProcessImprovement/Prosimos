@@ -10,9 +10,9 @@ import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine, load_process
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
@@ -103,7 +103,7 @@ def test_a_truck_that_finds_none_is_pending_and_resumes_the_first_order_to_arriv
     carrier = ScriptedEngine("Carrier")
     carrier.publish_at(START.replace(hour=8, minute=30), "Truck", truck=carrier.create("truck", 0), dock="Tartu")
 
-    report = orchestrate({"Carrier": carrier, "Orders": orders}, None, 1)
+    report = run_engines({"Carrier": carrier, "Orders": orders}, None, 1)
 
     assert [(process, time) for _, process, time in report.claims] == [("Orders", at("09:01"))]
     assert log.loaded() == {0: at("09:01")}

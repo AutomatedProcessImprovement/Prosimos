@@ -8,9 +8,9 @@ from datetime import datetime
 import pytz
 
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -114,7 +114,7 @@ def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
                                  ("09:40", 2, "Tapa")):
         sales.publish_at(at(hh_mm), "OrderPlaced", order=sales.create("order", case_id), city=city)
 
-    report = orchestrate({"Sales": sales, "TartuWarehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "TartuWarehouse": warehouse}, None, 1)
 
     # one case per Tartu or Tapa order, started when the order was published; the Tallinn order is discarded
     assert log.cases("Pack order") == {0: at("09:10"), 1: at("09:40")}
@@ -147,7 +147,7 @@ def test_a_message_for_a_case_a_start_message_will_create_is_claimed_once_the_ca
     feed.publish_at(at("09:00"), "Update", for_case=request)
     feed.publish_at(at("09:30"), "Open", request=request)
 
-    report = orchestrate({"Feed": feed, "Updates": updates}, None, 1)
+    report = run_engines({"Feed": feed, "Updates": updates}, None, 1)
 
     published = {message.id: message.type for message in report.published}
     assert [(published[message_id], time) for message_id, _, time in report.claims] == [

@@ -8,9 +8,9 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import orders
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -57,7 +57,7 @@ def _run(orders=1, picking_json=None):
     sales = ProsimosEngine(ProcessSpec("Sales", SALES, SALES_JSON, orders), START, _Log(), seed=1)
     picking_log = _Log()
     picking = ProsimosEngine(ProcessSpec("Picking", PICKING, picking_json, None), START, picking_log, seed=1)
-    report = orchestrate({"Sales": sales, "Picking": picking}, None, 1)
+    report = run_engines({"Sales": sales, "Picking": picking}, None, 1)
     return report, picking, picking_log
 
 

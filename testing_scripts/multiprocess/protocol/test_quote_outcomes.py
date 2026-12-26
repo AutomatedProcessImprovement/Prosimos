@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -42,7 +42,7 @@ def _report(script, tartu_moved=lambda message, now: False):
                             [now] if line.attributes["product"] == product else [])
     engines["Tallinn"].moved_when(lambda message, now: message.quote.request in (scripted_id("order", 8), scripted_id("order", 9), scripted_id("order", 10)))
     engines["Tartu"].moved_when(tartu_moved)
-    return orchestrate(engines, {"Sales": ["Sales"], "Warehouses": ["Tartu", "Tallinn"]}, 1)
+    return run_engines(engines, {"Sales": ["Sales"], "Warehouses": ["Tartu", "Tallinn"]}, 1)
 
 
 def test_each_outcome_is_counted_per_quote_type():

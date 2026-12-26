@@ -8,7 +8,7 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.reading import parse_messages
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_collect import at
 from testing_scripts.multiprocess.messaging.test_collect import settings_with
@@ -36,7 +36,7 @@ def _run(tmp_path, collect, published, change=lambda settings: None, more_engine
     for time in sorted({time for time, _ in published}):
         items = [item_id for item_time, item_id in published if item_time == time]
         picking.at(at(time), lambda now, items=items: [_item(item_id) for item_id in items])
-    report = orchestrate({orders_name: orders, "Picking": picking, **dict(more_engines)}, None, 1)
+    report = run_engines({orders_name: orders, "Picking": picking, **dict(more_engines)}, None, 1)
     item_of = {message.id: message.attributes["item_id"] for message in report.published}
     claimed = [(item_of[message_id], time.strftime("%H:%M")) for message_id, _, time in report.claims]
     return report, log, claimed
@@ -194,7 +194,7 @@ def test_in_a_race_the_message_branch_wins_when_min_is_reached(tmp_path):
     shelf.at(at("09:20"), lambda now: [_item("a")])
     shelf.at(at("09:40"), lambda now: [_item(item_id) for item_id in ("b", "c", "d")])
 
-    report = orchestrate({"Orders": orders, "Shelf": shelf}, None, 1)
+    report = run_engines({"Orders": orders, "Shelf": shelf}, None, 1)
 
     assert log.times("Pack") == {0: at("09:40")}
     assert log.times("Cancel order") == {}

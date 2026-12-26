@@ -1,18 +1,33 @@
-"""A whole configuration's run: catalogues, picks, engines, the run loop and the output (docs/orchestrator.md)."""
+"""
+A whole configuration's run: each organization's setup, the orchestrator's run, and the output, the merged CSV log,
+the combined OCEL file, and the report (docs/orchestrator.md). Starting every organization's setup from one program
+is a convenience of the prototype: each organization would set up its own engines, and only the engines would talk to
+the orchestrator.
+"""
 import random
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Union
 
 from prosimos.ocel.writer import OcelProcess, write_ocel
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.output import MergedLog, catalogue_objects, message_events
 from prosimos.orchestrator.protocol import SimulationEngine
-from prosimos.orchestrator.run_loop import RunReport, orchestrate
+from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.setup import set_up
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.output import MergedLog, catalogue_objects, message_events
+from prosimos.simulation.report import SimulationReport, joined
+
+
+def run_engines(engines: Dict[str, SimulationEngine], consumer_groups: Optional[Dict[str, List[str]]] = None,
+                seed: Optional[int] = None,
+                load_balancing: Optional[Dict[str, Dict[str, Union[Dict[str, float], List[str]]]]] = None
+                ) -> SimulationReport:
+    """Runs built engines on the orchestrator (see orchestrate), and joins what they reported when the run was over
+    into its report."""
+    return joined(orchestrate(engines, consumer_groups, seed, load_balancing))
 
 
 def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional[str] = None,
                                 extra_engines: Optional[Dict[str, SimulationEngine]] = None,
-                                ocel_out_path: Optional[str] = None) -> RunReport:
+                                ocel_out_path: Optional[str] = None) -> SimulationReport:
     """Simulates the configured processes on one clock (see orchestrate), and writes the merged CSV log and the OCEL
     file to the paths given (docs/orchestrator.md, "Output"). extra_engines: ready-made engines, keyed by process
     name, exactly config.extra_processes; they write no log."""
@@ -23,8 +38,8 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
 
     merged_log = MergedLog() if log_out_path is not None or ocel_out_path is not None else None
 
-    # each organization builds its own engines from its own settings (set_up); the runner starting every
-    # organization's setup is a convenience of the prototype
+    # each organization builds its own engines from its own settings (set_up); starting them all here is the
+    # prototype's convenience
     writers = {}
     if merged_log is not None:
         # the merged log's columns follow the processes in name order, whichever organization is set up first
@@ -39,7 +54,7 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
         key=lambda named: named[0]))
     engines.update(extra_engines)
 
-    report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)
+    report = run_engines(engines, config.consumer_groups, config.seed, config.load_balancing)
     # the OCEL output needs every organization's catalogue objects
     catalogue = {name: objects for organization in config.organizations
                  for name, objects in setups[organization.name].catalogues.items()}

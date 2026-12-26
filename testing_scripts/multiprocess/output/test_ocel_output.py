@@ -10,10 +10,10 @@ import pandas as pd
 import pytest
 import pytz
 
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.organization.catalogue.model import CataloguePool, Reference
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))

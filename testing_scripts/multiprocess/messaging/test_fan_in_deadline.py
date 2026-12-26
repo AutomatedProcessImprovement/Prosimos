@@ -8,9 +8,9 @@ from datetime import timedelta
 import pytest
 
 from prosimos.orchestrator.protocol import Message
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import held, item_cases, items
 from testing_scripts.multiprocess.messaging.test_fan_in import ORDERS, START, _order_picked, _picked, _run, _specs
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -148,7 +148,7 @@ def released(tmp_path, fan_in, deadline, releases, needed=None):
     dispatch = ScriptedEngine("Dispatch")
     for number, hh_mm in enumerate(releases):
         dispatch.at(at(hh_mm), lambda now, case=number: [Message("Released", {"item": held(warehouse, case, "item")})])
-    return orchestrate({"Sales": ProsimosEngine(sales, START, None, seed=1), "Warehouse": warehouse,
+    return run_engines({"Sales": ProsimosEngine(sales, START, None, seed=1), "Warehouse": warehouse,
                         "Dispatch": dispatch}, None, 1)
 
 
@@ -169,7 +169,7 @@ def test_a_deadline_no_longer_due_doesnt_keep_the_warehouse_going(tmp_path):
     next_event_time = engines["Warehouse"].next_event_time
     engines["Warehouse"].next_event_time = lambda: _noted(announced, next_event_time())
 
-    report = orchestrate(engines, None, 1)
+    report = run_engines(engines, None, 1)
 
     # each group completes long before its deadline, which is taken back then
     assert len(_order_picked(report)) == ORDERS

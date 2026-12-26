@@ -9,10 +9,10 @@ from collections import Counter
 import pandas as pd
 import pytest
 
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.organization.catalogue.model import QuantityFrom
 from prosimos.organization.catalogue.picks import Pick, picks_of
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG

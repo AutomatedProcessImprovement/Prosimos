@@ -6,12 +6,12 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.orchestrator.protocol import Verdict
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -48,7 +48,7 @@ def verdicts_run():
     which publishes ItemReady; Sales collects all 3, then sends each item its Shipped, taken at a race branch."""
     sales = _engine("Sales", "orders_with_verdicts", f"{ASSETS}/orders_with_verdicts.json", 1)
     picking = _engine("Picking", "items_awaiting_verdict", f"{ASSETS}/items_awaiting_verdict.json")
-    return orchestrate({"Sales": sales, "Picking": picking}, None, 1), picking
+    return run_engines({"Sales": sales, "Picking": picking}, None, 1), picking
 
 
 def test_a_message_start_records_the_new_case_as_claimer():
@@ -108,7 +108,7 @@ def test_capacity_2_records_both_claimers():
     carrier = ScriptedEngine("Carrier")
     carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
 
-    report = orchestrate({"Orders": orders, "Carrier": carrier}, None, 1)
+    report = run_engines({"Orders": orders, "Carrier": carrier}, None, 1)
 
     [record] = _records(report, "Truck")
     assert record.publishers == []  # a scripted engine keeps no records
@@ -129,7 +129,7 @@ def test_a_discarded_and_an_unclaimed_message_have_no_claimer():
 
     archive.consume("OrderPlaced", verdict)
 
-    report = orchestrate({"Sales": sales, "Archive": archive}, None, 1)
+    report = run_engines({"Sales": sales, "Archive": archive}, None, 1)
 
     discarded, unclaimed = _records(report, "OrderPlaced")
     assert [message_id for message_id, _, _ in report.discards] == [discarded.message_id]

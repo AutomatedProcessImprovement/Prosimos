@@ -8,11 +8,11 @@ import pytest
 import pytz
 
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
-from prosimos.orchestration.config import SimulationConfig
+from prosimos.simulation.config import SimulationConfig
 from prosimos.organization.settings import Organization, ProcessSpec
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message, SimulationEngine, Verdict
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.orchestrator_settings import one_organization, orchestrator_settings
 from testing_scripts.test_batching_stats import get_path
 

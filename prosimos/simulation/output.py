@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from prosimos.ocel.writer import MessageEvent, OcelProcess
-from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestrator.protocol import MessageRecord
 from prosimos.organization.catalogue.model import CatalogueObject
 from prosimos.organization.catalogue.timetable import Timetable
+from prosimos.simulation.config import SimulationConfig
 
 
 class MergedLog:

@@ -4,7 +4,7 @@ import json
 import pandas as pd
 import pytest
 
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import order_management_config, package_items
 
 

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -55,7 +55,7 @@ def _broken(script, moved_on, ready=None, ends_at=None):
                          [now + later] if line.attributes["product"] == product else [])
         engine.portions_moved(lambda message, name=name: moved_on.get((name, message.id)))
         engine.moved_when(lambda message, now, name=name: moved_on.get((name, message.id), now + HOUR) <= now)
-    return orchestrate(engines, {"Sales": ["Sales"], "Warehouses": ["Tartu", "Tallinn"]}, 1).broken_promises
+    return run_engines(engines, {"Sales": ["Sales"], "Warehouses": ["Tartu", "Tallinn"]}, 1).broken_promises
 
 
 def test_late_portions_count_with_their_average_and_most_lateness():

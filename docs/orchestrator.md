@@ -64,8 +64,8 @@ The summary uses `Sales-2` for the CSV pair `process=Sales`, `case_id=2`.
 The same configuration also runs from Python.
 
 ```python
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 
 config = SimulationConfig.from_json("testing_scripts/assets/order_routing/simulation.json")
 report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel_out_path="order_routing.json")
@@ -344,9 +344,11 @@ event for its
 
 The CSV log stays a log of tasks: message events are only in the OCEL file.
 
-**Run report.** `run_multiprocess_simulation` (and `orchestrate`) return a `RunReport`;
-`RunReport.to_dict()` gives it as plain lists and dicts with times as ISO strings, which is what
-`--report_out_path` saves:
+**Run report.** `run_multiprocess_simulation` (and `run_engines`, for engines built in code) return a
+`SimulationReport`: the orchestrator's own `RunReport`, from `orchestrate`, with what each engine
+reported at the end of the run joined in by the runner (`stalled`, `engine_warnings`,
+`message_records`). `SimulationReport.to_dict()` gives it as plain lists and dicts with times as ISO
+strings, which is what `--report_out_path` saves:
 
 | Field | Content |
 |---|---|
@@ -542,7 +544,7 @@ an id that starts with the creator's process name and is unique within that engi
 `<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
 its original id.
 
-At the end of the run, the orchestrator checks the ids each engine reports as created. If two processes
+At the end of the run, the runner checks the ids each engine reports as created. If two processes
 report creating the same id, the run stops before writing any output files. The error names the id and
 both processes.
 

@@ -4,7 +4,8 @@ each organization's side could run apart: prosimos/orchestrator/ imports nothing
 simulation engine, messaging, catalogue, or configuration reader) and talks to any engine through protocol.py;
 prosimos/ocel/ writes the records it is given and knows of the orchestrator only protocol.py; prosimos/organization/
 and prosimos/messaging/ reach the orchestrator only through protocol.py and never import the runner
-(prosimos/orchestration/); and messaging never imports organization.
+(prosimos/simulation/); messaging never imports organization; and the rest of Prosimos, the simulator itself, imports
+none of the orchestrator, the OCEL format, the organization's side, or the runner. Only the runner imports everything.
 """
 import ast
 import subprocess
@@ -18,14 +19,16 @@ import prosimos
 
 ROOT = Path(prosimos.__file__).parent.parent
 ORCHESTRATOR, OCEL, ORGANIZATION = "prosimos.orchestrator", "prosimos.ocel", "prosimos.organization"
-MESSAGING, RUNNER, PROTOCOL = "prosimos.messaging", "prosimos.orchestration", "prosimos.orchestrator.protocol"
-# package -> (the modules of Prosimos outside it that it may import, those among them it may not); any package may
+MESSAGING, RUNNER, PROTOCOL = "prosimos.messaging", "prosimos.simulation", "prosimos.orchestrator.protocol"
+CORE = "prosimos"  # everything outside the packages above and the runner
+# package -> (the modules of Prosimos outside it that it may import, those it may not even so); any package may
 # import protocol.py
 RULES = {
     ORCHESTRATOR: ((), ()),
     OCEL: ((), ()),
     ORGANIZATION: (("prosimos",), (ORCHESTRATOR, RUNNER)),
     MESSAGING: (("prosimos",), (ORCHESTRATOR, RUNNER, ORGANIZATION)),
+    CORE: (("prosimos",), (ORCHESTRATOR, OCEL, ORGANIZATION, RUNNER)),
 }
 
 
@@ -41,10 +44,12 @@ def _outside(name, package):
     """Whether name is a module of Prosimos that the package may not import."""
     # importing a module loads the packages above it, which hold nothing but a docstring
     above = {".".join(each.split(".")[:end]) for each in (package, PROTOCOL) for end in range(1, each.count(".") + 1)}
-    if not _within(name, "prosimos") or name in above or _within(name, package) or _within(name, PROTOCOL):
+    if not _within(name, "prosimos") or name in above or _within(name, PROTOCOL):
         return False
     may, may_not = RULES[package]
-    return not any(_within(name, each) for each in may) or any(_within(name, each) for each in may_not)
+    if any(_within(name, each) for each in may_not):
+        return True
+    return not (_within(name, package) or any(_within(name, each) for each in may))
 
 
 def _reaches_outside(node, module, package):
@@ -63,11 +68,13 @@ def _reaches_outside(node, module, package):
     return _outside(source, package)
 
 
-def _imports_outside(folder, package):
-    """(file, line) of each import, anywhere in the package's files in folder, of a module of Prosimos it may not
-    import."""
+def _imports_outside(folder, package, skip=()):
+    """(file, line) of each import, anywhere in the package's files in folder but those in skip, of a module of
+    Prosimos it may not import."""
     found = []
     for path in sorted(folder.rglob("*.py")):
+        if any(path.is_relative_to(each) for each in skip):
+            continue
         # a package's own file, __init__.py, counts its relative imports from the package itself
         module = ".".join([package, *path.relative_to(folder).with_suffix("").parts])
         found.extend((path.name, node.lineno) for node in ast.walk(ast.parse(path.read_text()))
@@ -102,10 +109,15 @@ def test_the_messaging_package_never_imports_the_organization_the_runner_or_the_
     assert _imports_outside(_folder(MESSAGING), MESSAGING) == []
 
 
+def test_the_rest_of_prosimos_imports_none_of_the_orchestrator_the_ocel_format_the_organization_or_the_runner():
+    packages = [_folder(package) for package in (ORCHESTRATOR, OCEL, ORGANIZATION, MESSAGING, RUNNER)]
+    assert _imports_outside(_folder(CORE), CORE, skip=packages) == []
+
+
 @pytest.mark.parametrize("line", [
     "import prosimos.simulation_engine",
     "from prosimos.messaging.model import ConsumePoint",
-    "from prosimos.orchestration.config import SimulationConfig",
+    "from prosimos.simulation.config import SimulationConfig",
     "from prosimos.organization import catalogue",
     "from prosimos import simulation_setup",
     "from .. import simulation_setup",
@@ -133,9 +145,9 @@ def test_the_check_lets_imports_inside_the_orchestrator_and_libraries_through(tm
     "from prosimos.orchestrator.run_loop import RunReport",
     "from prosimos.orchestrator import run_loop",
     "from ..orchestrator.quotes import QuoteBook",
-    "from prosimos.orchestration.config import SimulationConfig",
+    "from prosimos.simulation.config import SimulationConfig",
     "from prosimos.organization.catalogue.model import CatalogueObject",
-    "from prosimos import orchestration",
+    "from prosimos import simulation",
 ])
 def test_the_check_sees_the_ocel_package_import_more_than_the_protocol(tmp_path, line):
     (tmp_path / "writer.py").write_text(f"from prosimos.orchestrator.protocol import JoinedObject\n{line}\n")
@@ -158,13 +170,13 @@ def test_the_check_lets_the_ocel_package_import_the_protocol(tmp_path, line):
     (ORGANIZATION, "from prosimos.orchestrator.run_loop import orchestrate"),
     (ORGANIZATION, "from prosimos.orchestrator import quotes"),
     (ORGANIZATION, "from ..orchestrator.load_balancing import offer_order"),
-    (ORGANIZATION, "from prosimos.orchestration.config import SimulationConfig"),
-    (ORGANIZATION, "from prosimos.orchestration.output import MergedLog"),
-    (ORGANIZATION, "from prosimos import orchestration"),
+    (ORGANIZATION, "from prosimos.simulation.config import SimulationConfig"),
+    (ORGANIZATION, "from prosimos.simulation.output import MergedLog"),
+    (ORGANIZATION, "from prosimos import simulation"),
     (MESSAGING, "from prosimos.organization.catalogue.picks import Pick"),
     (MESSAGING, "from prosimos.organization import settings"),
     (MESSAGING, "from ..organization.prosimos_engine import ProsimosEngine"),
-    (MESSAGING, "from prosimos.orchestration.config import SimulationConfig"),
+    (MESSAGING, "from prosimos.simulation.config import SimulationConfig"),
     (MESSAGING, "from prosimos.orchestrator.quotes import QuoteBook"),
 ])
 def test_the_check_sees_the_engine_side_import_the_runner_or_the_orchestrator_beyond_the_protocol(tmp_path, package,
@@ -187,6 +199,30 @@ def test_the_check_sees_the_engine_side_import_the_runner_or_the_orchestrator_be
 def test_the_check_lets_the_engine_side_import_prosimos_and_the_protocol(tmp_path, package, line):
     (tmp_path / "engine.py").write_text(f"{line}\n")
     assert _imports_outside(tmp_path, package) == []
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.simulation.runner import run_engines",
+    "from .simulation import report",
+    "from prosimos.organization.setup import set_up",
+    "from prosimos.ocel.writer import write_ocel",
+    "from prosimos.orchestrator.run_loop import orchestrate",
+    "from prosimos import organization",
+])
+def test_the_check_sees_the_simulator_import_what_only_the_runner_may(tmp_path, line):
+    (tmp_path / "simulation_engine.py").write_text(f"from prosimos.messaging.model import ConsumePoint\n{line}\n")
+    assert len(_imports_outside(tmp_path, CORE)) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.messaging.model import ConsumePoint",
+    "from prosimos.simulation_setup import SimDiffSetup",
+    "from .simulation_setup import SimDiffSetup",
+    "from prosimos.orchestrator.protocol import Message",
+])
+def test_the_check_lets_the_simulator_import_itself_messaging_and_the_protocol(tmp_path, line):
+    (tmp_path / "simulation_engine.py").write_text(f"{line}\n")
+    assert _imports_outside(tmp_path, CORE) == []
 
 
 def test_the_orchestrator_runs_scripted_engines_with_nothing_else_of_prosimos_loaded():

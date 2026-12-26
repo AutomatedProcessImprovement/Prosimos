@@ -10,10 +10,10 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestrator.protocol import Message
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.catalogue.model import CatalogueObject
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import Organization, ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_7 = scripted_id("item", "7")
@@ -62,7 +62,7 @@ def _published(warehouse, orders=((ORDER_1, {}),)):
         message = Message("ItemOrdered", {"index": 1, "items": 1, "order": order, **more},
                           objects=objects[0] if objects else {})
         sales.at(START + timedelta(minutes=minute), lambda now, message=message: [message])
-    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
     return [message for message in report.published if message.source == "Warehouse"], report
 
 
@@ -294,7 +294,7 @@ def test_fan_in_skips_a_member_without_a_single_type_id(tmp_path):
     for day, items in enumerate(([ITEM_A], [], [ITEM_C])):
         sales.publish_at(START + timedelta(days=day), "ItemOrdered", order=ORDER_1, index=1, items=1, item=items)
 
-    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
     [message] = [message for message in report.published if message.source == "Warehouse"]
     assert message.attributes["item_ids"] == [ITEM_A, ITEM_C]
 

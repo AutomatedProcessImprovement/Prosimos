@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 DAY = pytz.utc.localize(datetime(2024, 1, 1))
@@ -149,5 +149,5 @@ def build_engines():
 
 def run_shop(seed):
     engines = build_engines()
-    report = orchestrate(engines, CONSUMER_GROUPS, seed)
+    report = run_engines(engines, CONSUMER_GROUPS, seed)
     return engines, report

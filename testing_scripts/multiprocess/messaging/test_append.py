@@ -10,11 +10,11 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.reading import declared_attributes
-from prosimos.orchestration.config import SimulationConfig
+from prosimos.simulation.config import SimulationConfig
 from prosimos.organization.settings import ProcessSpec
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import package_items
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with

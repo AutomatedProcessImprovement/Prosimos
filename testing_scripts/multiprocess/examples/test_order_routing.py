@@ -9,8 +9,8 @@ from datetime import datetime
 
 import pytest
 
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 
 CONFIG = "testing_scripts/assets/order_routing/simulation.json"  # seed 1, 20 orders
 SERVES = {"TartuWarehouse": {"Tartu", "Tapa"}, "TallinnWarehouse": {"Tallinn", "Tapa"}}

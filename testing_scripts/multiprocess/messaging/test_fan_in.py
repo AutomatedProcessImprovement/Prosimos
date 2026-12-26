@@ -11,9 +11,9 @@ import pandas as pd
 import pytest
 import pytz
 
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import item_cases
 from testing_scripts.multiprocess.messaging.object_helpers import items as warehouse_items
 from testing_scripts.multiprocess.messaging.object_helpers import orders

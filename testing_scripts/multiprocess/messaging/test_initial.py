@@ -8,11 +8,11 @@ import json
 import pytest
 
 from prosimos.organization.catalogue.picks import Brought
-from prosimos.orchestration.config import SimulationConfig
+from prosimos.simulation.config import SimulationConfig
 from prosimos.organization.settings import ProcessSpec
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message
-from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.simulation.runner import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import _products
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.claimed_values import history

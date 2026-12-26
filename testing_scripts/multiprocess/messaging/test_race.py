@@ -11,9 +11,9 @@ import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestrator.protocol import Message, StalledCase, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine, load_process
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from prosimos.simulation_engine import run_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -81,7 +81,7 @@ def test_a_shipment_before_the_deadline_closes_the_order_and_the_timer_never_fir
     warehouse = ScriptedEngine("Warehouse")
     publish_for(warehouse, START.replace(hour=11), "Shipment", sales, 0)
 
-    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     assert log.times("Close order") == {0: START.replace(hour=11)}
     assert log.times("Cancel order") == {}
@@ -98,7 +98,7 @@ def test_a_race_won_by_its_message_ends_the_run_at_the_cases_last_event_not_at_t
     warehouse = ScriptedEngine("Warehouse")
     publish_for(warehouse, START.replace(hour=11), "Shipment", sales, 0)
 
-    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     assert report.executed[-1] == (START.replace(hour=11), "Sales")
     assert sales.next_event_time() is None
@@ -178,7 +178,7 @@ def test_a_shipment_at_exactly_the_deadline_wins(tmp_path, warehouse_name):
     warehouse = ScriptedEngine(warehouse_name)
     publish_for(warehouse, EXACT_DEADLINE, "Shipment", sales, 0)
 
-    report = orchestrate({"Sales": sales, warehouse_name: warehouse}, None, 1)
+    report = run_engines({"Sales": sales, warehouse_name: warehouse}, None, 1)
 
     assert [(process, time) for _, process, time in report.claims] == [("Sales", EXACT_DEADLINE)]
     assert log.times("Close order") == {0: EXACT_DEADLINE}
@@ -207,7 +207,7 @@ def test_the_same_seed_gives_the_same_race(tmp_path):
         sales, _ = _sales(cases=3)
         warehouse = ScriptedEngine("Warehouse")
         publish_for(warehouse, START.replace(hour=12), "Shipment", sales, 1)
-        return orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+        return run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     assert race() == race()
 
@@ -266,7 +266,7 @@ def test_with_two_message_branches_the_first_claim_wins_and_a_later_message_of_t
     customer = ScriptedEngine("Customer")
     publish_for(customer, ELEVEN, first, quote, kind="quote")
 
-    report = orchestrate({"Quote": quote, "Customer": customer}, None, 1)
+    report = run_engines({"Quote": quote, "Customer": customer}, None, 1)
 
     assert log.times(taken) == {0: ELEVEN}
     assert log.times(not_taken) == {}
@@ -281,7 +281,7 @@ def test_two_answers_at_the_same_instant_go_to_the_one_the_orchestrator_offers_f
         customer = ScriptedEngine("Customer")
         publish_for(customer, ELEVEN, "QuoteRejected", quote, kind="quote")
         publish_for(customer, ELEVEN, "QuoteAccepted", quote, kind="quote")
-        return orchestrate({"Quote": quote, "Customer": customer}, None, 1), log
+        return run_engines({"Quote": quote, "Customer": customer}, None, 1), log
 
     report, log = race()
 
@@ -376,7 +376,7 @@ def test_a_truck_of_capacity_2_wins_the_races_of_the_two_orders_it_picks_up_whil
     carrier = ScriptedEngine("Carrier")
     carrier.publish_at(START.replace(minute=30), "Truck", dock="Tartu", truck=carrier.create("truck", 0))
 
-    report = orchestrate({"Orders": orders, "Carrier": carrier}, None, 1)
+    report = run_engines({"Orders": orders, "Carrier": carrier}, None, 1)
 
     assert log.times("Load") == {0: START.replace(minute=30), 1: START.replace(minute=30)}
     # their timers never fire; order 2 didn't fit, so its race went on and its timer won 4 hours after 09:21
@@ -397,7 +397,7 @@ def three_items_per_order(orders):
 def test_an_order_whose_timer_fires_after_1_of_3_items_takes_the_timer_branch_and_a_later_item_is_discarded():
     orders, log = race_orders(ITEMS_RACE, ITEMS_RACE_JSON, 2)
 
-    report = orchestrate({"Orders": orders, "Shelf": three_items_per_order(orders)}, None, 1)
+    report = run_engines({"Orders": orders, "Shelf": three_items_per_order(orders)}, None, 1)
 
     assert log.times("Cancel order") == {0: START.replace(hour=11, minute=10) + AFTER_TIES}
     assert 0 not in log.times("Pack")
@@ -411,7 +411,7 @@ def test_an_order_whose_timer_fires_after_1_of_3_items_takes_the_timer_branch_an
 def test_an_order_that_gets_all_3_items_before_its_timer_takes_the_message_branch():
     orders, log = race_orders(ITEMS_RACE, ITEMS_RACE_JSON, 2)
 
-    report = orchestrate({"Orders": orders, "Shelf": three_items_per_order(orders)}, None, 1)
+    report = run_engines({"Orders": orders, "Shelf": three_items_per_order(orders)}, None, 1)
 
     assert log.times("Pack") == {1: START.replace(hour=10, minute=40)}
     assert 1 not in log.times("Cancel order")

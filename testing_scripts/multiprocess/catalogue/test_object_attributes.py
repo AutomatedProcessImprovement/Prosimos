@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.organization.catalogue.model import CatalogueObject, CataloguePool
 from prosimos.organization.prosimos_engine import load_process
 from prosimos.organization.settings import Organization, ProcessSpec
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_multiprocess_simulation
 
 _SALES = Path("testing_scripts/assets/order_management/sales.bpmn")
 _START = datetime(2026, 1, 1, tzinfo=timezone.utc)

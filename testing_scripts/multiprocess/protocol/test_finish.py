@@ -11,9 +11,9 @@ import pytest
 import pytz
 
 from prosimos.orchestrator.protocol import Message, StalledCase
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from prosimos.warning_logger import warning_logger
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -79,7 +79,7 @@ def test_a_run_where_one_order_never_gets_its_shipment_lists_exactly_that_case_a
 
     warehouse.at(START.replace(hour=12), ship)
 
-    report = orchestrate({"Sales": sales, "Warehouse": warehouse}, None, 1)
+    report = run_engines({"Sales": sales, "Warehouse": warehouse}, None, 1)
 
     reached = next(_time(row[4]) for row in log.rows if row[0] == 1 and row[1] == "Take order")
     assert report.stalled == [("Sales", StalledCase(report.object_links["Sales"][0][1].case_id, "Catch_Shipment", ["Shipment"], reached))]
@@ -92,7 +92,7 @@ def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
 
     sales, _ = _sales(1, json_path=_sales_settings(tmp_path, also_delay))
 
-    report = orchestrate({"Sales": sales}, None, 1)
+    report = run_engines({"Sales": sales}, None, 1)
 
     assert [(process, case.case_id, case.message_types) for process, case in report.stalled] == [
         ("Sales", report.object_links["Sales"][0][0].case_id, ["Delay", "Shipment"])]
@@ -101,7 +101,7 @@ def test_a_case_at_an_event_accepting_several_types_lists_them_all(tmp_path):
 def test_a_warning_raised_inside_an_engine_appears_in_the_run_report_under_its_name(tmp_path):
     sales, _ = _sales(1, json_path=_sales_with_a_duration(tmp_path))  # warns while the model is loaded
 
-    report = orchestrate({"Sales": sales}, None, 1)
+    report = run_engines({"Sales": sales}, None, 1)
 
     assert report.engine_warnings == [("Sales", DURATION_IGNORED)]
 
@@ -112,7 +112,7 @@ def test_the_warnings_of_two_engines_never_mix(tmp_path):
     bursts = ProsimosEngine(ProcessSpec("Bursts", f"{ASSETS}/bursts.bpmn", f"{ASSETS}/bursts.json", 3), START)
     warning_logger.warnings_queue[:] = ["raised outside any engine"]
 
-    report = orchestrate({"Sales": sales, "Bursts": bursts}, None, 1)
+    report = run_engines({"Sales": sales, "Bursts": bursts}, None, 1)
 
     assert report.engine_warnings == [("Bursts", WEIGHT_MISSING), ("Sales", DURATION_IGNORED)]
     assert sales.finish().warnings == [DURATION_IGNORED] and bursts.finish().warnings == [WEIGHT_MISSING]
@@ -131,7 +131,7 @@ def test_the_orchestrator_merges_what_every_engine_reports_in_process_name_order
     b.report.stalled.append(StalledCase(b_id, "Catch_X", ["X"], START))
     # C reports nothing
 
-    report = orchestrate({"B": b, "A": a, "C": c}, None, 1)
+    report = run_engines({"B": b, "A": a, "C": c}, None, 1)
 
     assert report.stalled == [("A", StalledCase(a_id, "Catch_Y", ["Y"], START)),
                               ("B", StalledCase(b_id, "Catch_X", ["X"], START))]
@@ -144,4 +144,4 @@ def test_an_engine_whose_finish_returns_something_else_is_rejected():
     engine.finish = lambda: []
 
     with pytest.raises(TypeError, match="must return an EngineReport"):
-        orchestrate({"Old": engine}, None, 1)
+        run_engines({"Old": engine}, None, 1)

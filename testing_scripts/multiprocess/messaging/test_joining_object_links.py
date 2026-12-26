@@ -7,13 +7,13 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestrator.protocol import Message
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.organization.catalogue.timetable import Timetable
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.config import SimulationConfig
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_A = scripted_id("item", "a")
@@ -42,7 +42,7 @@ def _orders(tmp_path, objects):
     picking = ScriptedEngine("Picking")
     for minute, item in ((20, ITEM_A), (30, ITEM_B), (40, ITEM_C)):
         picking.publish_at(START + timedelta(minutes=minute), "ItemReady", item=item)
-    orchestrate({"Orders": orders, "Picking": picking}, None, 1)
+    run_engines({"Orders": orders, "Picking": picking}, None, 1)
     return orders
 
 

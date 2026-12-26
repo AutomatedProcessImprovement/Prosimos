@@ -12,9 +12,9 @@ import pytz
 from cli.diff_res_bpsim import run_summary
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine, load_process
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from prosimos.simulation_engine import run_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import held, order_cases, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
@@ -101,7 +101,7 @@ def test_items_that_arrive_before_the_order_reaches_the_event_are_claimed_when_i
     for hh_mm, item_id in (("08:30", "i1"), ("08:40", "i2"), ("12:00", "i3")):
         picking.publish_at(at(hh_mm), "ItemReady", item_id=item_id)
 
-    report = orchestrate({"Picking": picking, "Orders": orders}, None, 1)
+    report = run_engines({"Picking": picking, "Orders": orders}, None, 1)
 
     assert [time for _, _, time in report.claims] == [at("09:10"), at("09:10"), at("12:00")]
     assert log.packed() == {0: at("12:00")}
@@ -144,7 +144,7 @@ def test_the_summary_shows_how_many_a_stalled_case_collected():
     for hh_mm, item_id in (("10:00", "i1"), ("10:30", "i2")):
         publish_for(picking, at(hh_mm), "ItemReady", orders, item_id=item_id)
 
-    report = orchestrate({"Picking": picking, "Orders": orders}, None, 1)
+    report = run_engines({"Picking": picking, "Orders": orders}, None, 1)
 
     assert f"  Orders: 1 (Orders-{order_cases(report)[0]} collected 2 of 3)" in run_summary(report).splitlines()
 

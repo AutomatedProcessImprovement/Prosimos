@@ -10,9 +10,9 @@ import pytest
 
 from prosimos.messaging.engine.objects import ObjectJoin
 from prosimos.orchestrator.protocol import Message
-from prosimos.orchestrator.run_loop import orchestrate
 from prosimos.organization.prosimos_engine import ProsimosEngine
 from prosimos.organization.settings import ProcessSpec
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 BOX_1 = scripted_id("box", "1")
@@ -48,7 +48,7 @@ def _sent(orders, messages):
     picking = ScriptedEngine("Picking")
     for minute, attributes in messages:
         picking.publish_at(at(minute), "ItemReady", **attributes)
-    return orchestrate({"Orders": orders, "Picking": picking}, None, 1)
+    return run_engines({"Orders": orders, "Picking": picking}, None, 1)
 
 
 def _values(engine):

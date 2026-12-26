@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
-from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.simulation.runner import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -33,7 +33,7 @@ def _run(script, ready, moved_at=None):
     tartu.slots("ItemQuote", lambda line, now: [] if ready(line.attributes["product"], now) is None
                 else [ready(line.attributes["product"], now)])
     tartu.portions_moved(moved_at or (lambda message: None))
-    report = orchestrate({"Sales": sales, "Tartu": tartu}, {"Sales": ["Sales"], "Warehouses": ["Tartu"]}, 1)
+    report = run_engines({"Sales": sales, "Tartu": tartu}, {"Sales": ["Sales"], "Warehouses": ["Tartu"]}, 1)
     replies = [(message.time, message.type, message.attributes.get("ready_by", message.attributes.get("earliest")))
                for message in report.published if message.source == "orchestrator"]
     return replies, report
