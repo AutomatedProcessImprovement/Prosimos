@@ -13,8 +13,8 @@ from collections import Counter
 
 import pytest
 
-from prosimos.orchestration.orchestrator import orchestrate
-from prosimos.orchestration.protocol import Verdict
+from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.orchestrator.protocol import Verdict
 from testing_scripts.multiprocess.scripted_shop import at, order_labels, run_shop, truck_labels
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

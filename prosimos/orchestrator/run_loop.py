@@ -3,18 +3,17 @@ import copy
 import itertools
 import random
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from prosimos.orchestration.config import check_no_orchestrator, checked_consumer_groups, checked_load_balancing
-from prosimos.orchestration.load_balancing import offer_order
-from prosimos.orchestration.quotes import OUTCOMES, QuoteBook, broken_promises
-from prosimos.orchestration.output import plain
-from prosimos.orchestration.protocol import (ORCHESTRATOR, CaseElement, CreatedObject, EngineReport,
+from prosimos.orchestrator.consumer_groups import check_no_orchestrator, checked_consumer_groups
+from prosimos.orchestrator.load_balancing import checked_load_balancing, offer_order
+from prosimos.orchestrator.protocol import (ORCHESTRATOR, CaseElement, CreatedObject, EngineReport,
                                             JoinedObject, Message, MessageRecord, QuoteKind, SimulationEngine,
                                             StalledCase, Verdict)
-from prosimos.orchestration.random_generators import generators
+from prosimos.orchestrator.quotes import OUTCOMES, QuoteBook, broken_promises
+from prosimos.orchestrator.random_generators import generators
 
 
 @dataclass
@@ -80,8 +79,8 @@ class RunReport:
             "warnings": list(self.warnings),
             "engine_warnings": [{"process": process, "warning": warning} for process, warning in self.engine_warnings],
             "message_records": [{"message": record.message_id, "type": record.type,
-                                 "publishers": [plain(publisher) for publisher in record.publishers],
-                                 "claimers": [plain(claimer) for claimer in record.claimers]}
+                                 "publishers": [_plain(publisher) for publisher in record.publishers],
+                                 "claimers": [_plain(claimer) for claimer in record.claimers]}
                                 for record in self.message_records],
             # only with quotes, so a run without keeps its report as it was
             **({"quotes": [{"type": quote_type, **counts} for quote_type, counts in self.quotes.items()],
@@ -287,6 +286,18 @@ def _case_element(process, side):
     """The CaseElement of a MessageSide of the process."""
     return CaseElement(*(getattr(side, each.name) for each in fields(side) if each.name != "message_id"),
                        process=process)
+
+
+def _plain(element: CaseElement) -> Dict[str, Any]:
+    """The element as the report writes it: the process first, then its other fields, times as ISO strings, without
+    its order, which only places its OCEL event among those at the same time."""
+    values = asdict(element)
+    del values["order"]
+    return {"process": values.pop("process"), **values, "at": _iso(element.at), "enabled": _iso(element.enabled)}
+
+
+def _iso(moment):
+    return None if moment is None else moment.isoformat()
 
 
 def _average(spans):

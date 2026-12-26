@@ -11,9 +11,9 @@ import pytest
 import pytz
 
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message, Verdict
+from prosimos.orchestrator.protocol import Message, Verdict
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

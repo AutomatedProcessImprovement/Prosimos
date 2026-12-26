@@ -11,7 +11,7 @@ from datetime import timedelta
 import pytest
 
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind
 from testing_scripts.multiprocess.bpmn.test_end_events import START, _model
 from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
 from testing_scripts.multiprocess.scripted_engine import scripted_id

@@ -5,8 +5,8 @@ gets no copy.
 """
 import pytest
 
-from prosimos.orchestration.orchestrator import orchestrate
-from prosimos.orchestration.protocol import Verdict
+from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.orchestrator.protocol import Verdict
 from testing_scripts.multiprocess.scripted_shop import at
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

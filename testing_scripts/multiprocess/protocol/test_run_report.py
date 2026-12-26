@@ -1,6 +1,6 @@
 """The run report: one test per warning and per count. Stalled cases are future work."""
-from prosimos.orchestration.orchestrator import orchestrate
-from prosimos.orchestration.protocol import Verdict
+from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.orchestrator.protocol import Verdict
 from testing_scripts.multiprocess.scripted_shop import at, run_shop
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

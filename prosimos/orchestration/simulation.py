@@ -6,10 +6,10 @@ from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.ocel_writer import OcelProcess, write_ocel
-from prosimos.orchestration.orchestrator import RunReport, orchestrate
 from prosimos.orchestration.output import MergedLog, catalogue_objects, message_events
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import SimulationEngine
+from prosimos.orchestrator.protocol import SimulationEngine
+from prosimos.orchestrator.run_loop import RunReport, orchestrate
 
 
 def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional[str] = None,

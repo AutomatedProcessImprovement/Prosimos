@@ -1,14 +1,13 @@
 """The run's output: the merged log and the links of the OCEL file (docs/orchestrator.md, "Output")."""
 import csv
-from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from prosimos.orchestration.catalogue.model import CatalogueObject
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess
-from prosimos.orchestration.protocol import CaseElement, MessageRecord
+from prosimos.orchestrator.protocol import MessageRecord
 
 
 class MergedLog:
@@ -72,18 +71,6 @@ class _ProcessLogWriter:
 
     def writerows(self, rows):
         self._merged_log._add(self._process_name, rows)
-
-
-def plain(element: CaseElement) -> Dict[str, Any]:
-    """The element as the report writes it: the process first, then its other fields, times as ISO strings, without
-    its order, which only places its OCEL event among those at the same time."""
-    values = asdict(element)
-    del values["order"]
-    return {"process": values.pop("process"), **values, "at": _iso(element.at), "enabled": _iso(element.enabled)}
-
-
-def _iso(moment):
-    return None if moment is None else moment.isoformat()
 
 
 def message_events(records: List[MessageRecord], processes: Dict[str, OcelProcess]) -> List[MessageEvent]:

@@ -534,7 +534,7 @@ the groups ['Warehouses', 'Outlets'] subscribe to: a quote type must reach exact
 
 Everything the orchestrator may ask of an engine; nothing else crosses that boundary. It follows the
 Orchestrator Protocol (kept outside this repository). In code it is the `SimulationEngine` class in
-`prosimos/orchestration/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
+`prosimos/orchestrator/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
 add another kind of engine, implement these nine methods.
 
 Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates

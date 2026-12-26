@@ -13,10 +13,10 @@ from prosimos.orchestration.catalogue.checks import check_object_catalogues, obj
 from prosimos.orchestration.catalogue.model import QuantityFrom
 from prosimos.orchestration.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.protocol import (CreatedObject, EngineReport, JoinedObject, Line, Message,
+from prosimos.orchestrator.protocol import (CreatedObject, EngineReport, JoinedObject, Line, Message,
                                             MessageSide, Quote, QuoteKind, SimulationEngine, Slots, StalledCase,
                                             Verdict)
-from prosimos.orchestration.random_generators import engine_random_states, generators
+from prosimos.orchestrator.random_generators import engine_random_states, generators
 from prosimos.simulation_engine import SimBPMEnv
 from prosimos.simulation_setup import SimDiffSetup
 from prosimos.warning_logger import warning_logger

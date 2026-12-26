@@ -9,8 +9,8 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.messaging.object_helpers import orders
 
 ASSETS = "testing_scripts/assets/messaging"

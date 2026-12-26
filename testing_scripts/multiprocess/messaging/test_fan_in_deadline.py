@@ -8,9 +8,9 @@ from datetime import timedelta
 import pytest
 
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.messaging.object_helpers import held, item_cases, items
 from testing_scripts.multiprocess.messaging.test_fan_in import ORDERS, START, _order_picked, _picked, _run, _specs
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine

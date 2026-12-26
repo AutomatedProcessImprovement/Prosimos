@@ -10,9 +10,9 @@ from pathlib import Path
 from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_A = scripted_id("item", "a")

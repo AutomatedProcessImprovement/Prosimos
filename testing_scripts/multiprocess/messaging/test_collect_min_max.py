@@ -7,8 +7,8 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.reading import parse_messages
-from prosimos.orchestration.orchestrator import orchestrate
-from prosimos.orchestration.protocol import Message, Verdict
+from prosimos.orchestrator.protocol import Message, Verdict
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_collect import at
 from testing_scripts.multiprocess.messaging.test_collect import settings_with

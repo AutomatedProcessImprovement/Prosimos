@@ -12,7 +12,7 @@ from prosimos.messaging.parser.common import is_whole_number
 from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
 from prosimos.orchestration.catalogue.model import CatalogueObject, Computed, QuantityFrom, catalogue_ids
 from prosimos.orchestration.catalogue.timetable import CatalogueValues, Timetable
-from prosimos.orchestration.random_generators import engine_random_states
+from prosimos.orchestrator.random_generators import engine_random_states
 from prosimos.warning_logger import warning_logger
 
 if TYPE_CHECKING:

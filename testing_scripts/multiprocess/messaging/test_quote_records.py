@@ -10,8 +10,8 @@ import pytest
 import pytz
 
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.protocol import ORCHESTRATOR, CaseElement
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.orchestrator.protocol import ORCHESTRATOR, CaseElement
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 ASSETS = "testing_scripts/assets/quotes"

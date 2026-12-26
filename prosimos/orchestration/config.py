@@ -13,7 +13,8 @@ from prosimos.messaging.parser.common import PERIODS, is_number, is_whole_number
 from prosimos.orchestration.catalogue.checks import checked_catalogue
 from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, CatalogueObject, CataloguePool,
                                                     Computed, QuantityFrom, Reference)
-from prosimos.orchestration.protocol import ORCHESTRATOR
+from prosimos.orchestrator.consumer_groups import check_no_orchestrator, checked_consumer_groups
+from prosimos.orchestrator.load_balancing import checked_load_balancing
 from prosimos.simulation_properties_parser import parse_datetime
 
 
@@ -34,95 +35,12 @@ class ProcessSpec:
 
 
 CONFIG_KEYS = {"organizations", "start_time", "seed", "consumer_groups", "load_balancing"}
-POLICIES = ("preferred", "weighted")  # a group without one is offered in random order
 ORGANIZATION_KEYS = {"name", "catalogues", "catalogue_access", "catalogue_changes", "processes"}
 PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "references"}
 # a reference's picks join the case's objects of the catalogue's type, which link them themselves
 REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
 CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
 OPERATIONS = ("multiply", "add", "set")
-
-
-def check_no_orchestrator(names):
-    """No process is named orchestrator: the replies to quotes come from the orchestrator under that name."""
-    if ORCHESTRATOR in names:
-        raise ValueError(f"A process can't be named {ORCHESTRATOR}: the replies to quotes come from the "
-                         f"orchestrator under that name")
-
-
-def checked_consumer_groups(names, consumer_groups):
-    """Checks the consumer groups: each process in exactly one; without groups, every process is its own group."""
-    if consumer_groups is None:
-        return {name: [name] for name in names}
-
-    groups_of = {}
-    for group, members in consumer_groups.items():
-        for member in members:
-            groups_of.setdefault(member, []).append(group)
-
-    problems = []
-    unknown = sorted(member for member in groups_of if member not in names)
-    if unknown:
-        problems.append(f"groups name unknown processes {unknown}")
-    missing = sorted(name for name in names if name not in groups_of)
-    if missing:
-        problems.append(f"processes {missing} are in no group")
-    repeated = {member: groups for member, groups in sorted(groups_of.items()) if len(groups) > 1}
-    if repeated:
-        problems.append(f"processes are listed more than once: {repeated}")
-    if problems:
-        raise ValueError("Invalid consumer_groups: " + "; ".join(problems))
-    return consumer_groups
-
-
-def checked_load_balancing(consumer_groups, load_balancing):
-    """Checks each group's policy, {"weighted": {member: weight}} or {"preferred": [members]}; without
-    load_balancing, every group is offered in random order."""
-    if load_balancing is None:
-        return {}
-    if not isinstance(load_balancing, dict):
-        raise ValueError(f"Invalid load_balancing: it must map consumer groups to a policy, got {load_balancing!r}")
-    problems = []
-    for group, policy in load_balancing.items():
-        where = f"group {group!r}"
-        if group not in consumer_groups:
-            problems.append(f"{where} is no consumer group (groups: {sorted(consumer_groups)})")
-            continue
-        members = consumer_groups[group]
-        if not isinstance(policy, dict) or len(policy) != 1:
-            problems.append(f'{where} needs exactly one policy, {{"weighted": {{<member>: <weight>}}}} or '
-                            f'{{"preferred": [<members>]}}, got {policy!r}')
-            continue
-        [(name, spec)] = policy.items()
-        if name not in POLICIES:
-            problems.append(f"{where}: unknown policy {name!r}; allowed: {', '.join(POLICIES)}")
-        elif len(members) == 1:
-            problems.append(f"{where} has one member, {members[0]}, so there is nothing to choose")
-        elif name == "weighted":
-            problems.extend(f"{where}: weighted {problem}" for problem in _weights_problems(members, spec))
-        elif not (isinstance(spec, list) and sorted(spec, key=str) == sorted(members)):
-            problems.append(f"{where}: preferred must list each member of the group once, {members}, got {spec!r}")
-    if problems:
-        raise ValueError("Invalid load_balancing: " + "; ".join(problems))
-    return load_balancing
-
-
-def _weights_problems(members, weights):
-    if not isinstance(weights, dict):
-        return [f"must map each member to its weight, got {weights!r}"]
-    problems = []
-    strangers = [name for name in weights if name not in members]
-    if strangers:
-        problems.append(f"names {strangers}, which are not members of the group {members}")
-    missing = [member for member in members if member not in weights]
-    if missing:
-        problems.append(f"gives no weight to {missing}")
-    invalid = {name: weight for name, weight in weights.items() if not (is_number(weight) and weight >= 0)}
-    if invalid:
-        problems.append(f"weights must be numbers of at least 0, got {invalid}")
-    elif weights and not any(weights.values()):
-        problems.append("weights are all 0: no member would be asked first")
-    return problems
 
 
 @dataclass(frozen=True)

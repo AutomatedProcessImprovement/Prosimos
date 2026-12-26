@@ -12,7 +12,7 @@ from prosimos.orchestration.catalogue.picks import drawn_catalogues
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
 
 _START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 _MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")

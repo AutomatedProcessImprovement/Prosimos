@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.orchestrator import orchestrate
-from prosimos.orchestration.protocol import Verdict
+from prosimos.orchestrator.protocol import Verdict
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))

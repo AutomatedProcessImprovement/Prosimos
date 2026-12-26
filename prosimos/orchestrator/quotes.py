@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
-from prosimos.orchestration.protocol import Line, Message, SimulationEngine, Slots
+from prosimos.orchestrator.protocol import Line, Message, SimulationEngine, Slots
 
 
 @dataclass

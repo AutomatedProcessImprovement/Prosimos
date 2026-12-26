@@ -10,9 +10,9 @@ import pytest
 
 from prosimos.messaging.engine.objects import ObjectJoin
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 BOX_1 = scripted_id("box", "1")

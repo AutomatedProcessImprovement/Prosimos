@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from unittest import mock
 
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Verdict
+from prosimos.orchestrator.protocol import Verdict
 
 
 @contextmanager

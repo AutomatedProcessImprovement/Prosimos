@@ -12,8 +12,8 @@ import pytz
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.protocol import QuoteKind
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.orchestrator.protocol import QuoteKind
 from testing_scripts.multiprocess.messaging.object_helpers import joined, orders
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

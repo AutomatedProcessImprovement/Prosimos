@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))

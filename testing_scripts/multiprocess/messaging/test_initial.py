@@ -10,7 +10,7 @@ import pytest
 from prosimos.orchestration.catalogue.picks import Brought
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import _products
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings

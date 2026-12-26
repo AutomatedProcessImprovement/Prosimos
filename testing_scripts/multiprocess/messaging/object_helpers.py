@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
 
 _SETTINGS = TemporaryDirectory(prefix="messaging_tests_")
 _FOLDER = Path(_SETTINGS.name)

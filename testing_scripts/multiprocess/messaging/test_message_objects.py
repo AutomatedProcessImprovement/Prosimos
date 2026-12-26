@@ -11,9 +11,9 @@ import pytest
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.orchestration.catalogue.model import CatalogueObject
 from prosimos.orchestration.config import Organization, ProcessSpec
-from prosimos.orchestration.orchestrator import orchestrate
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message
+from prosimos.orchestrator.protocol import Message
+from prosimos.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_7 = scripted_id("item", "7")

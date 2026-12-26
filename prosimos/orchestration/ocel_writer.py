@@ -11,7 +11,7 @@ from typing import Dict, Optional, Tuple
 
 import pytz
 
-from prosimos.orchestration.protocol import JoinedObject
+from prosimos.orchestrator.protocol import JoinedObject
 
 OCEL_TYPES = {bool: "boolean", int: "integer", float: "float", datetime: "time", str: "string"}
 

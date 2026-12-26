@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytz
 
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Line, Message, Quote, QuoteKind
+from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind
 from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
 from testing_scripts.multiprocess.scripted_engine import scripted_id
 

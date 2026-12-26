@@ -12,7 +12,7 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.parser.reading import declared_attributes
 from prosimos.orchestration.config import ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
-from prosimos.orchestration.protocol import Message, Verdict
+from prosimos.orchestrator.protocol import Message, Verdict
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import package_items
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
