@@ -11,8 +11,8 @@ import pytz
 from pix_framework.discovery.resource_calendar_and_performance.crisp.resource_calendar import RCalendar
 
 from prosimos.messaging.engine.estimate import forecast_end
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind
+from prosimos.organization.prosimos_engine import ProsimosEngine
 from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
 from testing_scripts.multiprocess.scripted_engine import scripted_id
 

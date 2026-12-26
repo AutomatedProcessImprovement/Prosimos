@@ -9,9 +9,10 @@ from datetime import datetime
 import pandas as pd
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.orchestrator.protocol import Message
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

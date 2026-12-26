@@ -9,8 +9,8 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind
+from prosimos.organization.prosimos_engine import ProsimosEngine
 from testing_scripts.multiprocess.messaging.object_helpers import warehouse_spec
 from testing_scripts.multiprocess.scripted_engine import scripted_id
 

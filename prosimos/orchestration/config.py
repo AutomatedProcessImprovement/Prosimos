@@ -1,7 +1,6 @@
 """Reads and checks the simulation configuration (docs/orchestrator.md, "Configuration")."""
-import dataclasses
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -10,28 +9,13 @@ import pytz
 
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import PERIODS, is_number, is_whole_number, unknown_keys
-from prosimos.orchestration.catalogue.checks import checked_catalogue
-from prosimos.orchestration.catalogue.model import (Between, CatalogueChange, CatalogueObject, CataloguePool,
-                                                    Computed, QuantityFrom, Reference)
 from prosimos.orchestrator.consumer_groups import check_no_orchestrator, checked_consumer_groups
 from prosimos.orchestrator.load_balancing import checked_load_balancing
+from prosimos.organization.catalogue.checks import checked_catalogue
+from prosimos.organization.catalogue.model import (Between, CatalogueChange, CatalogueObject, CataloguePool,
+                                                   Computed, QuantityFrom, Reference)
+from prosimos.organization.settings import Organization, ProcessSpec
 from prosimos.simulation_properties_parser import parse_datetime
-
-
-@dataclass(frozen=True)
-class ProcessSpec:
-    """One process of a configuration: its model, its settings and how it is written to the OCEL file."""
-
-    name: str
-    bpmn_path: str
-    json_path: str
-    arrivals: Optional[int] = None  # how many cases arrive; None for a process started by messages
-    references: Tuple["Reference", ...] = ()
-
-    def __post_init__(self):
-        # each reference knows the process whose entry lists it
-        object.__setattr__(self, "references", tuple(dataclasses.replace(reference, process=self.name, number=number)
-                                                     for number, reference in enumerate(self.references)))
 
 
 CONFIG_KEYS = {"organizations", "start_time", "seed", "consumer_groups", "load_balancing"}
@@ -41,20 +25,6 @@ PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "references"}
 REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
 CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
 OPERATIONS = ("multiply", "add", "set")
-
-
-@dataclass(frozen=True)
-class Organization:
-    """A business: a box around its processes and catalogues. Engines never learn their organization."""
-
-    name: str
-    processes: List[ProcessSpec] = field(default_factory=list)
-    # name -> objects with no events of their own, shared by its processes
-    catalogues: Dict[str, Union[List[CatalogueObject], CataloguePool]] = field(default_factory=dict)
-    # how its catalogues' attributes change over the run, in order (see Timetable)
-    catalogue_changes: Tuple[CatalogueChange, ...] = ()
-    # catalogue name -> the only processes whose references may name it; a catalogue not listed is open to all
-    catalogue_access: Dict[str, List[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

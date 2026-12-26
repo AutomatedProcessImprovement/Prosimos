@@ -9,14 +9,14 @@ from typing import List, Optional, Tuple
 from prosimos.messaging.model import ConsumePoint, PublishPoint
 from prosimos.messaging.parser.common import fail, unknown_keys
 from prosimos.messaging.parser.objects import check_held_object_types, check_published_object_attributes, parse_objects
-from prosimos.orchestration.catalogue.checks import check_object_catalogues, object_reference_names
-from prosimos.orchestration.catalogue.model import QuantityFrom
-from prosimos.orchestration.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
-from prosimos.orchestration.config import ProcessSpec
 from prosimos.orchestrator.protocol import (CreatedObject, EngineReport, JoinedObject, Line, Message,
                                             MessageSide, Quote, QuoteKind, SimulationEngine, Slots, StalledCase,
                                             Verdict)
-from prosimos.orchestrator.random_generators import engine_random_states, generators
+from prosimos.organization.catalogue.checks import check_object_catalogues, object_reference_names
+from prosimos.organization.catalogue.model import QuantityFrom
+from prosimos.organization.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
+from prosimos.organization.random_generators import engine_random_states, generators
+from prosimos.organization.settings import ProcessSpec
 from prosimos.simulation_engine import SimBPMEnv
 from prosimos.simulation_setup import SimDiffSetup
 from prosimos.warning_logger import warning_logger
@@ -85,9 +85,6 @@ class ProsimosEngine(SimulationEngine):
     and one engine's draws don't depend on the others. With a seed, its generators are seeded from the seed and its
     name; without one, from the global generators."""
 
-    # it puts its own states into the global generators for each call, so the run loop needn't give them back
-    manages_global_generators = True
-
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
                  picks: Tuple["Pick", ...] = (), *, organization=None,
                  catalogues=None, timetable=None):
@@ -97,7 +94,7 @@ class ProsimosEngine(SimulationEngine):
         self._published: List[Tuple[Message, int, str, PublishPoint, datetime]] = []
         # (message id, case id, element id, consume entry, when, since when the case waited there)
         self._claimed: List[Tuple[str, int, str, ConsumePoint, datetime, datetime]] = []
-        self._python_state, self._numpy_state = engine_random_states(seed, spec.name)
+        self._states = engine_random_states(seed, spec.name)  # Python's and NumPy's, see generators
         with self._own_globals():
             # picked attributes join the declared ones: a column of the log, and messages may carry them
             sim_setup = load_process(spec.bpmn_path, spec.json_path, spec.arrivals, start_datetime, picks,
@@ -119,18 +116,32 @@ class ProsimosEngine(SimulationEngine):
                                      f"organization's catalogues and timetable")
                 self._env.receive_object_catalogues(object_catalogue_values(sim_setup.object_types, catalogues,
                                                                             timetable))
+        # without a seed, what is set up next (the next engine, a catalogue, a pick) draws from the caller's states
+        generators.give_back()
 
     @contextmanager
     def _own_globals(self):
+        """Puts this engine's warning list into Prosimos's shared one for the call, and its generator states into the
+        global generators, where they stay until another engine is called (see generators) or this one finishes or
+        fails."""
         shared_warnings = warning_logger.warnings_queue
         warning_logger.warnings_queue = self._warnings
         generators.take(self)
         try:
             yield
+        except BaseException:
+            generators.give_back()
+            raise
         finally:
             warning_logger.warnings_queue = shared_warnings
-            if not generators.keep:
-                generators.give_back()
+
+    @property
+    def _python_state(self):
+        return generators.states_of(self)[0]
+
+    @property
+    def _numpy_state(self):
+        return generators.states_of(self)[1]
 
     def subscriptions(self) -> List[str]:
         with self._own_globals():
@@ -199,6 +210,7 @@ class ProsimosEngine(SimulationEngine):
             self._claimed.extend(self._env.line_claims)  # an item that took a line claimed its quote or modify
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
+        generators.give_back()  # the run is over for this engine: the caller gets its states back
         return EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
                             dict(self._env._moved_quotes), created_objects=created_objects, **self._object_links())
 

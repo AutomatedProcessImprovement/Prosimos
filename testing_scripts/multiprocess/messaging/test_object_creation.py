@@ -7,12 +7,13 @@ import numpy as np
 import pytest
 
 from prosimos.orchestration import simulation
-from prosimos.orchestration.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
-from prosimos.orchestration.catalogue.picks import drawn_catalogues
-from prosimos.orchestration.catalogue.timetable import Timetable
-from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestrator.protocol import Message
+from prosimos.organization.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
+from prosimos.organization.catalogue.picks import drawn_catalogues
+from prosimos.organization.catalogue.timetable import Timetable
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import Organization, ProcessSpec
 
 _START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 _MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")

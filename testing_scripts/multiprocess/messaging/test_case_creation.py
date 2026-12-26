@@ -7,10 +7,10 @@ from datetime import datetime
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message, Verdict
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"

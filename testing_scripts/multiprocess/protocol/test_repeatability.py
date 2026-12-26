@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.orchestrator_settings import one_organization, orchestrator_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

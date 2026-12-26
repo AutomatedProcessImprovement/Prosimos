@@ -9,10 +9,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from prosimos.messaging.engine.objects import ObjectJoin
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 BOX_1 = scripted_id("box", "1")

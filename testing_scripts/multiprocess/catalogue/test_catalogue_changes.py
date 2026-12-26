@@ -11,9 +11,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from prosimos.orchestration.catalogue.model import Between, CatalogueChange
-from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
+from prosimos.organization.catalogue.model import Between, CatalogueChange
+from prosimos.organization.catalogue.timetable import Timetable
 from testing_scripts.multiprocess.catalogue.test_catalogue import management, with_partner
 from testing_scripts.multiprocess.catalogue.test_pick import run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking

@@ -9,9 +9,10 @@ from datetime import timedelta
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
-from prosimos.orchestration.prosimos_engine import load_process
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.organization.prosimos_engine import load_process
+from prosimos.organization.settings import ProcessSpec
 from prosimos.simulation_properties_parser import parse_simulation_model
 from prosimos.simulation_setup import SimDiffSetup
 from testing_scripts.multiprocess.bpmn.test_end_events import START, _model

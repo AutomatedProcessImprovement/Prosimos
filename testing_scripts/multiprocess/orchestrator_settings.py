@@ -7,8 +7,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from prosimos.orchestration.config import Organization
-from prosimos.orchestration.prosimos_engine import PROCESS_SETTINGS_KEYS
+from prosimos.organization.prosimos_engine import PROCESS_SETTINGS_KEYS
+from prosimos.organization.settings import Organization
 
 _FOLDER = Path(tempfile.mkdtemp(prefix="orchestrator_settings_"))
 

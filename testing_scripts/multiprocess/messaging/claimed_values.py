@@ -4,8 +4,8 @@ import copy
 from contextlib import contextmanager
 from unittest import mock
 
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Verdict
+from prosimos.organization.prosimos_engine import ProsimosEngine
 
 
 @contextmanager

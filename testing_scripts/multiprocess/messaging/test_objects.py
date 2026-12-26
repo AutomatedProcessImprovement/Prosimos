@@ -9,8 +9,8 @@ from prosimos.messaging.parser.objects import (
     AttributeQuantity, BetweenQuantity, ComputedAttribute, CopiedAttribute, ListQuantity, ObjectLink, ObjectQualifier,
     ObjectTypeSettings, PickedAttribute, WeightedQuantity, check_held_object_types, parse_objects,
 )
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 
 SALES = Path("testing_scripts/assets/order_management/sales.bpmn")
 

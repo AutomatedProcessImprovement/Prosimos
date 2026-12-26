@@ -8,10 +8,11 @@ from datetime import datetime
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.orchestrator.protocol import Message, Verdict
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.messaging.object_helpers import held, orders
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import scripted_id

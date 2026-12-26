@@ -8,7 +8,7 @@ from prosimos.case_attributes import CaseAttribute
 from prosimos.messaging.model import AGGREGATE_FUNCTIONS
 from prosimos.messaging.parser.common import fail, is_number, is_whole_number
 from prosimos.messaging.parser.objects import CopiedAttribute, PickedAttribute
-from prosimos.orchestration.catalogue.model import CataloguePool, Computed, QuantityFrom, catalogue_ids
+from prosimos.organization.catalogue.model import CataloguePool, Computed, QuantityFrom, catalogue_ids
 
 
 def _access_problems(where, organization):

@@ -8,9 +8,9 @@ import json
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.prosimos_engine import load_process
 from prosimos.orchestrator.protocol import Verdict
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import load_process
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_capacity import (ASSETS, ORDERS, START, at, order_messages,
                                                                   run_until_idle, settings_with, truck, truck_ids)

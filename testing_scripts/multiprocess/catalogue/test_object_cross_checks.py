@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
-from prosimos.orchestration.config import Organization, ProcessSpec
-from prosimos.orchestration.prosimos_engine import load_process
+from prosimos.organization.catalogue.model import CatalogueObject, Reference
+from prosimos.organization.prosimos_engine import load_process
+from prosimos.organization.settings import Organization, ProcessSpec
 
 _MODEL = Path("testing_scripts/assets/order_management/warehouse.bpmn")
 _PRODUCT = CatalogueObject("p1", (("weight", 3),))

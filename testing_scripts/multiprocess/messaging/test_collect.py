@@ -11,10 +11,10 @@ import pytz
 
 from cli.diff_res_bpsim import run_summary
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine, load_process
 from prosimos.orchestrator.protocol import Message, Verdict
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import ProsimosEngine, load_process
+from prosimos.organization.settings import ProcessSpec
 from prosimos.simulation_engine import run_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import held, order_cases, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine

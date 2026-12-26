@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import SimulationConfig
+from prosimos.organization.settings import ProcessSpec
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from testing_scripts.multiprocess.messaging.test_item_verdicts import (PICKING, PICKING_JSON, SALES, SALES_JSON,
                                                                      picking_in)

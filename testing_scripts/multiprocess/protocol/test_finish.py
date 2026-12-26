@@ -10,10 +10,10 @@ import numpy as np
 import pytest
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import Message, StalledCase
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from prosimos.warning_logger import warning_logger
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 

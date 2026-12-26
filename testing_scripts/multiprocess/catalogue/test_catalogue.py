@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 import pytz
 
-from prosimos.orchestration.catalogue.model import CatalogueObject, Reference
-from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.organization.catalogue.model import CatalogueObject, Reference
+from prosimos.organization.settings import Organization, ProcessSpec
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))

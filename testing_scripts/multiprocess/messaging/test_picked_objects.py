@@ -12,12 +12,12 @@ import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.messaging.engine.objects import ObjectJoin
-from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
-from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.orchestrator.protocol import Message
+from prosimos.organization.catalogue.picks import drawn_catalogues, picks_of
+from prosimos.organization.catalogue.timetable import Timetable
+from prosimos.organization.prosimos_engine import ProsimosEngine
 
 _REWORK = Path("testing_scripts/assets/quotes/rework_loop.bpmn").resolve()  # Start, then Make; a case an hour
 _WAREHOUSE = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn").resolve()  # an OrderPlaced starts a case

@@ -6,11 +6,12 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec, SimulationConfig
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
 from prosimos.orchestrator.protocol import Verdict
 from prosimos.orchestrator.run_loop import orchestrate
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"

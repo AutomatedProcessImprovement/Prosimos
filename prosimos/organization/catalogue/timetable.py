@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
-from prosimos.orchestration.catalogue.model import Between, CatalogueChange
+from prosimos.organization.catalogue.model import Between, CatalogueChange
 
 
 class Timetable:

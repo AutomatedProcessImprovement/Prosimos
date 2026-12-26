@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from prosimos.ocel.writer import MessageEvent, OcelProcess
-from prosimos.orchestration.catalogue.model import CatalogueObject
-from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestrator.protocol import MessageRecord
+from prosimos.organization.catalogue.model import CatalogueObject
+from prosimos.organization.catalogue.timetable import Timetable
 
 
 class MergedLog:
@@ -19,6 +19,8 @@ class MergedLog:
         self._rows = []
 
     def writer_for(self, process_name):
+        # the header's columns follow the processes in the order their writers were asked for
+        self._process_columns.setdefault(process_name, [])
         return _ProcessLogWriter(self, process_name)
 
     def _register(self, process_name, header):

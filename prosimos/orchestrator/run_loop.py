@@ -13,7 +13,6 @@ from prosimos.orchestrator.protocol import (ORCHESTRATOR, CaseElement, CreatedOb
                                             JoinedObject, Message, MessageRecord, QuoteKind, SimulationEngine,
                                             StalledCase, Verdict)
 from prosimos.orchestrator.quotes import OUTCOMES, QuoteBook, broken_promises
-from prosimos.orchestrator.random_generators import generators
 
 
 @dataclass
@@ -155,90 +154,77 @@ def orchestrate(
             message = pooled.message
             warn(f"{message.type} {message.id} from {message.source} was discarded by every recipient")
 
-    def engine(name):
-        """engines[name], with the caller's generator states back in the global generators first for an engine
-        that may draw from them itself: any that doesn't put its own states there (manages_global_generators)."""
-        if not getattr(engines[name], "manages_global_generators", False):
-            generators.give_back()
-        return engines[name]
+    while True:
+        due = [(t, name) for name in engines if (t := engines[name].next_event_time()) is not None]
+        if not due:
+            break
+        now, name = min(due)
+        published = engines[name].step()
+        report.executed.append((now, name))
 
-    # nothing here draws from the global generators, so the engines may leave their states in them
-    generators.keep = True
-    try:
-        while True:
-            due = [(t, name) for name in engines if (t := engine(name).next_event_time()) is not None]
-            if not due:
-                break
-            now, name = min(due)
-            published = engine(name).step()
-            report.executed.append((now, name))
-
-            new_copies = []
-            # the replies to quotes join the messages of this step, published by the orchestrator
-            outgoing = [(message, name) for message in published]
-            for message, source in outgoing:
-                message.id, message.source, message.time = f"m{next(next_id)}", source, now
-                report.published.append(message)
-                if message.quote is not None:
-                    for line in message.quote.lines:
-                        line.id = f"l{next(next_line_id)}"
-                    quote_type = message.quote.quote_type
-                    groups = routing.get(quote_type, [])
-                    if quote_type not in checked_quote_types:
-                        _check_one_group(message, groups)
-                        checked_quote_types.add(quote_type)
-                    # a quote isn't pooled: the members of its one group are asked at once, never the requester
-                    members = [member for group in groups for member in consumer_groups[group]
-                               if quote_type in subscriptions[member] and member != name]
-                    if message.quote.kind is QuoteKind.QUOTE:
-                        outgoing.append((quote_book.answer(message, members, engine, now, warn), ORCHESTRATOR))
-                    elif message.quote.kind is QuoteKind.MODIFY:
-                        outgoing.append((quote_book.modify(message, members, engine, now, warn), ORCHESTRATOR))
-                    else:
-                        quote_book.cancel(message, engine, now)
-                    continue
-                # a message never goes back to its publisher, so a group with no other subscriber gets no copy
-                groups = [group for group in routing.get(message.type, []) if recipients_of(group, message)]
-                if not groups:
-                    if message.type in subscriptions.get(source, ()):
-                        warn(f"{message.type} {message.id} from {source}: no subscriber other than its publisher")
-                    else:
-                        warn(f"{message.type} {message.id} from {source} has no subscribers")
-                copies_left[message.id] = len(groups)
-                for group in groups:
-                    pooled = _PooledCopy(copy.deepcopy(message), group)
-                    pool.append(pooled)
-                    new_copies.append(pooled)
-                    report.copies.append((message.id, group))
-
-            # the stepping engine's group, and any group whose member a cancel or modify freed items at
-            offered_groups = {group_of[name], *(group_of[member] for member in quote_book.released_at)}
-            quote_book.released_at.clear()
-            # oldest first: the pool keeps copies in the order they were published, the new ones last
-            new_ids = {id(pooled) for pooled in new_copies}
-            to_offer = [pooled for pooled in pool if id(pooled) in new_ids or pooled.group in offered_groups]
-            for pooled in to_offer:
-                message = pooled.message
-                recipients = recipients_of(pooled.group, message)
-                candidates = [m for m in recipients if m not in pooled.discarded_by]
-                for member in offer_order(load_balancing.get(pooled.group), candidates, rng):
-                    verdict = engine(member).deliver(message, now)
-                    if not isinstance(verdict, Verdict):
-                        raise TypeError(f"{member}.deliver() must return a Verdict, got {verdict!r}")
-                    if verdict is Verdict.CLAIMED:
-                        report.claims.append((message.id, member, now))
-                        claimed_ids.add(message.id)
-                        resolve(pooled)
-                        break
-                    if verdict is Verdict.DISCARDED:
-                        pooled.discarded_by.add(member)
-                        report.discards.append((message.id, member, now))
+        new_copies = []
+        # the replies to quotes join the messages of this step, published by the orchestrator
+        outgoing = [(message, name) for message in published]
+        for message, source in outgoing:
+            message.id, message.source, message.time = f"m{next(next_id)}", source, now
+            report.published.append(message)
+            if message.quote is not None:
+                for line in message.quote.lines:
+                    line.id = f"l{next(next_line_id)}"
+                quote_type = message.quote.quote_type
+                groups = routing.get(quote_type, [])
+                if quote_type not in checked_quote_types:
+                    _check_one_group(message, groups)
+                    checked_quote_types.add(quote_type)
+                # a quote isn't pooled: the members of its one group are asked at once, never the requester
+                members = [member for group in groups for member in consumer_groups[group]
+                           if quote_type in subscriptions[member] and member != name]
+                if message.quote.kind is QuoteKind.QUOTE:
+                    outgoing.append((quote_book.answer(message, members, engines.__getitem__, now, warn), ORCHESTRATOR))
+                elif message.quote.kind is QuoteKind.MODIFY:
+                    outgoing.append((quote_book.modify(message, members, engines.__getitem__, now, warn), ORCHESTRATOR))
                 else:
-                    if all(m in pooled.discarded_by for m in recipients):
-                        resolve(pooled)
-    finally:
-        generators.keep = False
-        generators.give_back()
+                    quote_book.cancel(message, engines.__getitem__, now)
+                continue
+            # a message never goes back to its publisher, so a group with no other subscriber gets no copy
+            groups = [group for group in routing.get(message.type, []) if recipients_of(group, message)]
+            if not groups:
+                if message.type in subscriptions.get(source, ()):
+                    warn(f"{message.type} {message.id} from {source}: no subscriber other than its publisher")
+                else:
+                    warn(f"{message.type} {message.id} from {source} has no subscribers")
+            copies_left[message.id] = len(groups)
+            for group in groups:
+                pooled = _PooledCopy(copy.deepcopy(message), group)
+                pool.append(pooled)
+                new_copies.append(pooled)
+                report.copies.append((message.id, group))
+
+        # the stepping engine's group, and any group whose member a cancel or modify freed items at
+        offered_groups = {group_of[name], *(group_of[member] for member in quote_book.released_at)}
+        quote_book.released_at.clear()
+        # oldest first: the pool keeps copies in the order they were published, the new ones last
+        new_ids = {id(pooled) for pooled in new_copies}
+        to_offer = [pooled for pooled in pool if id(pooled) in new_ids or pooled.group in offered_groups]
+        for pooled in to_offer:
+            message = pooled.message
+            recipients = recipients_of(pooled.group, message)
+            candidates = [m for m in recipients if m not in pooled.discarded_by]
+            for member in offer_order(load_balancing.get(pooled.group), candidates, rng):
+                verdict = engines[member].deliver(message, now)
+                if not isinstance(verdict, Verdict):
+                    raise TypeError(f"{member}.deliver() must return a Verdict, got {verdict!r}")
+                if verdict is Verdict.CLAIMED:
+                    report.claims.append((message.id, member, now))
+                    claimed_ids.add(message.id)
+                    resolve(pooled)
+                    break
+                if verdict is Verdict.DISCARDED:
+                    pooled.discarded_by.add(member)
+                    report.discards.append((message.id, member, now))
+            else:
+                if all(m in pooled.discarded_by for m in recipients):
+                    resolve(pooled)
 
     report.unclaimed = [(pooled.group, pooled.message) for pooled in pool]
     report.quotes = {quote_type: {outcome: counts[outcome] for outcome in OUTCOMES}

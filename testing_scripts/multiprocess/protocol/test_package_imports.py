@@ -1,8 +1,10 @@
 """
-Each package keeps to its role, so the orchestrator and the OCEL format could move to repositories of their own:
-prosimos/orchestrator/ imports nothing from the rest of Prosimos (no simulation engine, messaging, catalogue, or
-configuration reader) and talks to any engine through protocol.py; prosimos/ocel/ writes the records it is given and
-knows of the orchestrator only protocol.py.
+Each package keeps to its role, so the orchestrator and the OCEL format could move to repositories of their own and
+each organization's side could run apart: prosimos/orchestrator/ imports nothing from the rest of Prosimos (no
+simulation engine, messaging, catalogue, or configuration reader) and talks to any engine through protocol.py;
+prosimos/ocel/ writes the records it is given and knows of the orchestrator only protocol.py; prosimos/organization/
+and prosimos/messaging/ reach the orchestrator only through protocol.py and never import the runner
+(prosimos/orchestration/); and messaging never imports organization.
 """
 import ast
 import subprocess
@@ -15,22 +17,34 @@ import pytest
 import prosimos
 
 ROOT = Path(prosimos.__file__).parent.parent
-ORCHESTRATOR, OCEL = "prosimos.orchestrator", "prosimos.ocel"
-# package -> the modules of Prosimos outside it that it may import
-ALLOWED = {ORCHESTRATOR: (), OCEL: ("prosimos.orchestrator.protocol",)}
+ORCHESTRATOR, OCEL, ORGANIZATION = "prosimos.orchestrator", "prosimos.ocel", "prosimos.organization"
+MESSAGING, RUNNER, PROTOCOL = "prosimos.messaging", "prosimos.orchestration", "prosimos.orchestrator.protocol"
+# package -> (the modules of Prosimos outside it that it may import, those among them it may not); any package may
+# import protocol.py
+RULES = {
+    ORCHESTRATOR: ((), ()),
+    OCEL: ((), ()),
+    ORGANIZATION: (("prosimos",), (ORCHESTRATOR, RUNNER)),
+    MESSAGING: (("prosimos",), (ORCHESTRATOR, RUNNER, ORGANIZATION)),
+}
 
 
 def _folder(package):
     return ROOT.joinpath(*package.split("."))
 
 
+def _within(name, module):
+    return name == module or name.startswith(f"{module}.")
+
+
 def _outside(name, package):
     """Whether name is a module of Prosimos that the package may not import."""
-    inside = (package, *ALLOWED[package])
     # importing a module loads the packages above it, which hold nothing but a docstring
-    above = {".".join(each.split(".")[:end]) for each in inside for end in range(1, each.count(".") + 1)}
-    return ((name == "prosimos" or name.startswith("prosimos.")) and name not in above
-            and not any(name == each or name.startswith(f"{each}.") for each in inside))
+    above = {".".join(each.split(".")[:end]) for each in (package, PROTOCOL) for end in range(1, each.count(".") + 1)}
+    if not _within(name, "prosimos") or name in above or _within(name, package) or _within(name, PROTOCOL):
+        return False
+    may, may_not = RULES[package]
+    return not any(_within(name, each) for each in may) or any(_within(name, each) for each in may_not)
 
 
 def _reaches_outside(node, module, package):
@@ -43,7 +57,7 @@ def _reaches_outside(node, module, package):
     else:
         parts = node.module.split(".")
     source = ".".join(parts)
-    if source == "prosimos" or any(each.startswith(f"{source}.") for each in (package, *ALLOWED[package])):
+    if source == "prosimos" or any(each.startswith(f"{source}.") for each in (package, PROTOCOL)):
         # from a package above, each name may be a module of its own
         return any(_outside(f"{source}.{alias.name}", package) for alias in node.names)
     return _outside(source, package)
@@ -80,15 +94,23 @@ def test_the_ocel_package_imports_only_itself_and_the_protocol():
     assert _imports_outside(_folder(OCEL), OCEL) == []
 
 
+def test_the_organization_package_reaches_the_orchestrator_only_through_the_protocol_and_never_the_runner():
+    assert _imports_outside(_folder(ORGANIZATION), ORGANIZATION) == []
+
+
+def test_the_messaging_package_never_imports_the_organization_the_runner_or_the_orchestrator_but_its_protocol():
+    assert _imports_outside(_folder(MESSAGING), MESSAGING) == []
+
+
 @pytest.mark.parametrize("line", [
     "import prosimos.simulation_engine",
     "from prosimos.messaging.model import ConsumePoint",
     "from prosimos.orchestration.config import SimulationConfig",
-    "from prosimos.orchestration import catalogue",
+    "from prosimos.organization import catalogue",
     "from prosimos import simulation_setup",
     "from .. import simulation_setup",
-    "from ..orchestration.config import ProcessSpec",
-    "def later():\n    from prosimos.orchestration.catalogue.picks import Pick",
+    "from ..organization.settings import ProcessSpec",
+    "def later():\n    from prosimos.organization.catalogue.picks import Pick",
 ])
 def test_the_check_sees_every_way_of_importing_from_outside_the_orchestrator(tmp_path, line):
     (tmp_path / "run_loop.py").write_text(f"from prosimos.orchestrator.protocol import Message\n{line}\n")
@@ -112,7 +134,7 @@ def test_the_check_lets_imports_inside_the_orchestrator_and_libraries_through(tm
     "from prosimos.orchestrator import run_loop",
     "from ..orchestrator.quotes import QuoteBook",
     "from prosimos.orchestration.config import SimulationConfig",
-    "from prosimos.orchestration.catalogue.model import CatalogueObject",
+    "from prosimos.organization.catalogue.model import CatalogueObject",
     "from prosimos import orchestration",
 ])
 def test_the_check_sees_the_ocel_package_import_more_than_the_protocol(tmp_path, line):
@@ -130,6 +152,41 @@ def test_the_check_sees_the_ocel_package_import_more_than_the_protocol(tmp_path,
 def test_the_check_lets_the_ocel_package_import_the_protocol(tmp_path, line):
     (tmp_path / "writer.py").write_text(f"{line}\n")
     assert _imports_outside(tmp_path, OCEL) == []
+
+
+@pytest.mark.parametrize("package, line", [
+    (ORGANIZATION, "from prosimos.orchestrator.run_loop import orchestrate"),
+    (ORGANIZATION, "from prosimos.orchestrator import quotes"),
+    (ORGANIZATION, "from ..orchestrator.load_balancing import offer_order"),
+    (ORGANIZATION, "from prosimos.orchestration.config import SimulationConfig"),
+    (ORGANIZATION, "from prosimos.orchestration.output import MergedLog"),
+    (ORGANIZATION, "from prosimos import orchestration"),
+    (MESSAGING, "from prosimos.organization.catalogue.picks import Pick"),
+    (MESSAGING, "from prosimos.organization import settings"),
+    (MESSAGING, "from ..organization.prosimos_engine import ProsimosEngine"),
+    (MESSAGING, "from prosimos.orchestration.config import SimulationConfig"),
+    (MESSAGING, "from prosimos.orchestrator.quotes import QuoteBook"),
+])
+def test_the_check_sees_the_engine_side_import_the_runner_or_the_orchestrator_beyond_the_protocol(tmp_path, package,
+                                                                                                  line):
+    (tmp_path / "engine.py").write_text(f"from prosimos.orchestrator.protocol import Message\n{line}\n")
+    assert len(_imports_outside(tmp_path, package)) == 1
+
+
+@pytest.mark.parametrize("package, line", [
+    (ORGANIZATION, "from prosimos.orchestrator.protocol import Message"),
+    (ORGANIZATION, "from ..orchestrator import protocol"),
+    (ORGANIZATION, "from prosimos.messaging.model import ConsumePoint"),
+    (ORGANIZATION, "from prosimos.simulation_engine import SimBPMEnv"),
+    (ORGANIZATION, "from prosimos.ocel.writer import write_ocel"),
+    (ORGANIZATION, "from .catalogue.picks import Pick"),
+    (MESSAGING, "from prosimos.orchestrator.protocol import Message"),
+    (MESSAGING, "from prosimos.simulation_setup import SimDiffSetup"),
+    (MESSAGING, "from .model import ConsumePoint"),
+])
+def test_the_check_lets_the_engine_side_import_prosimos_and_the_protocol(tmp_path, package, line):
+    (tmp_path / "engine.py").write_text(f"{line}\n")
+    assert _imports_outside(tmp_path, package) == []
 
 
 def test_the_orchestrator_runs_scripted_engines_with_nothing_else_of_prosimos_loaded():
@@ -171,3 +228,19 @@ def test_an_ocel_file_is_written_from_records_with_nothing_else_of_prosimos_load
     """)
     assert lines == ["['Shop-order-4f5d0ddc']"]
     assert [name for name in loaded if _outside(name, OCEL)] == []
+
+
+def test_an_organization_sets_up_its_engines_with_nothing_of_the_runner_or_the_orchestrator_loaded():
+    lines, loaded = _loaded_by("""
+        from datetime import datetime, timezone
+
+        from prosimos.organization.settings import Organization, ProcessSpec
+        from prosimos.organization.setup import set_up
+
+        assets = "testing_scripts/assets/order_routing"
+        sales = ProcessSpec("Sales", f"{assets}/sales.bpmn", f"{assets}/sales.json", 5)
+        setup = set_up(Organization("Shop", [sales]), datetime(2024, 1, 1, 9, tzinfo=timezone.utc), 1)
+        print(sorted(setup.engines))
+    """)
+    assert lines == ["['Sales']"]
+    assert [name for name in loaded if _outside(name, ORGANIZATION)] == []

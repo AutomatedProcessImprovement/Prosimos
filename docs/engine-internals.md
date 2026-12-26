@@ -278,21 +278,26 @@ All of Prosimos's random draws come from the two global generators:
 A single-process run (`--seed`) seeds these global generators directly.
 
 **One stream per engine.** In a multi-process run every `ProsimosEngine` keeps its own Python and
-NumPy generator states. At the start of each of its methods, building it included, it saves the
-caller's states and loads its own; at the end it saves its own and puts the caller's back (together
-with its warning list, see [orchestrator.md](orchestrator.md)). Nothing in Prosimos or pix-framework
-changes: they keep drawing from "the global generators", which during the call are the engine's.
-So one engine's draws don't depend on which other engines run beside it, and a run leaves the
-caller's generators untouched.
+NumPy generator states. When one of its methods is called, building it included, it puts its own
+states into the global generators (together with its warning list, see
+[orchestrator.md](orchestrator.md)). Nothing in Prosimos or pix-framework changes: they keep drawing
+from "the global generators", which during the call are the engine's. So one engine's draws don't
+depend on which other Prosimos engines run beside it, and a run leaves the caller's generators
+untouched.
 
-Each swap copies both states, about 37 µs (most of it NumPy's `get_state` and `set_state`), which is
-more than many engine calls take themselves. So inside the orchestrator loop (`orchestrate`), where
-nothing else draws from the global generators, an engine leaves its states there after a call
-(`_GlobalGenerators`, with `keep` set), and its next call finds them in place: they are swapped only
-when another engine is called. Before an engine that doesn't set `manages_global_generators` is
-called (it may draw from the global generators itself; a `ProsimosEngine` sets it), and when the loop
-ends or fails, the caller's states are put back. Each engine still draws from its own states only, so
-the results are the same as with a swap at every call.
+Each swap copies both states, about 70 µs in and out (most of it NumPy's `get_state` and
+`set_state`), which is more than many engine calls take themselves. So an engine's states stay in
+the global generators after its call, and are swapped only when another Prosimos engine is called
+(`generators` in `prosimos/organization/random_generators.py`). The caller's states come back when
+an engine is built, when it finishes (`finish()`), and when one of its calls fails. Code that calls
+an engine itself, outside a run, ends with `finish()`. Anything else that draws from the global
+generators between two calls of an engine, such as another kind of engine in the same program,
+draws from that engine's states and changes its draws.
+
+This swapping exists only because the prototype runs every engine in one Python program, while
+Prosimos draws from Python's and NumPy's global generators. The architecture assumes each engine
+handles its own randomness internally: the orchestrator knows nothing of it, and an engine running
+in a program of its own would need none of this.
 
 An engine's states are seeded from the simulation seed and its process name, with a stable hash
 (SHA-256 of `"<seed>/<name>"`, not Python's `hash()`, which differs between runs), so two engines of

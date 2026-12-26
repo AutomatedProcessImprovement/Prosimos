@@ -3,13 +3,11 @@ import random
 from typing import Dict, Optional
 
 from prosimos.ocel.writer import OcelProcess, write_ocel
-from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
-from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.output import MergedLog, catalogue_objects, message_events
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import SimulationEngine
 from prosimos.orchestrator.run_loop import RunReport, orchestrate
+from prosimos.organization.setup import set_up
 
 
 def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional[str] = None,
@@ -25,27 +23,26 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
 
     merged_log = MergedLog() if log_out_path is not None or ocel_out_path is not None else None
 
-    # without a seed, every generator is seeded from the global ones, so the order is fixed: all catalogues, then
-    # all picks, then the engines in name order, whatever the order of the configuration
-    drawn = {organization.name: drawn_catalogues(organization, config.seed) for organization in config.organizations}
-    timetables = {organization.name: Timetable(organization.catalogue_changes, config.start_datetime, config.seed)
-                  for organization in config.organizations}
-    picks = {spec.name: picks_of(spec, config.seed, drawn[organization.name], timetables[organization.name])
-             for organization in config.organizations for spec in organization.processes}
-    engines: Dict[str, SimulationEngine] = {}
-    organizations = {spec.name: org for org in config.organizations for spec in org.processes}
-    for spec in sorted(config.processes, key=lambda spec: spec.name):
-        log_writer = merged_log.writer_for(spec.name) if merged_log is not None else None
-        engines[spec.name] = ProsimosEngine(spec, config.start_datetime, log_writer, config.seed,
-                                            tuple(picks[spec.name]), organization=organizations[spec.name],
-                                            catalogues=drawn[organizations[spec.name].name],
-                                            timetable=timetables[organizations[spec.name].name])
+    # each organization builds its own engines from its own settings (set_up); the runner starting every
+    # organization's setup is a convenience of the prototype
+    writers = {}
+    if merged_log is not None:
+        # the merged log's columns follow the processes in name order, whichever organization is set up first
+        writers = {spec.name: merged_log.writer_for(spec.name)
+                   for spec in sorted(config.processes, key=lambda spec: spec.name)}
+    setups = {organization.name: set_up(organization, config.start_datetime, config.seed,
+                                        {spec.name: writers[spec.name] for spec in organization.processes
+                                         if spec.name in writers})
+              for organization in config.organizations}
+    engines: Dict[str, SimulationEngine] = dict(sorted(
+        ((name, engine) for setup in setups.values() for name, engine in setup.engines.items()),
+        key=lambda named: named[0]))
     engines.update(extra_engines)
 
     report = orchestrate(engines, config.consumer_groups, config.seed, config.load_balancing)
     # the OCEL output needs every organization's catalogue objects
     catalogue = {name: objects for organization in config.organizations
-                 for name, objects in drawn[organization.name].items()}
+                 for name, objects in setups[organization.name].catalogues.items()}
 
     if log_out_path is not None:
         merged_log.write(log_out_path)
@@ -55,7 +52,7 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
             joined, orders, link_events, qualifiers = report.object_links[spec.name]
             processes[spec.name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers)
         static_objects = catalogue_objects(
-            config, catalogue, processes, merged_log.rows, {name: timetables[organization.name]
+            config, catalogue, processes, merged_log.rows, {name: setups[organization.name].timetable
                                                             for organization in config.organizations
                                                             for name in organization.catalogues})
         # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both

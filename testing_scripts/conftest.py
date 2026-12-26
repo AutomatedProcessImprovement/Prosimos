@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from prosimos.organization.random_generators import generators
+
 ASSETS = Path(__file__).resolve().parent / "assets"
 LARGE_FILE_BYTES = 1_000_000
 
@@ -50,3 +52,11 @@ def assets_folder_left_unchanged():
                 (("changed", changed), ("created", created), ("deleted", deleted)) if files]
     if problems:
         pytest.fail("test wrote into testing_scripts/assets; use tmp_path instead. " + "; ".join(problems))
+
+
+@pytest.fixture(autouse=True)
+def _callers_generators_back():
+    """A test that calls a Prosimos engine without finishing it leaves the engine's states in the global generators
+    (docs/engine-internals.md, "Random numbers"): the next test gets its own back."""
+    yield
+    generators.give_back()

@@ -10,10 +10,11 @@ import json
 import pytest
 
 from prosimos.messaging.parser.objects import parse_objects
-from prosimos.orchestration.catalogue.model import CatalogueObject, Computed
-from prosimos.orchestration.catalogue.picks import Brought, Pick
-from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
+from prosimos.orchestration.config import SimulationConfig
 from prosimos.orchestration.simulation import run_multiprocess_simulation
+from prosimos.organization.catalogue.model import CatalogueObject, Computed
+from prosimos.organization.catalogue.picks import Brought, Pick
+from prosimos.organization.settings import Organization, ProcessSpec
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMER, CUSTOMERS, POOL, PRODUCTS_LIST, RATED,
                                                               picking_loans, run, starting_values)

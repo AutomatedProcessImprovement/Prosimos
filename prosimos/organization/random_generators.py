@@ -1,7 +1,8 @@
 """
 Each engine, pick and catalogue draws from generators of its own, seeded from the seed and its name, so that one
-doesn't change the others' draws. Prosimos draws from the global generators, so an engine's states are put there
-while it is called.
+doesn't change the others' draws. Prosimos draws from the global generators, so an engine puts its states there
+while it is called (ProsimosEngine). That swapping exists only because the prototype runs every engine in one Python
+program (docs/engine-internals.md).
 """
 import hashlib
 import random
@@ -21,12 +22,13 @@ def engine_random_states(seed, process_name):
 
 
 class _GlobalGenerators:
-    """Whose states the global Python and NumPy generators hold: the caller's (holder None) or an engine's.
-    Swapping costs more than many engine calls, so with keep set the states are swapped only when another engine
-    is called; keep is only for code that draws nothing in between, like the orchestrator loop."""
+    """Whose states the global Python and NumPy generators hold: the caller's (holder None) or one engine's, whose
+    own copy (engine._states) is then out of date. Swapping costs more than many engine calls take, so an engine's
+    states stay in the globals after its call and are swapped only when another engine is called; give_back puts the
+    caller's back."""
 
     def __init__(self):
-        self.holder, self.keep, self._callers = None, False, None
+        self.holder, self._callers = None, None
 
     def take(self, engine):
         if self.holder is engine:
@@ -35,19 +37,23 @@ class _GlobalGenerators:
         if self.holder is None:
             self._callers = states
         else:
-            self.holder._python_state, self.holder._numpy_state = states
-        random.setstate(engine._python_state)
-        np.random.set_state(engine._numpy_state)
+            self.holder._states = states
+        random.setstate(engine._states[0])
+        np.random.set_state(engine._states[1])
         self.holder = engine
 
     def give_back(self):
         """Puts the caller's states back, keeping the holder's for its next call."""
         if self.holder is None:
             return
-        self.holder._python_state, self.holder._numpy_state = random.getstate(), np.random.get_state()
+        self.holder._states = random.getstate(), np.random.get_state()
         random.setstate(self._callers[0])
         np.random.set_state(self._callers[1])
         self.holder, self._callers = None, None
+
+    def states_of(self, engine):
+        """The engine's Python and NumPy states as they are now, wherever they are."""
+        return (random.getstate(), np.random.get_state()) if self.holder is engine else engine._states
 
 
 generators = _GlobalGenerators()

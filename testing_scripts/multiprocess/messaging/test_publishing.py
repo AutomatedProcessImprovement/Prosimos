@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 import pytz
 
-from prosimos.orchestration.config import ProcessSpec
-from prosimos.orchestration.prosimos_engine import ProsimosEngine
+from prosimos.organization.prosimos_engine import ProsimosEngine
+from prosimos.organization.settings import ProcessSpec
 from prosimos.simulation_engine import run_simulation
 
 ASSETS = "testing_scripts/assets/messaging"
