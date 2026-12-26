@@ -246,13 +246,18 @@ def orchestrate(
                      for quote_type, counts in quote_book.outcomes.items()}
     # the engines' records are only joined here, once the run is over: nothing during the run uses them
     publishers, claimers, moved = defaultdict(list), defaultdict(list), {}
+    creators = {}
     for name in names:
         engine_report = engines[name].finish()
         if not isinstance(engine_report, EngineReport):
             raise TypeError(f"{name}.finish() must return an EngineReport, got {engine_report!r}")
         report.stalled.extend((name, case) for case in engine_report.stalled)
         report.engine_warnings.extend((name, warning) for warning in engine_report.warnings)
-        report.created_objects.extend(engine_report.created_objects)
+        for obj in engine_report.created_objects:
+            creator = creators.setdefault(obj.id, name)
+            if creator != name:
+                raise ValueError(f"Processes {creator!r} and {name!r} both reported creating object {obj.id!r}")
+            report.created_objects.append(obj)
         if engine_report.link_events is not None:
             report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
                                          engine_report.link_events, engine_report.link_qualifiers)

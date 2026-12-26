@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 import pytz
 
-from testing_scripts.multiprocess.scripted_engine import scripted_id
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 from prosimos.orchestration.config import Organization, ProcessSpec, SimulationConfig
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestration.protocol import Message, SimulationEngine, Verdict
@@ -219,6 +219,24 @@ def test_run_orchestrator_rejects_extra_engines_other_than_the_declared_ones(giv
     # checked before anything is built, so the files and the engines needn't exist
     with pytest.raises(ValueError, match=r"exactly the configuration's extra_processes \['Billing'\]"):
         run_multiprocess_simulation(config, extra_engines=given)
+
+
+def test_two_engines_creating_the_same_id_stop_output(tmp_path):
+    sales = ScriptedEngine("Sales")
+    billing = ScriptedEngine("Billing")
+    order = sales.create("order", "shared")
+    assert billing.create("order", "shared") == order
+    engines = {"Sales": sales, "Billing": billing}
+    config = SimulationConfig([], START, SEED, extra_processes=tuple(engines))
+    log = tmp_path / "log.csv"
+    ocel = tmp_path / "ocel.json"
+
+    with pytest.raises(ValueError) as error:
+        run_multiprocess_simulation(config, log, extra_engines=engines, ocel_out_path=ocel)
+
+    assert all(value in str(error.value) for value in (order, sales.name, billing.name))
+    assert not log.exists()
+    assert not ocel.exists()
 
 
 def test_config_loads_from_a_json_file_and_runs(tmp_path):

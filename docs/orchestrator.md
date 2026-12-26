@@ -542,6 +542,10 @@ an id that starts with the creator's process name and is unique within that engi
 `<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
 its original id.
 
+At the end of the run, the orchestrator checks the ids each engine reports as created. If two processes
+report creating the same id, the run stops before writing any output files. The error names the id and
+both processes.
+
 Each engine is a black box: no process may read or change another process's cases, queues,
 resources, attributes or logs, and the orchestrator doesn't look inside engines either. Anything
 that passes between processes is a message: it leaves an engine as the result of `step()` and enters
