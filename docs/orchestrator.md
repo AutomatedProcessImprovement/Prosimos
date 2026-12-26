@@ -83,28 +83,51 @@ Extra engines (see "Configuration") can only be passed from Python.
 
 | Field | Meaning |
 |---|---|
-| `organizations` | Each has a unique name, processes and optional shared [catalogues](catalogue.md). |
-| `processes` | the organization's process models, arrivals, and catalogue references |
+| `organizations` | Each has a unique `name` and a `file` that holds its settings (see below). |
 | `start_time` | the simulation's start, shared by all processes; a time without a time zone is taken as UTC |
 | `seed` | Optional. Each process has its own random generators based on the seed and process name. |
 | `consumer_groups` | Optional mapping of groups to processes. Each process defaults to its own group. |
 | `load_balancing` | Optional routing policy per group. Defaults to random order. |
 
+An organization's file holds its settings, and nothing about any other organization:
+
+| Field | Meaning |
+|---|---|
+| `processes` | the organization's process models, arrivals, and catalogue references |
+| `catalogues` | Optional. Its shared [catalogues](catalogue.md). |
+| `catalogue_changes` | Optional. How its catalogues' attributes change over the run ([catalogue.md](catalogue.md)). |
+| `catalogue_access` | Optional. Which of its processes may use each catalogue ([catalogue.md](catalogue.md)). |
+
+```json
+{
+  "organizations": [
+    {"name": "Shop", "file": "shop.json"},
+    {"name": "Tallinn partner", "file": "tallinn_partner.json"}
+  ],
+  "start_time": "2024-01-01T09:00:00+00:00",
+  "seed": 1
+}
+```
+
+Each organization's setup gets what its own file gives. An organization may also still be written inline, with
+the fields of its file in its entry next to its `name`; the two forms can be mixed in one configuration.
+
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
 Its OCEL objects are those of its `objects` section (see "Output" below).
 A process's `references` pick catalogue objects that join its cases' objects ([catalogue.md](catalogue.md)).
 
-File paths are relative to the configuration file's folder. A configuration is rejected if organization or process
-names repeat, a process is named `orchestrator` (see "Quotes"), a process is in no group or in more than one, a
-group names a process that doesn't exist, or the catalogues and references break one of the rules listed in
-[catalogue.md](catalogue.md). In `load_balancing`, each entry names a consumer group with more than one member and
-has exactly one policy; a weighted policy gives every member, and only members, a weight that is a number of at
-least 0, not all 0, and a preferred one lists each member exactly once.
+File paths are relative to the folder of the file they are in: an organization's `file` to the configuration
+file's, a process's `bpmn_path` and `json_path` to its organization's file's. A configuration is rejected if
+organization or process names repeat, a process is named `orchestrator` (see "Quotes"), a process is in no group or
+in more than one, a group names a process that doesn't exist, or the catalogues and references break one of the
+rules listed in [catalogue.md](catalogue.md). In `load_balancing`, each entry names a consumer group with more than
+one member and has exactly one policy; a weighted policy gives every member, and only members, a weight that is a
+number of at least 0, not all 0, and a preferred one lists each member exactly once.
 It is also rejected for a key it doesn't know, at the top level (a top-level `processes`, for example: processes
-belong to an organization), in an organization entry, a process entry, a catalogue (a listed object or a pool), a
-reference or its `pick`, since a misspelled key would otherwise be ignored and change the run without any message,
-and every message names where the key is:
-`organizations[0].processes[0].references[0]: unknown key 'quantty'; allowed: as, catalogue, pick, quantity, with`.
+belong to an organization), in an organization entry or an organization's file, a process entry, a catalogue (a
+listed object or a pool), a reference or its `pick`, since a misspelled key would otherwise be ignored and change
+the run without any message, and every message names the file and where in it the key is:
+`shop.json: processes[0].references[0]: unknown key 'quantty'; allowed: as, catalogue, pick, quantity, with`.
 
 **Organizations.** An organization is a box around a business's processes and its data: inside, its processes
 share its catalogues; between organizations, only messages pass. Messages, routing and consumer groups don't

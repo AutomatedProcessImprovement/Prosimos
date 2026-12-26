@@ -1,30 +1,26 @@
 """Reads and checks the simulation configuration (docs/orchestrator.md, "Configuration")."""
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
-import pytz
-
-from prosimos.multiprocess.messaging.model import AGGREGATE_FUNCTIONS
-from prosimos.multiprocess.messaging.parser.common import PERIODS, is_number, is_whole_number, unknown_keys
+from prosimos.multiprocess.messaging.parser.common import unknown_keys
 from prosimos.multiprocess.orchestrator.consumer_groups import check_no_orchestrator, checked_consumer_groups
 from prosimos.multiprocess.orchestrator.load_balancing import checked_load_balancing
 from prosimos.multiprocess.organization.catalogue.checks import checked_catalogue
-from prosimos.multiprocess.organization.catalogue.model import (Between, CatalogueChange, CatalogueObject,
-                                                                CataloguePool, Computed, QuantityFrom, Reference)
+from prosimos.multiprocess.organization.catalogue.model import CatalogueObject, CataloguePool
 from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
+from prosimos.multiprocess.organization.settings_file import (ORGANIZATION_FILE_KEYS, organization_from,
+                                                              read_organization, utc_if_naive)
 from prosimos.simulation_properties_parser import parse_datetime
 
 
 CONFIG_KEYS = {"organizations", "start_time", "seed", "consumer_groups", "load_balancing"}
-ORGANIZATION_KEYS = {"name", "catalogues", "catalogue_access", "catalogue_changes", "processes"}
-PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "references"}
-# a reference's picks join the case's objects of the catalogue's type, which link them themselves
-REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
-CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
-OPERATIONS = ("multiply", "add", "set")
+# an organization listed by its own file, which holds its settings
+ORGANIZATION_FILE_ENTRY_KEYS = {"name", "file"}
+# an organization written inline, its settings in its entry
+ORGANIZATION_KEYS = {"name", *ORGANIZATION_FILE_KEYS}
 
 
 @dataclass(frozen=True)
@@ -68,8 +64,9 @@ class SimulationConfig:
 
     @classmethod
     def from_json(cls, path) -> "SimulationConfig":
-        """Loads a configuration file (docs/orchestrator.md, "Configuration"). Its paths are relative to its folder,
-        and a start time without a time zone is taken as UTC."""
+        """Loads a configuration file (docs/orchestrator.md, "Configuration"), with each organization read from its
+        own file or written inline. A file's paths are relative to its folder, and a start time without a time zone
+        is taken as UTC."""
         path = Path(path)
         with open(path) as f:
             data = json.load(f)
@@ -79,159 +76,36 @@ class SimulationConfig:
         if missing:
             raise ValueError(f"{path}: missing {missing}")
 
-        folder = path.parent
         organizations = []
         for organization_number, organization in enumerate(data["organizations"]):
             in_organization = f"organizations[{organization_number}]"
+            if isinstance(organization, dict) and "file" in organization:
+                organizations.append(_organization_in_file(path, in_organization, organization))
+                continue
             _check_keys(path, in_organization, organization, ORGANIZATION_KEYS)
             missing = [key for key in ("name", "processes") if key not in organization]
             if missing:
                 raise ValueError(f"{path}: {in_organization} is missing {missing}")
-            processes = []
-            for number, entry in enumerate(organization["processes"]):
-                where = f"{in_organization}.processes[{number}]"
-                _check_keys(path, where, entry, PROCESS_KEYS)
-                missing = [key for key in ("name", "bpmn_path", "json_path") if key not in entry]
-                if missing:
-                    raise ValueError(f"{path}: process {entry.get('name', '?')} is missing {missing}")
-                references = [_reference(path, f"{where}.references[{index}]", reference)
-                              for index, reference in enumerate(entry.get("references", []))]
-                processes.append(ProcessSpec(entry["name"], str(folder / entry["bpmn_path"]),
-                                             str(folder / entry["json_path"]), entry.get("arrivals"),
-                                             references=tuple(references)))
-            catalogues = {name: _catalogue(path, f"{in_organization}.catalogues.{name}", entries)
-                          for name, entries in organization.get("catalogues", {}).items()}
-            changes = tuple(_catalogue_change(path, f"{in_organization}.catalogue_changes[{index}]", change)
-                            for index, change in enumerate(organization.get("catalogue_changes", [])))
-            access = organization.get("catalogue_access", {})
-            if not isinstance(access, dict):
-                raise ValueError(f"{path}: {in_organization}: 'catalogue_access' must be an object, catalogue name -> "
-                                 f"process names, got {access!r}")
-            organizations.append(Organization(organization["name"], processes, catalogues, changes, access))
+            organizations.append(organization_from(path, in_organization, organization["name"], organization))
 
-        start = _utc_if_naive(parse_datetime(data["start_time"], True))
+        start = utc_if_naive(parse_datetime(data["start_time"], True))
 
         return cls(organizations, start, data.get("seed"), data.get("consumer_groups"),
                    load_balancing=data.get("load_balancing"))
 
 
-def _catalogue(path, where, entries):
-    if isinstance(entries, dict):  # a pool
-        _check_keys(path, where, entries, {"size", "attributes"})
-        return CataloguePool(entries.get("size"), tuple(entries.get("attributes", [])))
-    return [_catalogue_object(path, f"{where}[{number}]", entry) for number, entry in enumerate(entries)]
-
-
-def _catalogue_object(path, where, entry):
-    _check_keys(path, where, entry, {"id", "attributes"})
-    if not isinstance(entry.get("id"), str) or not entry["id"]:
-        raise ValueError(f"{path}: {where}: 'id' must be a non-empty string")
-    return CatalogueObject(entry["id"], tuple(entry.get("attributes", {}).items()))
-
-
-def _utc_if_naive(moment):
-    """A time without a time zone, taken as UTC."""
-    return pytz.utc.localize(moment) if moment.tzinfo is None else moment
-
-
-def _catalogue_change(path, where, entry):
-    """A catalogue change as JSON gives it, checked for everything but what it names (see checked_catalogue)."""
-    _check_keys(path, where, entry, CHANGE_KEYS)
-    missing = [key for key in ("catalogue", "attribute") if key not in entry]
-    if missing:
-        raise ValueError(f"{path}: {where} is missing {missing}")
-    for key in ("catalogue", "attribute"):
-        if not isinstance(entry[key], str) or not entry[key]:
-            raise ValueError(f"{path}: {where}: '{key}' must be a non-empty string, got {entry[key]!r}")
-    when = [key for key in ("every", "at") if key in entry]
-    if len(when) != 1:
-        raise ValueError(f"{path}: {where} needs exactly one of every (repeated) and at (once), got "
-                         f"{' and '.join(when) or 'neither'}")
-    operations = [key for key in OPERATIONS if key in entry]
-    if len(operations) != 1:
-        raise ValueError(f"{path}: {where} needs exactly one of multiply, add and set, got "
-                         f"{', '.join(operations) or 'none'}")
-    [operation] = operations
-    value = entry[operation]
-    if isinstance(value, dict):
-        _check_keys(path, f"{where}.{operation}", value, {"between"})
-        bounds = value.get("between")
-        if not (isinstance(bounds, list) and len(bounds) == 2 and all(is_number(bound) for bound in bounds)):
-            raise ValueError(f"{path}: {where}: {operation} between must be two numbers, [low, high], got {bounds!r}")
-        if bounds[0] > bounds[1]:
-            raise ValueError(f"{path}: {where}: {operation} between has its low, {bounds[0]}, above its high, "
-                             f"{bounds[1]}")
-        value = Between(*bounds)
-    elif operation != "set" and not is_number(value):
-        raise ValueError(f"{path}: {where}: {operation} must be a number, got {value!r}")
-    rounding = entry.get("round")
-    if "round" in entry and not is_whole_number(rounding, minimum=0):
-        raise ValueError(f"{path}: {where}: round must be a whole number of at least 0 (decimal places), got "
-                         f"{rounding!r}")
-    if "round" in entry and not (is_number(value) or isinstance(value, Between)):
-        raise ValueError(f"{path}: {where}: round needs a number to round, and set gives {value!r}")
-    objects = entry.get("objects")
-    if "objects" in entry and not (isinstance(objects, list) and objects
-                                   and all(isinstance(object_id, str) and object_id for object_id in objects)):
-        raise ValueError(f"{path}: {where}: objects must be a non-empty list of object ids, got {objects!r}")
-    every, at = None, None
-    if "every" in entry:
-        every = _period(path, f"{where}.every", entry["every"])
-    else:
-        try:
-            at = _utc_if_naive(parse_datetime(entry["at"], True))
-        except (ValueError, TypeError, OverflowError):
-            raise ValueError(f"{path}: {where}: at must be a date and time, e.g. \"2024-12-01T00:00:00+00:00\", got "
-                             f"{entry['at']!r}") from None
-    return CatalogueChange(entry["catalogue"], entry["attribute"], operation, value, every, at,
-                           None if rounding is None else int(rounding), None if objects is None else tuple(objects))
-
-
-def _period(path, where, period):
-    if isinstance(period, dict):
-        _check_keys(path, where, period, set(PERIODS))
-    if not (isinstance(period, dict) and len(period) == 1 and is_number(next(iter(period.values())))
-            and next(iter(period.values())) > 0):
-        raise ValueError(f'{path}: {where} must be {{"weeks" | "days" | "hours": n}}, n a number above 0, got '
-                         f"{period!r}")
-    [(unit, amount)] = period.items()
-    return timedelta(**{unit: amount})
-
-
-def _reference(path, where, entry):
-    _check_keys(path, where, entry, REFERENCE_KEYS)
-    missing = [key for key in ("catalogue", "pick") if key not in entry]
-    if missing:
-        raise ValueError(f"{path}: {where} is missing {missing}")
-    as_name = entry.get("as")
-    if "as" in entry and (not isinstance(as_name, str) or not as_name):
-        raise ValueError(f"{path}: {where}: 'as' must be a non-empty string, got {as_name!r}")
-    pick = entry["pick"]
-    if isinstance(pick, dict):
-        _check_keys(path, f"{where}.pick", pick, {"weights"})
-    # anything else but "uniform" is rejected when the configuration is checked
-    if isinstance(pick, dict) and list(pick) == ["weights"] and isinstance(pick["weights"], dict):
-        pick = tuple(pick["weights"].items())
-    quantity = entry.get("quantity")
-    if isinstance(quantity, dict):
-        _check_keys(path, f"{where}.quantity", quantity, {"case_attribute"})
-        if isinstance(quantity.get("case_attribute"), str):
-            quantity = QuantityFrom(quantity["case_attribute"])
-    with_attributes = entry.get("with", ())
-    if isinstance(with_attributes, dict):  # anything else is rejected when the configuration is checked
-        with_attributes = tuple((name, _computed(source)) for name, source in with_attributes.items())
-    return Reference(entry["catalogue"], pick, with_attributes, quantity, as_name)
-
-
-def _computed(source):
-    """A 'with' source as JSON gives it: {function: attribute} as Computed, anything else as it is."""
-    if not isinstance(source, dict):
-        return source
-    functions = [key for key in source if key != "initial"]
-    if len(functions) != 1 or functions[0] not in AGGREGATE_FUNCTIONS or "initial" in source and not is_number(
-            source["initial"]):
-        return source
-    return Computed(functions[0], source[functions[0]], source.get("initial"))
+def _organization_in_file(path, where, entry):
+    """The organization the entry at where in the configuration file at path lists by its own file."""
+    _check_keys(path, where, entry, ORGANIZATION_FILE_ENTRY_KEYS)
+    if "name" not in entry:
+        raise ValueError(f"{path}: {where} is missing ['name']")
+    file = entry["file"]
+    if not isinstance(file, str) or not file:
+        raise ValueError(f"{path}: {where}: 'file' must be the path of the organization's file, got {file!r}")
+    file = path.parent / file
+    if not file.is_file():
+        raise ValueError(f"{path}: {where}: no organization file {file}")
+    return read_organization(entry["name"], file)
 
 
 def _check_keys(path, where, mapping, allowed):
