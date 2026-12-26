@@ -1,7 +1,8 @@
 """
-The orchestrator is an app of its own: prosimos/orchestrator/ imports nothing from the rest of Prosimos (no
-simulation engine, messaging, catalogue, or configuration reader), so it could move to a repository of its own and
-talk to any engine through protocol.py.
+Each package keeps to its role, so the orchestrator and the OCEL format could move to repositories of their own:
+prosimos/orchestrator/ imports nothing from the rest of Prosimos (no simulation engine, messaging, catalogue, or
+configuration reader) and talks to any engine through protocol.py; prosimos/ocel/ writes the records it is given and
+knows of the orchestrator only protocol.py.
 """
 import ast
 import subprocess
@@ -11,46 +12,72 @@ from pathlib import Path
 
 import pytest
 
-import prosimos.orchestrator
+import prosimos
 
-PACKAGE = "prosimos.orchestrator"
-FOLDER = Path(prosimos.orchestrator.__file__).parent
-
-
-def _outside(name):
-    return (name == "prosimos" or name.startswith("prosimos.")) and not (
-        name == PACKAGE or name.startswith(f"{PACKAGE}."))
+ROOT = Path(prosimos.__file__).parent.parent
+ORCHESTRATOR, OCEL = "prosimos.orchestrator", "prosimos.ocel"
+# package -> the modules of Prosimos outside it that it may import
+ALLOWED = {ORCHESTRATOR: (), OCEL: ("prosimos.orchestrator.protocol",)}
 
 
-def _reaches_outside(node, module):
-    """Whether the import statement node, in module, imports a module of Prosimos outside the package."""
+def _folder(package):
+    return ROOT.joinpath(*package.split("."))
+
+
+def _outside(name, package):
+    """Whether name is a module of Prosimos that the package may not import."""
+    inside = (package, *ALLOWED[package])
+    # importing a module loads the packages above it, which hold nothing but a docstring
+    above = {".".join(each.split(".")[:end]) for each in inside for end in range(1, each.count(".") + 1)}
+    return ((name == "prosimos" or name.startswith("prosimos.")) and name not in above
+            and not any(name == each or name.startswith(f"{each}.") for each in inside))
+
+
+def _reaches_outside(node, module, package):
+    """Whether the import statement node, in module of package, imports a module of Prosimos it may not."""
     if isinstance(node, ast.Import):
-        return any(_outside(alias.name) for alias in node.names)
+        return any(_outside(alias.name, package) for alias in node.names)
     if node.level:
         # a relative import counts from the module's package, one package up per further dot
         parts = module.split(".")[:-node.level] + ([node.module] if node.module else [])
     else:
         parts = node.module.split(".")
     source = ".".join(parts)
-    if PACKAGE.startswith(f"{source}."):
-        # from a package above this one, each name may be a module of its own
-        return any(_outside(f"{source}.{alias.name}") for alias in node.names)
-    return _outside(source)
+    if source == "prosimos" or any(each.startswith(f"{source}.") for each in (package, *ALLOWED[package])):
+        # from a package above, each name may be a module of its own
+        return any(_outside(f"{source}.{alias.name}", package) for alias in node.names)
+    return _outside(source, package)
 
 
-def _imports_outside(folder):
-    """(file, line) of each import, anywhere in the package's files, of a module of Prosimos outside the package."""
+def _imports_outside(folder, package):
+    """(file, line) of each import, anywhere in the package's files in folder, of a module of Prosimos it may not
+    import."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         # a package's own file, __init__.py, counts its relative imports from the package itself
-        module = ".".join([PACKAGE, *path.relative_to(folder).with_suffix("").parts])
+        module = ".".join([package, *path.relative_to(folder).with_suffix("").parts])
         found.extend((path.name, node.lineno) for node in ast.walk(ast.parse(path.read_text()))
-                     if isinstance(node, (ast.Import, ast.ImportFrom)) and _reaches_outside(node, module))
+                     if isinstance(node, (ast.Import, ast.ImportFrom)) and _reaches_outside(node, module, package))
     return found
 
 
+def _loaded_by(script):
+    """The output lines of script, run in a fresh interpreter so that modules other tests loaded don't count, then
+    the modules of Prosimos it loaded."""
+    result = subprocess.run([sys.executable, "-c", textwrap.dedent(script) + "\nimport sys\n"
+                             "print(sorted(name for name in sys.modules if name.startswith('prosimos')))"],
+                            cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    *lines, loaded = result.stdout.splitlines()
+    return lines, ast.literal_eval(loaded)
+
+
 def test_the_orchestrator_package_imports_nothing_outside_itself():
-    assert _imports_outside(FOLDER) == []
+    assert _imports_outside(_folder(ORCHESTRATOR), ORCHESTRATOR) == []
+
+
+def test_the_ocel_package_imports_only_itself_and_the_protocol():
+    assert _imports_outside(_folder(OCEL), OCEL) == []
 
 
 @pytest.mark.parametrize("line", [
@@ -63,9 +90,9 @@ def test_the_orchestrator_package_imports_nothing_outside_itself():
     "from ..orchestration.config import ProcessSpec",
     "def later():\n    from prosimos.orchestration.catalogue.picks import Pick",
 ])
-def test_the_check_sees_every_way_of_importing_from_outside(tmp_path, line):
+def test_the_check_sees_every_way_of_importing_from_outside_the_orchestrator(tmp_path, line):
     (tmp_path / "run_loop.py").write_text(f"from prosimos.orchestrator.protocol import Message\n{line}\n")
-    assert len(_imports_outside(tmp_path)) == 1
+    assert len(_imports_outside(tmp_path, ORCHESTRATOR)) == 1
 
 
 @pytest.mark.parametrize("line", [
@@ -75,15 +102,38 @@ def test_the_check_sees_every_way_of_importing_from_outside(tmp_path, line):
     "from .quotes import QuoteBook",
     "import random\nimport numpy",
 ])
-def test_the_check_lets_imports_inside_the_package_and_libraries_through(tmp_path, line):
+def test_the_check_lets_imports_inside_the_orchestrator_and_libraries_through(tmp_path, line):
     (tmp_path / "run_loop.py").write_text(f"{line}\n")
-    assert _imports_outside(tmp_path) == []
+    assert _imports_outside(tmp_path, ORCHESTRATOR) == []
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.orchestrator.run_loop import RunReport",
+    "from prosimos.orchestrator import run_loop",
+    "from ..orchestrator.quotes import QuoteBook",
+    "from prosimos.orchestration.config import SimulationConfig",
+    "from prosimos.orchestration.catalogue.model import CatalogueObject",
+    "from prosimos import orchestration",
+])
+def test_the_check_sees_the_ocel_package_import_more_than_the_protocol(tmp_path, line):
+    (tmp_path / "writer.py").write_text(f"from prosimos.orchestrator.protocol import JoinedObject\n{line}\n")
+    assert len(_imports_outside(tmp_path, OCEL)) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.orchestrator.protocol import JoinedObject",
+    "from prosimos.orchestrator import protocol",
+    "from ..orchestrator.protocol import JoinedObject",
+    "from .writer import write_ocel",
+    "import json\nimport pytz",
+])
+def test_the_check_lets_the_ocel_package_import_the_protocol(tmp_path, line):
+    (tmp_path / "writer.py").write_text(f"{line}\n")
+    assert _imports_outside(tmp_path, OCEL) == []
 
 
 def test_the_orchestrator_runs_scripted_engines_with_nothing_else_of_prosimos_loaded():
-    # a fresh interpreter, so modules other tests loaded don't count
-    script = textwrap.dedent("""
-        import sys
+    lines, loaded = _loaded_by("""
         from datetime import datetime, timezone
 
         from prosimos.orchestrator.protocol import Message, Verdict
@@ -95,11 +145,29 @@ def test_the_orchestrator_runs_scripted_engines_with_nothing_else_of_prosimos_lo
         warehouse.consume("OrderPlaced", lambda message, now: Verdict.CLAIMED)
         report = orchestrate({"Shop": shop, "Warehouse": warehouse}, seed=1)
         print(len(report.claims))
-        print(sorted(name for name in sys.modules if name.startswith("prosimos")))
     """)
-    root = FOLDER.parent.parent
-    result = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    claims, loaded = result.stdout.splitlines()
-    assert claims == "1"
-    assert [name for name in ast.literal_eval(loaded) if _outside(name) and name != "prosimos"] == []
+    assert lines == ["1"]
+    assert [name for name in loaded if _outside(name, ORCHESTRATOR)] == []
+
+
+def test_an_ocel_file_is_written_from_records_with_nothing_else_of_prosimos_loaded(tmp_path):
+    path = tmp_path / "ocel.json"
+    lines, loaded = _loaded_by(f"""
+        import json
+        from datetime import datetime, timezone
+
+        from prosimos.ocel.writer import OcelProcess, write_ocel
+        from prosimos.orchestrator.protocol import JoinedObject
+
+        at = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
+        join = JoinedObject(0, "order", "Shop-order-4f5d0ddc", "Take_Order", at, 0)
+        rows = [("Shop", {{"case_id": "0", "activity": "Take order", "resource": "Clerk", "start_time": at,
+                           "enable_time": at, "end_time": at}})]
+        write_ocel({str(path)!r}, {{"Shop": OcelProcess(joins=(join,), row_orders=(0,))}}, rows,
+                   created_objects=[("order", "Shop-order-4f5d0ddc", [])])
+        with open({str(path)!r}) as f:
+            ocel = json.load(f)
+        print([relationship["objectId"] for event in ocel["events"] for relationship in event["relationships"]])
+    """)
+    assert lines == ["['Shop-order-4f5d0ddc']"]
+    assert [name for name in loaded if _outside(name, OCEL)] == []

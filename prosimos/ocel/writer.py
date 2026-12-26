@@ -48,7 +48,7 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
                static_objects=None, created_objects=()):
     """Writes the OCEL file: an event per row, and one per MessageEvent. processes: process -> OcelProcess, in the
     configuration's order; rows and logged_elements as the merged log and the run report hold them; the message
-    events and the catalogue objects (static_objects) as output.py builds them; object_links: object id ->
+    events and the catalogue objects (static_objects) as the runner's output.py builds them; object_links: object id ->
     [(object id, qualifier)]."""
     logged_elements = logged_elements or {}
     message_events = [event for event in message_events or [] if event.process in processes]

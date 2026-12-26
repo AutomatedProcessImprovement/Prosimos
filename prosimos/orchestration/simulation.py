@@ -2,10 +2,10 @@
 import random
 from typing import Dict, Optional
 
+from prosimos.ocel.writer import OcelProcess, write_ocel
 from prosimos.orchestration.catalogue.picks import drawn_catalogues, picks_of
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.ocel_writer import OcelProcess, write_ocel
 from prosimos.orchestration.output import MergedLog, catalogue_objects, message_events
 from prosimos.orchestration.prosimos_engine import ProsimosEngine
 from prosimos.orchestrator.protocol import SimulationEngine

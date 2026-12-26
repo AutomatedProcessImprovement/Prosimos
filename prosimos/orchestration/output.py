@@ -3,10 +3,10 @@ import csv
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from prosimos.ocel.writer import MessageEvent, OcelProcess
 from prosimos.orchestration.catalogue.model import CatalogueObject
 from prosimos.orchestration.catalogue.timetable import Timetable
 from prosimos.orchestration.config import SimulationConfig
-from prosimos.orchestration.ocel_writer import MessageEvent, OcelProcess
 from prosimos.orchestrator.protocol import MessageRecord
 
 
