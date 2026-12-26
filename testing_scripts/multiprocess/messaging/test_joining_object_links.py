@@ -14,6 +14,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_engines
+from testing_scripts.multiprocess.orchestrator_settings import settings_of
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_A = scripted_id("item", "a")
@@ -118,7 +119,7 @@ def test_picked_objects_link_at_the_case_s_start(tmp_path):
         "name": "Shop", "catalogues": {"customer": [{"id": "c1"}], "product": [{"id": "p1"}]},
         "processes": [process]}]}))
     config = SimulationConfig.from_json(path)
-    organization = config.organizations[0]
+    organization = settings_of(config)[0]
     [spec] = organization.processes
     drawn = drawn_catalogues(organization, config.seed)
     timetable = Timetable(organization.catalogue_changes, config.start_datetime, config.seed)

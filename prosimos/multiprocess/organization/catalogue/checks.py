@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 
 from prosimos.case_attributes import CaseAttribute
 from prosimos.multiprocess.messaging.model import AGGREGATE_FUNCTIONS
@@ -32,27 +32,20 @@ def _access_problems(where, organization):
     return problems
 
 
-def checked_catalogue(organizations):
-    """Raises one ValueError listing every problem of the organizations' catalogues, references and changes."""
-    # (where it is in the configuration, process)
-    placed = [(f"organizations[{number}].processes[{index}]", spec)
-              for number, organization in enumerate(organizations) for index, spec in enumerate(organization.processes)]
+def checked_catalogue(organization, where=None, path=None):
+    """Raises one ValueError listing every problem of the organization's catalogues, references and changes, each
+    named by its place: in the file at path (None: settings built in code), under where (None: the whole file)."""
+    def at(key):
+        return key if where is None else f"{where}.{key}"
+
+    # (where it is in the settings, process)
+    placed = [(at(f"processes[{index}]"), spec) for index, spec in enumerate(organization.processes)]
     processes = [spec for _, spec in placed]
     problems = []
-    owners = defaultdict(list)  # catalogue name -> the organizations declaring it
-    for organization in organizations:
-        for name in organization.catalogues:
-            owners[name].append(organization.name)
-    for name, declaring in owners.items():
-        if len(declaring) > 1:
-            problems.append(f"catalogue {name!r} is declared by more than one organization: {', '.join(declaring)}")
-    catalogue = {name: entry for organization in organizations for name, entry in organization.catalogues.items()}
-    # process name -> the catalogues of its organization, the ones its references may name
-    catalogues_of = {spec.name: organization.catalogues for organization in organizations
-                     for spec in organization.processes}
-    # (where it is in the configuration, reference)
-    references = [(f"{where}.references[{number}]", reference)
-                  for where, spec in placed for number, reference in enumerate(spec.references)]
+    catalogue = organization.catalogues
+    # (where it is in the settings, reference)
+    references = [(f"{place}.references[{number}]", reference)
+                  for place, spec in placed for number, reference in enumerate(spec.references)]
     for name, entry in catalogue.items():
         if not isinstance(entry, CataloguePool):
             continue
@@ -67,42 +60,34 @@ def checked_catalogue(organizations):
     repeated = sorted(object_id for object_id, times in Counter(ids).items() if times > 1)
     if repeated:
         problems.append(f"catalogue ids are repeated: {repeated}")
-    for number, organization in enumerate(organizations):
-        problems.extend(_access_problems(f"organizations[{number}].catalogue_access", organization))
-    # (organization, catalogue name) -> the processes that may name it
-    allowed = {(organization.name, name): processes_allowed for organization in organizations
-               for name, processes_allowed in organization.catalogue_access.items()
+    problems.extend(_access_problems(at("catalogue_access"), organization))
+    # catalogue name -> the processes that may name it
+    allowed = {name: processes_allowed for name, processes_allowed in organization.catalogue_access.items()
                if isinstance(processes_allowed, list)}
-    organization_of = {spec.name: organization.name for organization in organizations
-                       for spec in organization.processes}
     specs = {spec.name: spec for spec in processes}
-    for where, reference in references:
-        if reference.catalogue not in catalogues_of[reference.process]:
-            # what another organization knows reaches this one only in messages
-            problems.append(f"{where} names catalogue {reference.catalogue!r} of organization "
-                            f"{', '.join(owners[reference.catalogue])}; a reference names a catalogue of its own "
-                            f"organization"
-                            if reference.catalogue in owners else f"{where} names unknown catalogue {reference.catalogue!r}")
+    for place, reference in references:
+        if reference.catalogue not in catalogue:
+            problems.append(f"{place} names unknown catalogue {reference.catalogue!r}")
             continue
-        permitted = allowed.get((organization_of[reference.process], reference.catalogue))
+        permitted = allowed.get(reference.catalogue)
         if permitted and reference.process not in permitted:
-            problems.append(f"{where}: {reference.process} can't use catalogue {reference.catalogue!r}: "
-                            f"{organization_of[reference.process]} allows only {', '.join(permitted)}")
+            problems.append(f"{place}: {reference.process} can't use catalogue {reference.catalogue!r}: "
+                            f"{organization.name} allows only {', '.join(permitted)}")
             continue
-        problems.extend(f"{where} {problem}" for problem in _pick_problems(reference, catalogue[reference.catalogue]))
+        problems.extend(f"{place} {problem}" for problem in _pick_problems(reference, catalogue[reference.catalogue]))
         if reference.quantity is not None:
-            problems.extend(f"{where} {problem}" for problem in _quantity_problems(reference, specs))
+            problems.extend(f"{place} {problem}" for problem in _quantity_problems(reference, specs))
     brought = [(reference.process, name) for _, reference in references for name in brought_names(reference)]
-    for where, reference in references:
-        if reference.with_attributes and reference.catalogue in catalogues_of[reference.process]:
-            problems.extend(f"{where} {problem}" for problem in _with_problems(
+    for place, reference in references:
+        if reference.with_attributes and reference.catalogue in catalogue:
+            problems.extend(f"{place} {problem}" for problem in _with_problems(
                 reference, catalogue[reference.catalogue], specs, brought))
-    for number, organization in enumerate(organizations):
-        for index, change in enumerate(organization.catalogue_changes):
-            problems.extend(f"organizations[{number}].catalogue_changes[{index}] {problem}"
-                            for problem in _change_problems(change, organization.catalogues, owners))
+    for index, change in enumerate(organization.catalogue_changes):
+        problems.extend(f"{at(f'catalogue_changes[{index}]')} {problem}"
+                        for problem in _change_problems(change, catalogue))
     if problems:
-        raise ValueError("Invalid catalogue: " + "; ".join(problems))
+        problem = "Invalid catalogue: " + "; ".join(problems)
+        raise ValueError(problem if path is None else f"{path}: {problem}")
 
 
 def object_reference_names(objects, process, organization, references):
@@ -166,12 +151,11 @@ def _missing_attributes(sources, entry):
     return [name for name in sources if not all(name in dict(obj.attributes) for obj in entry)]
 
 
-def _change_problems(change, catalogues, owners):
-    """catalogues: those of the change's organization; owners: catalogue name -> the organizations declaring it."""
+def _change_problems(change, catalogues):
+    """catalogues: those of the change's organization."""
     name = change.catalogue
     if name not in catalogues:
-        return [f"changes catalogue {name!r} of organization {', '.join(owners[name])}; an organization changes "
-                f"its own catalogues" if name in owners else f"changes unknown catalogue {name!r}"]
+        return [f"changes unknown catalogue {name!r}"]
     entry = catalogues[name]
     arithmetic = change.operation in ("multiply", "add")
     if change.objects is not None:

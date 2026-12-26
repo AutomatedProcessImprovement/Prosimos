@@ -1,6 +1,7 @@
 """
 load_balancing (docs/orchestrator.md, "Configuration"): each consumer group may choose the order its members are
-offered a message, weighted or preferred; a group without a policy stays random. Loading and load errors only.
+offered a message, weighted or preferred; a group without a policy stays random. Loading, and the errors the
+orchestrator raises as the run starts, only.
 """
 import json
 from datetime import datetime
@@ -10,6 +11,8 @@ import pytest
 import pytz
 
 from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ORDER_ROUTING = "testing_scripts/assets/order_routing/simulation.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -31,10 +34,16 @@ def _from_file(tmp_path, load_balancing):
     return SimulationConfig.from_json(path)
 
 
-def _scripted(load_balancing, groups=None):
-    """Scripted Sales and three warehouses in a group, with load_balancing."""
-    return SimulationConfig([], START, consumer_groups=groups or {"Warehouses": WAREHOUSES, "Sales": ["Sales"]},
-                            extra_processes=["Sales", *WAREHOUSES], load_balancing=load_balancing)
+def _run(names, load_balancing, groups=None):
+    """A run of scripted engines with the given names, with load_balancing: the orchestrator checks it against
+    them as the run starts."""
+    config = SimulationConfig([], START, consumer_groups=groups, extra_processes=names, load_balancing=load_balancing)
+    return run_multiprocess_simulation(config, extra_engines={name: ScriptedEngine(name) for name in names})
+
+
+def _scripted(load_balancing):
+    """A run of scripted Sales and three warehouses in a group, with load_balancing."""
+    return _run(["Sales", *WAREHOUSES], load_balancing, {"Warehouses": WAREHOUSES, "Sales": ["Sales"]})
 
 
 @pytest.mark.parametrize("policy", [{"weighted": {"TartuWarehouse": 8, "TallinnWarehouse": 2}},
@@ -44,13 +53,11 @@ def test_both_policies_load_from_a_configuration_file(tmp_path, policy):
 
 
 def test_without_load_balancing_every_group_stays_random():
-    assert SimulationConfig.from_json(ORDER_ROUTING).load_balancing == {}
+    assert SimulationConfig.from_json(ORDER_ROUTING).load_balancing is None
 
 
 def test_a_group_of_extra_engines_can_have_a_policy():
-    weighted = {"Warehouses": {"weighted": {"Tartu": 5, "Riga": 0.5, "Tallinn": 0}}}
-
-    assert _scripted(weighted).load_balancing == weighted
+    _scripted({"Warehouses": {"weighted": {"Tartu": 5, "Riga": 0.5, "Tallinn": 0}}})
 
 
 @pytest.mark.parametrize("load_balancing, problem", [
@@ -96,7 +103,7 @@ def test_preferred_must_rank_each_member_once(ranking):
 
 def test_without_consumer_groups_each_process_is_a_group_of_one():
     with pytest.raises(ValueError, match=r"group 'Tartu' has one member, Tartu, so there is nothing to choose"):
-        SimulationConfig([], START, extra_processes=WAREHOUSES, load_balancing={"Tartu": {"preferred": ["Tartu"]}})
+        _run(WAREHOUSES, {"Tartu": {"preferred": ["Tartu"]}})
 
 
 def test_every_problem_is_reported_at_once():

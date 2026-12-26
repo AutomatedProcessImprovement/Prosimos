@@ -1,7 +1,8 @@
 """
 Models moved from single-process Prosimos to the orchestrator in tests: Prosimos's JSON settings may carry keys
-Prosimos ignores, while the orchestrator rejects keys it doesn't know. And configurations built in Python, whose
-processes all go in one organization.
+Prosimos ignores, while the orchestrator rejects keys it doesn't know. Configurations built in Python, whose
+processes all go in one organization. And, for tests, what each organization's side reads from a configuration's
+organizations, which the runner itself never reads.
 """
 import json
 import tempfile
@@ -9,6 +10,8 @@ from pathlib import Path
 
 from prosimos.multiprocess.organization.prosimos_engine import PROCESS_SETTINGS_KEYS
 from prosimos.multiprocess.organization.settings import Organization
+from prosimos.multiprocess.organization.settings_file import read_settings
+from prosimos.multiprocess.organization.setup import set_up
 
 _FOLDER = Path(tempfile.mkdtemp(prefix="orchestrator_settings_"))
 
@@ -26,3 +29,22 @@ def one_organization(processes, catalogues=None):
     """The organizations of a configuration built in Python: one, holding all its processes and the catalogues."""
     return [Organization("Organization", list(processes), dict(catalogues or {}))]
 
+
+def settings_of(config):
+    """Each organization's settings, as its setup reads them."""
+    return [read_settings(organization) for organization in config.organizations]
+
+
+def processes_of(config):
+    """Every organization's processes, in the order of the organizations."""
+    return [spec for organization in settings_of(config) for spec in organization.processes]
+
+
+def catalogues_of(config):
+    """Every organization's catalogues, name -> objects."""
+    return {name: entry for organization in settings_of(config) for name, entry in organization.catalogues.items()}
+
+
+def set_up_organizations(config):
+    """Sets up every organization of config, as a run does before it starts: each reads and checks its settings."""
+    return [set_up(organization, config.start_datetime, config.seed) for organization in config.organizations]

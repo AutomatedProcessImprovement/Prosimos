@@ -5,7 +5,8 @@ imports nothing from the rest of Prosimos (no simulation engine, messaging, cata
 talks to any engine through protocol.py; ocel/ writes the records it is given and knows of the orchestrator only
 protocol.py; organization/ and messaging/ reach the orchestrator only through protocol.py and never import the
 runner (runner/); messaging never imports organization; and the rest of Prosimos, the simulator itself, imports none
-of the orchestrator, the OCEL format, the organization's side, or the runner. Only the runner imports everything.
+of the orchestrator, the OCEL format, the organization's side, or the runner. Only the runner imports from every
+package, and even it imports nothing of the organizations' catalogues (organization/catalogue/): it never reads one.
 """
 import ast
 import subprocess
@@ -22,6 +23,7 @@ EXTENSION = "prosimos.multiprocess"
 ORCHESTRATOR, OCEL, ORGANIZATION = f"{EXTENSION}.orchestrator", f"{EXTENSION}.ocel", f"{EXTENSION}.organization"
 MESSAGING, RUNNER, PROTOCOL = f"{EXTENSION}.messaging", f"{EXTENSION}.runner", f"{EXTENSION}.orchestrator.protocol"
 CORE = "prosimos"  # everything outside the packages above
+CATALOGUE = f"{ORGANIZATION}.catalogue"
 # package -> (the modules of Prosimos outside it that it may import, those it may not even so); any package may
 # import protocol.py
 RULES = {
@@ -30,6 +32,7 @@ RULES = {
     ORGANIZATION: (("prosimos",), (ORCHESTRATOR, RUNNER)),
     MESSAGING: (("prosimos",), (ORCHESTRATOR, RUNNER, ORGANIZATION)),
     CORE: (("prosimos",), (ORCHESTRATOR, OCEL, ORGANIZATION, RUNNER)),
+    RUNNER: (("prosimos",), (CATALOGUE,)),
 }
 
 
@@ -108,6 +111,31 @@ def test_the_organization_package_reaches_the_orchestrator_only_through_the_prot
 
 def test_the_messaging_package_never_imports_the_organization_the_runner_or_the_orchestrator_but_its_protocol():
     assert _imports_outside(_folder(MESSAGING), MESSAGING) == []
+
+
+def test_the_runner_imports_nothing_of_the_organizations_catalogues():
+    assert _imports_outside(_folder(RUNNER), RUNNER) == []
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.multiprocess.organization.catalogue.model import CatalogueObject",
+    "from prosimos.multiprocess.organization.catalogue import picks",
+    "from ..organization.catalogue.timetable import Timetable",
+])
+def test_the_check_sees_the_runner_import_an_organizations_catalogue(tmp_path, line):
+    (tmp_path / "run.py").write_text(f"from prosimos.multiprocess.organization.setup import set_up\n{line}\n")
+    assert len(_imports_outside(tmp_path, RUNNER)) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "from prosimos.multiprocess.organization.setup import set_up",
+    "from prosimos.multiprocess.orchestrator.run_loop import orchestrate",
+    "from prosimos.multiprocess.ocel.writer import write_ocel",
+    "from .config import SimulationConfig",
+])
+def test_the_check_lets_the_runner_import_every_package_but_the_catalogues(tmp_path, line):
+    (tmp_path / "run.py").write_text(f"{line}\n")
+    assert _imports_outside(tmp_path, RUNNER) == []
 
 
 def test_the_rest_of_prosimos_imports_none_of_the_orchestrator_the_ocel_format_the_organization_or_the_runner():
@@ -281,7 +309,7 @@ def test_an_organization_sets_up_its_engines_with_nothing_of_the_runner_or_the_o
         assets = "testing_scripts/assets/order_routing"
         sales = ProcessSpec("Sales", f"{assets}/sales.bpmn", f"{assets}/sales.json", 5)
         setup = set_up(Organization("Shop", [sales]), datetime(2024, 1, 1, 9, tzinfo=timezone.utc), 1)
-        print(sorted(setup.engines))
+        print(sorted(setup))
     """)
     assert lines == ["['Sales']"]
     assert [name for name in loaded if _outside(name, ORGANIZATION)] == []

@@ -1,19 +1,22 @@
 """
 simulation.json may list each organization by its own file, {"name": ..., "file": ...}, which holds its catalogues,
 catalogue changes, catalogue access, and processes, with paths relative to that file's folder. The organization's
-setup gets what its own file gives and nothing else. The inline form still loads, and reads the same.
+setup reads that file and nothing else. The runner holds only each organization's name and file, and gets back only
+engines. The inline form still loads, and reads the same.
 """
+import dataclasses
 import json
 import shutil
 from pathlib import Path
 
 import pytest
 
-from prosimos.multiprocess.organization.settings_file import read_organization
+from prosimos.multiprocess.organization import settings_file
+from prosimos.multiprocess.organization.settings_file import OrganizationFile, read_organization
 from prosimos.multiprocess.organization.setup import set_up
-from prosimos.multiprocess.runner import config as config_module
 from prosimos.multiprocess.runner import run
 from prosimos.multiprocess.runner.config import SimulationConfig
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
 
 ASSETS = Path("testing_scripts/assets")
 
@@ -51,7 +54,10 @@ def test_organizations_read_from_their_files_are_those_written_inline(tmp_path, 
     # both from the same folder, so that their paths are the same
     shutil.copytree(ASSETS / example, tmp_path, dirs_exist_ok=True)
     inline = SimulationConfig.from_json(tmp_path / "simulation.json")
-    assert SimulationConfig.from_json(_split(example, tmp_path)) == inline
+    from_files = SimulationConfig.from_json(_split(example, tmp_path))
+
+    assert settings_of(from_files) == settings_of(inline)
+    assert dataclasses.replace(from_files, organizations=[]) == dataclasses.replace(inline, organizations=[])
 
 
 def test_a_run_with_organizations_in_files_writes_what_the_inline_form_writes(tmp_path):
@@ -68,7 +74,7 @@ def test_a_run_with_organizations_in_files_writes_what_the_inline_form_writes(tm
 def test_an_organizations_file_gives_its_catalogues_their_changes_and_their_access(tmp_path):
     access = {"customer": ["Sales"], "product": ["Sales"]}
     path = _split("order_management", tmp_path, {"Shop": {"catalogue_access": access}})
-    [shop] = SimulationConfig.from_json(path).organizations
+    [shop] = settings_of(SimulationConfig.from_json(path))
     inline = json.loads((ASSETS / "order_management" / "simulation.json").read_text())["organizations"][0]
 
     assert shop.name == "Shop"
@@ -78,7 +84,14 @@ def test_an_organizations_file_gives_its_catalogues_their_changes_and_their_acce
     assert [spec.name for spec in shop.processes] == ["Sales", "Warehouse", "Packaging"]
 
 
-def test_each_organizations_setup_gets_only_what_its_own_file_gives(monkeypatch, tmp_path):
+def test_the_runner_holds_only_each_organizations_name_and_file(tmp_path):
+    config = SimulationConfig.from_json(_split("order_management", tmp_path))
+
+    assert config.organizations == [OrganizationFile("Shop", tmp_path / "shop.json")]
+    assert [field.name for field in dataclasses.fields(OrganizationFile)] == ["name", "path"]
+
+
+def test_each_organizations_setup_gets_only_its_file_and_the_runner_gets_back_only_engines(monkeypatch, tmp_path):
     # a catalogue in each organization's file, which the other's setup must not get
     path = _split("order_routing", tmp_path, {"Shop": {"catalogues": {"customer": [{"id": "c1"}]}},
                                               "Tallinn partner": {"catalogues": {"shelf": [{"id": "s1"}]}}})
@@ -89,17 +102,36 @@ def test_each_organizations_setup_gets_only_what_its_own_file_gives(monkeypatch,
         return read_organization(name, file)
 
     def recording_set_up(organization, *args, **kwargs):
-        setups.append(organization)
-        return set_up(organization, *args, **kwargs)
+        engines = set_up(organization, *args, **kwargs)
+        setups.append((organization, engines))
+        return engines
 
-    monkeypatch.setattr(config_module, "read_organization", recording_read)
+    monkeypatch.setattr(settings_file, "read_organization", recording_read)
     monkeypatch.setattr(run, "set_up", recording_set_up)
     run.run_multiprocess_simulation(SimulationConfig.from_json(path))
 
+    # read once each, in the setup, from its own file only
     assert reads == [("Shop", tmp_path / "shop.json"), ("Tallinn partner", tmp_path / "tallinn_partner.json")]
-    assert setups == [read_organization("Shop", tmp_path / "shop.json"),
-                      read_organization("Tallinn partner", tmp_path / "tallinn_partner.json")]
-    assert [sorted(organization.catalogues) for organization in setups] == [["customer"], ["shelf"]]
+    assert [organization for organization, _ in setups] == [OrganizationFile("Shop", tmp_path / "shop.json"),
+                                                            OrganizationFile("Tallinn partner",
+                                                                             tmp_path / "tallinn_partner.json")]
+    assert [list(engines) for _, engines in setups] == [["Sales", "Billing", "TartuWarehouse"], ["TallinnWarehouse"]]
+    assert [{name: sorted(engine._catalogues) for name, engine in engines.items()} for _, engines in setups] == [
+        {"Sales": ["customer"], "Billing": ["customer"], "TartuWarehouse": ["customer"]},
+        {"TallinnWarehouse": ["shelf"]}]
+
+
+def test_consumer_groups_are_checked_against_the_engines_the_setups_return(tmp_path):
+    # the runner can't know the processes before the setups have built them, so the configuration loads
+    path = _split("order_routing", tmp_path)
+    data = json.loads(path.read_text())
+    data["consumer_groups"]["Warehouses"].append("NarvaWarehouse")
+    path.write_text(json.dumps(data))
+    config = SimulationConfig.from_json(path)
+
+    with pytest.raises(ValueError, match=r"^Invalid consumer_groups: groups name unknown processes "
+                                         r"\['NarvaWarehouse'\]$"):
+        run.run_multiprocess_simulation(config)
 
 
 def test_paths_are_relative_to_the_file_they_are_in(monkeypatch, tmp_path):
@@ -120,13 +152,13 @@ def test_paths_are_relative_to_the_file_they_are_in(monkeypatch, tmp_path):
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
 
-    [read] = SimulationConfig.from_json(path).organizations
+    config = SimulationConfig.from_json(path)
+    [read] = settings_of(config)
 
     assert [(Path(spec.bpmn_path).resolve(), Path(spec.json_path).resolve()) for spec in read.processes] == [
         ((models / process["bpmn_path"][len("../models/"):]).resolve(),
          (models / process["json_path"][len("../models/"):]).resolve()) for process in shop["processes"]]
-    assert sorted(set_up(read, SimulationConfig.from_json(path).start_datetime, 1).engines) == [
-        "Billing", "Sales", "TartuWarehouse"]
+    assert list(set_up(config.organizations[0], config.start_datetime, 1)) == ["Sales", "Billing", "TartuWarehouse"]
 
 
 def test_organizations_in_files_and_inline_load_side_by_side(tmp_path):
@@ -137,8 +169,11 @@ def test_organizations_in_files_and_inline_load_side_by_side(tmp_path):
     partner = json.loads((tmp_path / "tallinn_partner.json").read_text())
     data["organizations"][1] = {"name": "Tallinn partner", **partner}
     path.write_text(json.dumps(data))
+    config = SimulationConfig.from_json(path)
 
-    assert SimulationConfig.from_json(path) == inline
+    assert [type(organization).__name__ for organization in config.organizations] == ["OrganizationFile",
+                                                                                       "InlineOrganization"]
+    assert settings_of(config) == settings_of(inline)
 
 
 @pytest.mark.parametrize("entry, message", [
@@ -152,7 +187,7 @@ def test_an_organization_entry_naming_a_file_is_checked(tmp_path, entry, message
     (tmp_path / "shop.json").write_text(json.dumps({"processes": []}))
     path = _config(tmp_path, [entry])
     with pytest.raises(ValueError) as error:
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
     assert str(error.value).startswith(f"{path}: {message}")
 
 
@@ -170,5 +205,5 @@ def test_a_problem_in_an_organizations_file_names_that_file_and_where_in_it(tmp_
     (tmp_path / "shop.json").write_text(json.dumps(settings))
     path = _config(tmp_path, [{"name": "Shop", "file": "shop.json"}])
     with pytest.raises(ValueError) as error:
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
     assert str(error.value).startswith(f"{tmp_path / 'shop.json'}: {message}")

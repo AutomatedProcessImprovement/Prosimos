@@ -16,7 +16,8 @@ from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, processes_of,
+                                                                set_up_organizations)
 
 PRODUCT_PICK = {"catalogue": "product", "pick": "uniform", "as": "products"}
 SALES = r"processes\[0\].references\[1\]"
@@ -42,8 +43,8 @@ def sales_picking(tmp_path, products, orders=100):
         str(tmp_path / "sales.json")
     path.write_text(json.dumps(data))
     config = SimulationConfig.from_json(path)
-    [sales_spec] = [spec for spec in config.processes if spec.name == "Sales"]
-    shop = one_organization([dataclasses.replace(sales_spec, arrivals=orders)], config.catalogue)
+    [sales_spec] = [spec for spec in processes_of(config) if spec.name == "Sales"]
+    shop = one_organization([dataclasses.replace(sales_spec, arrivals=orders)], catalogues_of(config))
     return dataclasses.replace(config, organizations=shop, consumer_groups=None)
 
 
@@ -123,7 +124,7 @@ def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(
                         warnings.append)
     items = _Drawn("item_count", [2.5, -1])
     config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
-    _, pick = picks_of(config.processes[0], config.seed, config.catalogue, timetable=None)
+    _, pick = picks_of(processes_of(config)[0], config.seed, catalogues_of(config), timetable=None)
     pick.read_quantity_from(items)
 
     picked = [(items.get_next_value(), pick.get_next_value())[1] for _ in range(2)]
@@ -203,10 +204,10 @@ def test_a_quantity_pick_doesnt_change_the_rest_of_the_run(tmp_path, picking_run
 ])
 def test_an_invalid_quantity_is_rejected(tmp_path, products, problem):
     with pytest.raises(ValueError, match=rf"{SALES} {problem}"):
-        sales_picking(tmp_path, products)
+        set_up_organizations(sales_picking(tmp_path, products))
 
 
 def test_a_quantity_object_with_another_key_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'attribute'; allowed: "
                                          r"case_attribute$"):
-        sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"attribute": "items"}})
+        set_up_organizations(sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"attribute": "items"}}))

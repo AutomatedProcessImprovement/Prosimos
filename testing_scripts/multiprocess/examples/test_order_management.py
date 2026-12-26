@@ -17,6 +17,7 @@ from click.testing import CliRunner
 from cli.diff_res_bpsim import cli
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.orchestrator_settings import settings_of
 CONFIG = "testing_scripts/assets/order_management/simulation.json"  # 2,000 orders, 1,450 packing rounds; seed 1
 ORDERS = 100
 # enough rounds to pack every item: restocked items are picked up to a week after the last order
@@ -36,7 +37,7 @@ WORK = {"confirm order": (5, 15), "payment reminder": (2, 5), "pay order": (2, 5
 def order_management_config(orders=ORDERS, rounds=ROUNDS):
     config = SimulationConfig.from_json(CONFIG)
     cases = {"Sales": orders, "Packaging": rounds}
-    [shop] = config.organizations  # with its catalogues and their changes
+    [shop] = settings_of(config)  # with its catalogues and their changes
     return dataclasses.replace(config, organizations=[dataclasses.replace(shop, processes=[
         dataclasses.replace(spec, arrivals=cases.get(spec.name, spec.arrivals)) for spec in shop.processes])])
 

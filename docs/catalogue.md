@@ -94,8 +94,8 @@ From `testing_scripts/assets/order_management/simulation.json`
 - `id` (required): a non-empty string, the object's OCEL id.
 - `attributes` (optional): name → value, any JSON values, written as given.
 
-Every object is written, with its attributes timed at the start of the run, whether or not a case refers to
-it; an attribute that changes is written again at every change (see "Changes").
+An object one of the cases held is written, with its attributes timed at the start of the run; one no case held
+isn't. An attribute that changes is written again at every change (see "Changes").
 
 ### Pool
 
@@ -104,7 +104,7 @@ it; an attribute that changes is written again at every change (see "Changes").
   drawn by Prosimos's case attribute code.
 
 The engine draws each object's attributes once at the start from the seed and catalogue name.
-Only pool objects that join a case appear in OCEL, with values timed at the start of the run.
+Likewise, only pool objects that join a case appear in OCEL, with values timed at the start of the run.
 
 ## References
 
@@ -164,12 +164,12 @@ From `testing_scripts/assets/stock_reservation/simulation.json`
 
 **A reference names a catalogue of its own organization**, any of them, never another organization's: the
 processes of one organization share its catalogues, and what one organization knows reaches another only in
-messages, copied under any name the receiver chooses. Each catalogue object is written once in the OCEL file,
-whichever processes link it. Catalogue names are unique across the configuration, since they are object types of
-the OCEL output (a partner's products get a name of their own, e.g. `partner_product`), and ids are unique across
-all catalogues. In Order Management, Sales picks the customers and the products, all in Shop's catalogues; the
-Warehouse receives each item's product in a message and looks up its weight and price in Shop's products through
-its `objects` section, with no reference.
+messages, copied under any name the receiver chooses. Each organization's setup reads only its own settings, so
+another organization's catalogue is an unknown catalogue to it. Each catalogue object is written once in the OCEL
+file, whichever processes link it. Catalogue ids are unique across an organization's catalogues. In Order
+Management, Sales picks the customers and the products, all in Shop's catalogues; the Warehouse receives each item's
+product in a message and looks up its weight and price in Shop's products through its `objects` section, with no
+reference.
 
 ## Pick
 
@@ -301,7 +301,8 @@ product prices rise by 3% every 60 days, an order of just a Kindle (79.99 at the
 costs 84.99 in May 2023, 87.39 in June and 97.73 in February 2024, and keeps that price to the end.
 
 **In the OCEL output**, a changed attribute is written with its value at the start of the run, and again at every
-change through the last event. Changes at the same moment give one value.
+change through the last event of the engines whose cases held the object. Changes at the same moment give one
+value.
 
 - An organization changes only its own catalogues: what another knows of them reaches it only in messages.
 
@@ -403,9 +404,10 @@ process and case number recorded for the object's join in the engine, never the 
 
 ## Errors and warnings
 
-Configuration errors identify the organization, process and reference by their positions in the input.
-Check that catalogue names and ids are unique, pool sizes are positive integers and access lists name
-processes in the same organization. Weights must name known ids and be nonnegative with a positive total.
+Each organization's setup checks its own catalogues, and its errors identify the process and reference by their
+positions in its file (or in its inline entry of the configuration). Check that catalogue ids are unique within the
+organization, pool sizes are positive integers and access lists name the organization's own processes. Weights must
+name known ids and be nonnegative with a positive total.
 A variable quantity must read a declared case attribute. Names supplied by `with` must not conflict with a case
 attribute, a message copy target or another reference's values.
 
@@ -426,6 +428,8 @@ pick them.
 ## Limitations
 
 - **Organizations never share a catalogue:** what one knows reaches another in messages.
+- **Two organizations' catalogue objects with the same catalogue name and id** are one object in the combined OCEL
+  file, since nothing in it says whose they are.
 - **The organization isn't written in the OCEL output** yet: catalogue objects and the processes' objects don't
   say whose they are.
 - **Changes come only from the clock.** Changes caused by what processes do (picking an item lowers its stock)

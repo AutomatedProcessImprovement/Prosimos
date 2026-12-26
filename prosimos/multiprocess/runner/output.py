@@ -1,13 +1,10 @@
 """The run's output: the merged log and the links of the OCEL file (docs/orchestrator.md, "Output")."""
 import csv
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from prosimos.multiprocess.ocel.writer import MessageEvent, OcelProcess
-from prosimos.multiprocess.orchestrator.protocol import MessageRecord
-from prosimos.multiprocess.organization.catalogue.model import CatalogueObject
-from prosimos.multiprocess.organization.catalogue.timetable import Timetable
-from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.orchestrator.protocol import EngineReport, MessageRecord
 
 
 class MergedLog:
@@ -19,7 +16,6 @@ class MergedLog:
         self._rows = []
 
     def writer_for(self, process_name):
-        # the header's columns follow the processes in the order their writers were asked for
         self._process_columns.setdefault(process_name, [])
         return _ProcessLogWriter(self, process_name)
 
@@ -36,8 +32,9 @@ class MergedLog:
         self._rows.extend((process_name, dict(zip(process_columns, row))) for row in rows)
 
     def write(self, path):
+        # the header's columns follow the processes in name order, whichever asked for its writer first
         columns = []
-        for process_columns in self._process_columns.values():
+        for _, process_columns in sorted(self._process_columns.items()):
             columns.extend(c for c in process_columns if c not in columns)
 
         # rows arrive in execution order, not start-time order; the stable sort keeps the execution order of ties
@@ -87,36 +84,16 @@ def message_events(records: List[MessageRecord], processes: Dict[str, OcelProces
     return list(events.values())
 
 
-def catalogue_objects(config: SimulationConfig, catalogue: Dict[str, List[CatalogueObject]],
-                    processes: Dict[str, OcelProcess], rows, timetables: Optional[Dict[str, Timetable]] = None):
-    """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]): every object of a listed
-    catalogue, and those of the others that joined a case. timetables: catalogue name -> its organization's
-    timetable; None: values that never change."""
-    ids_of = {name: {obj.id for obj in catalogue_objects} for name, catalogue_objects in catalogue.items()}
-    referred = set()
-    for settings in processes.values():
-        for join in settings.joins:
-            if join.object_id in ids_of.get(join.object_type, ()):
-                referred.add((join.object_type, join.object_id))
-
-    end = max((_as_datetime(row["end_time"]) for _, row in rows), default=config.start_datetime)
-
-    def timed(name, object_id, attributes):
-        """An object's attributes, (attribute, value, time): its values at the start of the run, then at each change up
-        to the end of the run, its last event."""
-        time = config.start_datetime
-        if timetables is None:
-            return [(attribute, value, time) for attribute, value in attributes]
-        timetable = timetables[name]
-        written = [(attribute, timetable.value(name, attribute, object_id, value, time), time)
-                   for attribute, value in attributes]
-        changed = [(moment, number, attribute, timetable.value(name, attribute, object_id, value, moment))
-                   for number, (attribute, value) in enumerate(attributes)
-                   for moment in timetable.changed_at(name, attribute, object_id, time, end)]
-        changed.sort(key=lambda found: found[:2])  # in time, and at one moment in the attributes' order
-        return written + [(attribute, value, moment) for moment, _, attribute, value in changed]
-
-    static_objects = [(name, obj.id, timed(name, obj.id, obj.attributes))
-                      for name, catalogue_objects in catalogue.items() for obj in catalogue_objects
-                      if isinstance(config.catalogue[name], list) or (name, obj.id) in referred]
-    return static_objects
+def held_catalogue_objects(reports: List[List[EngineReport]]):
+    """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]): those the engines report
+    their cases held, given each organization's engines' reports in a list of their own. They are in the
+    organizations' order, and in each organization's in the order its engines' reports, in the list, first name them;
+    an object several engines held has the values of the one that reports them up to the latest time."""
+    written = {}  # (catalogue name, id) -> its values, in the order of their first report
+    for organization_reports in reports:
+        for engine_report in organization_reports:
+            for obj in engine_report.catalogue_objects:
+                key = (obj.object_type, obj.id)
+                if key not in written or len(obj.attributes) > len(written[key]):
+                    written[key] = list(obj.attributes)
+    return [(name, object_id, values) for (name, object_id), values in written.items()]

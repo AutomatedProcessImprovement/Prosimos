@@ -10,9 +10,11 @@ import pytz
 
 from prosimos.multiprocess.organization.catalogue.model import CatalogueObject, Reference
 from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
+from prosimos.multiprocess.organization.setup import set_up
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -149,7 +151,7 @@ def test_a_reference_to_an_unknown_catalogue_is_rejected(tmp_path):
     path = management(tmp_path, references={"Sales": [{"catalogue": "clients", "pick": "uniform"}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] names unknown catalogue 'clients'"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def with_partner(path, process, catalogues=None):
@@ -164,25 +166,24 @@ def with_partner(path, process, catalogues=None):
     return path
 
 
-def test_a_reference_to_another_organizations_catalogue_is_rejected(tmp_path):
-    # the Warehouse, now a partner's, picks from Shop's products; between organizations only messages pass
+def test_a_reference_to_another_organizations_catalogue_names_an_unknown_catalogue(tmp_path):
+    # the Warehouse, now a partner's, picks from Shop's products; its organization's setup sees only its own
+    # catalogues, and between organizations only messages pass
     path = management(tmp_path, references={"Warehouse": [{"catalogue": "product", "pick": "uniform"}]})
-    with_partner(path, "Warehouse")
+    config = SimulationConfig.from_json(with_partner(path, "Warehouse"))
 
-    with pytest.raises(ValueError, match=r"organizations\[1\].processes\[0\].references\[0\] names catalogue "
-                                         r"'product' of organization Shop; a reference names a catalogue of its own "
-                                         r"organization"):
-        SimulationConfig.from_json(path)
+    with pytest.raises(ValueError, match=r"organizations\[1\].processes\[0\].references\[0\] names unknown catalogue "
+                                         r"'product'"):
+        set_up(config.organizations[1], config.start_datetime, 1)
 
 
-def test_a_catalogue_declared_by_two_organizations_is_rejected(tmp_path):
-    # its name is an object type of the OCEL output
-    path = with_partner(management(tmp_path, catalogues={"customer": [{"id": "c1"}]}, references={}), "Warehouse",
-                         {"customer": [{"id": "c2"}]})
+def test_two_organizations_may_declare_catalogues_of_the_same_name(tmp_path):
+    # each organization's setup reads only its own settings, so neither knows the other's catalogues
+    config = SimulationConfig.from_json(with_partner(management(tmp_path), "Packaging", {"customer": [{"id": "p1"}]}))
+    shop, partner = set_up_organizations(config)
 
-    with pytest.raises(ValueError, match=r"catalogue 'customer' is declared by more than one organization: Shop, "
-                                         r"Partner"):
-        SimulationConfig.from_json(path)
+    assert [obj.id for obj in partner["Packaging"]._catalogues["customer"]] == ["p1"]
+    assert "p1" not in [obj.id for obj in shop["Sales"]._catalogues["customer"]]
 
 
 def test_duplicate_ids_are_rejected_across_all_catalogues(tmp_path):
@@ -190,7 +191,7 @@ def test_duplicate_ids_are_rejected_across_all_catalogues(tmp_path):
                        references={})
 
     with pytest.raises(ValueError, match=r"catalogue ids are repeated: \['x'\]"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_a_catalogue_object_without_an_id_is_rejected(tmp_path):
@@ -198,7 +199,7 @@ def test_a_catalogue_object_without_an_id_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match=r"organizations\[0\].catalogues.customer\[0\]: 'id' must be a non-empty "
                                          r"string"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 @pytest.mark.parametrize("reference, missing", [({"catalogue": "customer"}, "'pick'"),
@@ -207,7 +208,7 @@ def test_a_reference_missing_a_key_is_rejected(tmp_path, reference, missing):
     path = management(tmp_path, references={"Sales": [reference]})
 
     with pytest.raises(ValueError, match=rf"processes\[0\].references\[0\] is missing \[{missing}\]$"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 # catalogue_access: which processes of the organization may use a catalogue
@@ -233,7 +234,7 @@ def _with_access(tmp_path, access, packaging_picks_customers=False):
 def test_a_process_listed_in_catalogue_access_may_use_the_catalogue(tmp_path, access, packaging_picks_customers):
     config = SimulationConfig.from_json(_with_access(tmp_path, access, packaging_picks_customers))
 
-    assert config.organizations[0].catalogue_access == access
+    assert settings_of(config)[0].catalogue_access == access
 
 
 @pytest.mark.parametrize("access, packaging_picks_customers, refused", [
@@ -246,7 +247,7 @@ def test_a_process_listed_in_catalogue_access_may_use_the_catalogue(tmp_path, ac
 def test_a_process_not_listed_in_catalogue_access_may_not_use_the_catalogue(tmp_path, access,
                                                                             packaging_picks_customers, refused):
     with pytest.raises(ValueError, match=refused):
-        SimulationConfig.from_json(_with_access(tmp_path, access, packaging_picks_customers))
+        set_up_organizations(SimulationConfig.from_json(_with_access(tmp_path, access, packaging_picks_customers)))
 
 
 def test_a_catalogue_not_listed_in_catalogue_access_stays_open_to_every_process(tmp_path):
@@ -264,10 +265,10 @@ def test_a_catalogue_not_listed_in_catalogue_access_stays_open_to_every_process(
                             r"'Sales'")], ids=["unknown catalogue", "unknown process", "empty list", "not a list"])
 def test_a_wrong_catalogue_access_is_rejected(tmp_path, access, error):
     with pytest.raises(ValueError, match=error):
-        SimulationConfig.from_json(_with_access(tmp_path, access))
+        set_up_organizations(SimulationConfig.from_json(_with_access(tmp_path, access)))
 
 
 def test_catalogue_access_that_isnt_an_object_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=r"organizations\[0\]: 'catalogue_access' must be an object, catalogue name -> "
                                          r"process names, got \['customer'\]"):
-        SimulationConfig.from_json(_with_access(tmp_path, ["customer"]))
+        set_up_organizations(SimulationConfig.from_json(_with_access(tmp_path, ["customer"])))

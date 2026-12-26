@@ -13,7 +13,8 @@ from prosimos.multiprocess.organization.settings import Organization, ProcessSpe
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.orchestrator.protocol import Message, SimulationEngine, Verdict
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import one_organization, orchestrator_settings
+from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, orchestrator_settings,
+                                                                processes_of, set_up_organizations, settings_of)
 from testing_scripts.test_batching_stats import get_path
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9, 30))
@@ -122,8 +123,17 @@ def test_same_seed_gives_the_same_run_regardless_of_input_order(tmp_path):
 
 
 def test_duplicate_process_names_are_rejected():
-    with pytest.raises(ValueError):
-        SimulationConfig(one_organization([_batch_process("same"), _gateway_process("same")]), START, SEED)
+    with pytest.raises(ValueError, match=r"Process names must be unique, repeated: \['same'\]"):
+        run_multiprocess_simulation(SimulationConfig(one_organization([_batch_process("same"),
+                                                                       _gateway_process("same")]), START, SEED))
+
+
+def test_two_organizations_with_a_process_of_the_same_name_are_rejected():
+    # each organization's setup is fine on its own; the runner sees the clash in the engines it gets back
+    organizations = [Organization("Shop", [_batch_process("same")]),
+                     Organization("Partner", [_gateway_process("same")])]
+    with pytest.raises(ValueError, match=r"Process names must be unique, repeated: \['same'\]"):
+        run_multiprocess_simulation(SimulationConfig(organizations, START, SEED))
 
 
 def test_duplicate_organization_names_are_rejected():
@@ -151,66 +161,79 @@ def test_engine_offers_only_the_interface_methods():
 
 
 def _spec(name):
-    # validation never opens the files, so the paths don't need to exist
+    # checked before anything is built, so the paths don't need to exist
     return ProcessSpec(name, f"{name}.bpmn", f"{name}.json", 1)
 
 
-def test_config_rejects_a_process_missing_from_the_groups():
+def _scripted_run(names, groups=None, engines=None):
+    """A run of scripted engines with the given names (or the given engines), and the consumer groups: the
+    orchestrator checks the groups against the engines as the run starts."""
+    engines = engines or {name: ScriptedEngine(name) for name in names}
+    return run_multiprocess_simulation(SimulationConfig([], START, SEED, groups, extra_processes=list(engines)),
+                                       extra_engines=engines)
+
+
+def test_a_process_missing_from_the_groups_is_rejected():
     with pytest.raises(ValueError, match=r"\['Billing'\] are in no group"):
-        SimulationConfig(one_organization([_spec("Sales"), _spec("Billing")]), START, SEED, {"Sales": ["Sales"]})
+        _scripted_run(["Sales", "Billing"], {"Sales": ["Sales"]})
 
 
-def test_config_rejects_a_process_listed_in_two_groups():
+def test_a_process_listed_in_two_groups_is_rejected():
     with pytest.raises(ValueError, match="listed more than once"):
-        SimulationConfig(one_organization([_spec("Sales"), _spec("Billing")]), START, SEED,
-                         {"Sales": ["Sales"], "Billing": ["Billing"], "Everyone": ["Sales"]})
+        _scripted_run(["Sales", "Billing"], {"Sales": ["Sales"], "Billing": ["Billing"], "Everyone": ["Sales"]})
 
 
-def test_config_rejects_a_group_naming_an_unknown_process():
+def test_a_group_naming_an_unknown_process_is_rejected():
     with pytest.raises(ValueError, match=r"unknown processes \['Shipping'\]"):
-        SimulationConfig(one_organization([_spec("Sales")]), START, SEED, {"Sales": ["Sales", "Shipping"]})
+        _scripted_run(["Sales"], {"Sales": ["Sales", "Shipping"]})
 
 
-def test_config_puts_every_process_in_its_own_group_by_default():
-    config = SimulationConfig(one_organization([_spec("Sales"), _spec("Billing")]), START, SEED)
+def test_every_process_is_in_its_own_group_by_default():
+    # both warehouses get a copy of the order: two groups, not one
+    sales, tartu, tallinn = ScriptedEngine("Sales"), ScriptedEngine("Tartu"), ScriptedEngine("Tallinn")
+    sales.publish_at(START, "OrderPlaced")
+    for warehouse in (tartu, tallinn):
+        warehouse.consume("OrderPlaced", lambda message, now: Verdict.CLAIMED)
 
-    assert config.consumer_groups == {"Sales": ["Sales"], "Billing": ["Billing"]}
+    report = _scripted_run(None, engines={"Sales": sales, "Tartu": tartu, "Tallinn": tallinn})
+
+    assert sorted(group for _, group in report.copies) == ["Tallinn", "Tartu"]
 
 
-def test_config_accepts_processes_sharing_a_group():
+def test_processes_may_share_a_group():
     names = ["Sales", "Billing", "TartuWarehouse", "TallinnWarehouse"]
-    groups = {"Sales": ["Sales"], "Billing": ["Billing"], "Warehouses": ["TartuWarehouse", "TallinnWarehouse"]}
-
-    config = SimulationConfig(one_organization([_spec(name) for name in names]), START, SEED, groups)
-
-    assert config.consumer_groups == groups
+    _scripted_run(names, {"Sales": ["Sales"], "Billing": ["Billing"],
+                          "Warehouses": ["TartuWarehouse", "TallinnWarehouse"]})
 
 
 def test_a_group_across_two_organizations_routes_as_within_one():
     # the Order Routing example's Warehouses group: Shop's TartuWarehouse and Tallinn partner's TallinnWarehouse
     config = SimulationConfig.from_json("testing_scripts/assets/order_routing/simulation.json")
-    organization_of = {spec.name: organization.name for organization in config.organizations
+    organization_of = {spec.name: organization.name for organization in settings_of(config)
                        for spec in organization.processes}
     assert {organization_of[name] for name in config.consumer_groups["Warehouses"]} == {"Shop", "Tallinn partner"}
-    together = dataclasses.replace(config, organizations=one_organization(config.processes, config.catalogue))
+    together = dataclasses.replace(config, organizations=one_organization(processes_of(config), catalogues_of(config)))
 
     assert run_multiprocess_simulation(config).to_dict() == run_multiprocess_simulation(together).to_dict()
 
 
-def test_config_groups_may_name_the_extra_processes_it_declares():
-    groups = {"Sales": ["Sales"], "Warehouses": ["TartuWarehouse", "TallinnWarehouse"]}
+def test_groups_may_name_extra_engines_alongside_a_configured_process():
+    groups = {"batch": ["batch"], "Warehouses": ["TartuWarehouse", "TallinnWarehouse"]}
+    extra = {name: ScriptedEngine(name) for name in ("TartuWarehouse", "TallinnWarehouse")}
 
-    config = SimulationConfig(one_organization([_spec("Sales")]), START, SEED, groups,
-                              extra_processes=["TartuWarehouse", "TallinnWarehouse"])
-
-    assert config.consumer_groups == groups
+    run_multiprocess_simulation(SimulationConfig(one_organization([_batch_process("batch")]), START, SEED, groups,
+                                                 extra_processes=list(extra)), extra_engines=extra)
     with pytest.raises(ValueError, match=r"unknown processes \['TallinnWarehouse'\]"):
-        SimulationConfig(one_organization([_spec("Sales")]), START, SEED, groups, extra_processes=["TartuWarehouse"])
+        run_multiprocess_simulation(SimulationConfig(one_organization([_batch_process("batch")]), START, SEED, groups,
+                                                     extra_processes=["TartuWarehouse"]),
+                                    extra_engines={"TartuWarehouse": extra["TartuWarehouse"]})
 
 
-def test_config_rejects_an_extra_process_with_the_name_of_a_configured_one():
-    with pytest.raises(ValueError, match=r"repeated: \['Sales'\]"):
-        SimulationConfig(one_organization([_spec("Sales")]), START, SEED, extra_processes=["Sales"])
+def test_an_extra_engine_with_the_name_of_a_configured_process_is_rejected():
+    with pytest.raises(ValueError, match=r"repeated: \['batch'\]"):
+        run_multiprocess_simulation(SimulationConfig(one_organization([_batch_process("batch")]), START, SEED,
+                                                     extra_processes=["batch"]),
+                                    extra_engines={"batch": ScriptedEngine("batch")})
 
 
 @pytest.mark.parametrize("given", [{}, {"Billing": None, "Carrier": None}])
@@ -276,7 +299,7 @@ def test_config_file_missing_a_required_field_is_rejected(tmp_path):
                    "start_time": "2024-01-01T09:30:00+00:00"}, f)
 
     with pytest.raises(ValueError, match=r"Sales is missing \['json_path'\]"):
-        SimulationConfig.from_json(config_file)
+        set_up_organizations(SimulationConfig.from_json(config_file))
 
 
 def test_message_fields_set_by_the_orchestrator_start_empty():

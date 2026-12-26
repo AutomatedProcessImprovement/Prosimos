@@ -23,7 +23,7 @@ from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn, 
                                                                           consume, publish)
 from testing_scripts.multiprocess.messaging.test_quote_load_errors import QUOTE
 from testing_scripts.multiprocess.messaging.test_quote_settings import section as quote_section
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.orchestrator_settings import one_organization, set_up_organizations
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 OM_SALES = "testing_scripts/assets/order_management/sales.bpmn"
@@ -35,7 +35,7 @@ def _config_rejected(tmp_path, message, change, config=management_settings):
     change(data)
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match=message):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 # simulation.json
@@ -308,7 +308,7 @@ def test_object_attribute_is_no_key_of_a_references_quantity(tmp_path):
         data = json.loads(path.read_text())
         data["organizations"][0]["processes"][0]["references"][1]["quantity"] = {"object_attribute": "items"}
         path.write_text(json.dumps(data))
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_case_id_is_no_reserved_name_of_a_message(bpmn):
@@ -351,6 +351,7 @@ def test_a_pool_of_100000_passes_the_catalogue_check_well_under_a_second():
              for name in ("Sales", "Warehouse", "Packaging")]
 
     started = time.perf_counter()
-    checked_catalogue(one_organization(specs, {"customer": CataloguePool(100_000, ())}))
+    [organization] = one_organization(specs, {"customer": CataloguePool(100_000, ())})
+    checked_catalogue(organization)
 
     assert time.perf_counter() - started < 0.5

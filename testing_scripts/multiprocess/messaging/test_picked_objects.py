@@ -18,6 +18,7 @@ from prosimos.multiprocess.organization.catalogue.timetable import Timetable
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
 
 _REWORK = Path("testing_scripts/assets/quotes/rework_loop.bpmn").resolve()  # Start, then Make; a case an hour
 _WAREHOUSE = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn").resolve()  # an OrderPlaced starts a case
@@ -47,7 +48,7 @@ def _config(tmp_path, objects, references, *, bpmn=_REWORK, arrivals=2):
 
 def _engine(config):
     """Warehouse's engine, built as a run builds it."""
-    organization = config.organizations[0]
+    organization = settings_of(config)[0]
     [spec] = organization.processes
     drawn = drawn_catalogues(organization, config.seed)
     timetable = Timetable(organization.catalogue_changes, config.start_datetime, config.seed)
@@ -229,13 +230,15 @@ def test_a_run_logs_the_as_copy_and_no_slot(tmp_path):
 def test_the_keys_that_linked_a_reference_by_itself_are_unknown(tmp_path, key, value):
     with pytest.raises(ValueError, match=rf"references\[0\]: unknown key '{key}'; allowed: as, catalogue, pick, "
                                          r"quantity, with$"):
-        _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", key: value}])
+        set_up_organizations(_config(tmp_path, {"product": {}},
+                                     [{"catalogue": "product", "pick": "uniform", key: value}]))
 
 
 @pytest.mark.parametrize("as_name", [3, "", ["extra"]])
 def test_as_must_be_a_non_empty_string(tmp_path, as_name):
     with pytest.raises(ValueError, match=rf"references\[0\]: 'as' must be a non-empty string, got "):
-        _config(tmp_path, {"product": {}}, [{"catalogue": "product", "pick": "uniform", "as": as_name}])
+        set_up_organizations(_config(tmp_path, {"product": {}},
+                                     [{"catalogue": "product", "pick": "uniform", "as": as_name}]))
 
 
 def test_a_process_without_an_objects_section_cannot_have_references(tmp_path):

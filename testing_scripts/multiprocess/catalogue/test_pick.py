@@ -20,7 +20,8 @@ from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG as MANAGEMENT, order_management_config
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.orchestrator_settings import (one_organization, processes_of, set_up_organizations,
+                                                                settings_of)
 
 ASSETS = Path("testing_scripts/assets")
 LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
@@ -69,7 +70,7 @@ def test_order_management_picks_its_customer_and_sales_json_doesnt_draw_it(tmp_p
     with open(ASSETS / "order_management" / "sales.json") as file:
         assert "customer" not in {attribute["name"] for attribute in json.load(file)["case_attributes"]}
     config = order_management_config(100)
-    [shop] = config.organizations
+    [shop] = settings_of(config)
     sales, *others = shop.processes
     customer, products = sales.references
     assert customer.catalogue == "customer" and customer.pick == "uniform"
@@ -248,7 +249,7 @@ def test_weights_naming_unknown_ids_are_rejected(tmp_path):
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] weights name \['c99'\], which are no ids of "
                                          r"catalogue 'customer'"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_weights_on_a_pool_are_rejected(tmp_path):
@@ -256,7 +257,7 @@ def test_weights_on_a_pool_are_rejected(tmp_path):
                        references={"Sales": [{**CUSTOMER, "pick": {"weights": {"customer-1": 1}}}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] has weights on pool 'customer'"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 @pytest.mark.parametrize("size", [0, -5, "10", 2.5, None])
@@ -265,7 +266,7 @@ def test_a_pool_size_below_1_or_not_a_whole_number_is_rejected(tmp_path, size):
                        references={"Sales": [{**CUSTOMER, "pick": "uniform"}]})
 
     with pytest.raises(ValueError, match=r"catalogue 'customer': size must be a whole number of at least 1"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_a_catalogue_of_only_attributes_is_a_pool_without_a_size_and_is_rejected(tmp_path):
@@ -273,7 +274,7 @@ def test_a_catalogue_of_only_attributes_is_a_pool_without_a_size_and_is_rejected
                       references={"Sales": [{**CUSTOMER, "pick": "uniform"}]})
 
     with pytest.raises(ValueError, match=r"catalogue 'customer': size must be a whole number of at least 1, got None"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_pool_attributes_prosimos_cant_parse_are_rejected(tmp_path):
@@ -281,7 +282,7 @@ def test_pool_attributes_prosimos_cant_parse_are_rejected(tmp_path):
         {"name": "segment", "type": "discrete", "values": [{"key": "retail", "value": 0.5}]}]}}, references={})
 
     with pytest.raises(ValueError, match=r"catalogue 'customer': attributes\[0\]: .*probabilities' sum should be equal to 1"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 @pytest.mark.parametrize("pick", ["random", "new"])
@@ -290,14 +291,14 @@ def test_an_unknown_pick_is_rejected(tmp_path, pick):
 
     with pytest.raises(ValueError, match=r'processes\[0\].references\[0\] pick must be "uniform" or '
                                          r'\{"weights": \{id: weight, \.\.\.\}\}$'):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_weights_that_are_negative_or_all_zero_are_rejected(tmp_path):
     path = management(tmp_path, references={"Sales": [{**CUSTOMER, "pick": {"weights": {"c1": 0, "c2": 0}}}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] weights must be numbers of at least 0, not all 0"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 PRODUCTS = {"catalogue": "product", "pick": "uniform"}
@@ -330,7 +331,7 @@ def _product_pick(tmp_path, names, *other_references, attributes=None, process="
 def test_with_may_bring_an_attribute_named_object_id(tmp_path):
     config = SimulationConfig.from_json(_product_pick(tmp_path, ["object_id"], attributes={"object_id": "x"}))
 
-    assert [reference.with_attributes for process in config.processes for reference in process.references] == [
+    assert [reference.with_attributes for process in processes_of(config) for reference in process.references] == [
         (("object_id", "object_id"),)]
 
 
@@ -343,7 +344,7 @@ def test_with_naming_an_attribute_not_every_object_has_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] with names \['volume', 'colour'\], which not every object "
                                          r"of catalogue 'product' has"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_with_naming_an_attribute_a_pool_doesnt_draw_is_rejected(tmp_path):
@@ -353,7 +354,7 @@ def test_with_naming_an_attribute_a_pool_doesnt_draw_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] with names \['price'\], which not every object of "
                                          r"catalogue 'product' has"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 @pytest.mark.parametrize("names", [
@@ -367,7 +368,7 @@ def test_with_that_doesnt_map_names_to_an_attribute_or_a_function_of_one_is_reje
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] with must map attribute names to an attribute of the "
                                          r'picked object or to one function of one, \{"sum" \| "count" \| "min" \| '
                                          r'"max": <attribute>\}, got'):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rejected(tmp_path):
@@ -383,7 +384,7 @@ def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rej
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings price, which process Warehouse also draws in its "
                                          r"case_attributes"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_two_withs_bringing_the_same_attribute_to_a_process_are_rejected(tmp_path):
@@ -392,7 +393,7 @@ def test_two_withs_bringing_the_same_attribute_to_a_process_are_rejected(tmp_pat
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings weight, which another with also brings to process "
                                          rf"Warehouse; {WAREHOUSE}\[1\] brings weight, which another with"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 @pytest.mark.parametrize("process, index, name, verb, event", [
@@ -405,6 +406,6 @@ def test_bringing_an_attribute_the_process_sets_from_a_message_is_rejected(tmp_p
 
     with pytest.raises(ValueError, match=rf"processes\[{index}\].references\[0\] brings {name}, which process {process} "
                                          rf"also {verb} from a message \(consume entries at \['{event}'\]\)"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 

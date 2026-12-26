@@ -18,6 +18,7 @@ from testing_scripts.multiprocess.messaging.object_helpers import management_set
 from testing_scripts.multiprocess.messaging.claimed_values import history
 from testing_scripts.multiprocess.messaging.test_aggregate import WEIGHTS, aggregate_items, rejected, settings_with
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, START
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations
 
 # the examples of docs/catalogue.md: initial 5, over the values 476 and 99.99, and over none
 OVER_TWO = {"sum": 580.99, "count": 7, "min": 5, "max": 476}
@@ -86,13 +87,13 @@ SALES = r"processes\[0\].references\[1\]"
 @pytest.mark.parametrize("initial", ["5", True, None])
 def test_with_an_initial_that_isnt_a_number_is_rejected(tmp_path, initial):
     with pytest.raises(ValueError, match=rf"{SALES} with 'price' initial must be a number, got {initial!r}"):
-        _shop(tmp_path, {"sum": "price", "initial": initial})
+        set_up_organizations(_shop(tmp_path, {"sum": "price", "initial": initial}))
 
 
 def test_initial_on_a_plain_copy_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=rf"{SALES} with 'price' has initial but no function; initial is the first "
                                          r"value a sum, count, min or max works over, and a plain copy has none"):
-        _shop(tmp_path, {"initial": 5})
+        set_up_organizations(_shop(tmp_path, {"initial": 5}))
 
 
 # aggregate: a package collects items weighing 0.8, 2.1 and 1.2, the first starting it

@@ -21,7 +21,8 @@ from testing_scripts.multiprocess.catalogue.test_pick import (CUSTOMER, CUSTOMER
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, SALES, at_creation, sales_picking
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import START, at
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, processes_of,
+                                                                set_up_organizations)
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 PRICE = {obj["id"]: obj["attributes"]["price"] for obj in PRODUCTS_LIST}
@@ -42,11 +43,11 @@ def _brought(pick, catalogue, with_attributes):
 
 def test_a_plain_name_copies_the_attribute_and_may_rename_it(tmp_path):
     config = picking_loans(tmp_path, 200, RATED, "uniform")
-    [loans] = config.processes
+    [loans] = processes_of(config)
     reference = dataclasses.replace(loans.references[0], with_attributes=(("segment", "segment"), ("credit", "limit")))
     config = dataclasses.replace(config,
                                  organizations=one_organization([dataclasses.replace(loans, references=(reference,))],
-                                                                config.catalogue))
+                                                                catalogues_of(config)))
 
     _, log, _ = run(config, tmp_path)
 
@@ -137,7 +138,7 @@ def test_a_computed_with_doesnt_change_the_picks_or_the_rest_of_the_run(tmp_path
 
 
 def test_order_management_spells_its_with_as_an_object():
-    [warehouse] = [spec for spec in SimulationConfig.from_json(CONFIG).processes if spec.name == "Warehouse"]
+    [warehouse] = [spec for spec in processes_of(SimulationConfig.from_json(CONFIG)) if spec.name == "Warehouse"]
 
     with open(warehouse.json_path) as file:
         settings = json.load(file)
@@ -151,7 +152,8 @@ def test_order_management_spells_its_with_as_an_object():
 def test_a_plain_copy_on_a_list_pick_is_rejected(tmp_path):
     with pytest.raises(ValueError, match=rf"{SALES} copies \['price'\] on a pick with quantity; a list pick needs a "
                                          r'function over the picked objects, e.g. \{"sum": "price"\}'):
-        sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": 3, "with": {"price": "price", "total": {"sum": "price"}}})
+        set_up_organizations(sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": 3,
+                                                      "with": {"price": "price", "total": {"sum": "price"}}}))
 
 
 @pytest.mark.parametrize("function", ["sum", "min", "max"])
@@ -165,7 +167,7 @@ def test_a_sum_min_or_max_of_an_attribute_that_isnt_a_number_is_rejected(tmp_pat
 
     with pytest.raises(ValueError, match=rf"{SALES} with sums, or takes the min or max of, \['price'\], which not "
                                          r"every object of catalogue 'product' has as a number"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_a_count_of_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
@@ -188,7 +190,7 @@ def test_a_sum_of_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] with sums, or takes the min or max of, "
                                          r"\['segment'\], which not every object of catalogue 'customer' has as a number"):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_a_sum_of_a_pool_attribute_that_draws_numbers_is_allowed(tmp_path):
@@ -208,7 +210,7 @@ WEIGHT = {obj["id"]: obj["attributes"]["weight"] for obj in PRODUCTS_LIST}
 def product_orders(tmp_path, sent, changes=()):
     """Send one product per order to the example Warehouse, ten minutes apart."""
     config = SimulationConfig.from_json(CONFIG)
-    [warehouse] = [spec for spec in config.processes if spec.name == "Warehouse"]
+    [warehouse] = [spec for spec in processes_of(config) if spec.name == "Warehouse"]
     shop = Organization("Shop", [warehouse], {"product": PRODUCT_OBJECTS}, tuple(changes))
     picking = ScriptedEngine("Picking")
     for number, product in enumerate(sent):

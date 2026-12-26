@@ -142,6 +142,9 @@ class EngineReport:
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
+    # every object of its organization's catalogues one of its cases held, with each attribute value and the time it
+    # was set, from the start of the run to the engine's last event
+    catalogue_objects: List[CreatedObject] = field(default_factory=list)
     # every object joining one of its cases, in order, the order of each log row's event (see JoinedObject), and each
     # object type's link_events (None: every event); link_events is None for an engine that writes no events
     joined_objects: List[JoinedObject] = field(default_factory=list)

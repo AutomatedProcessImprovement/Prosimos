@@ -1,11 +1,14 @@
 """
 Reads one organization's settings, its processes, catalogues, catalogue changes, and catalogue access, from its own
 file or from its entry in a configuration that lists it inline (docs/orchestrator.md, "Configuration"). Paths are
-relative to the folder of the file they are in.
+relative to the folder of the file they are in. Whoever runs the organization knows only where its settings are
+(OrganizationFile, InlineOrganization); its setup reads them.
 """
 import json
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Any, Dict, Optional, Union
 
 import pytz
 
@@ -24,6 +27,46 @@ PROCESS_KEYS = {"name", "bpmn_path", "json_path", "arrivals", "references"}
 REFERENCE_KEYS = {"catalogue", "pick", "quantity", "with", "as"}
 CHANGE_KEYS = {"catalogue", "attribute", "every", "at", "multiply", "add", "set", "round", "objects"}
 OPERATIONS = ("multiply", "add", "set")
+
+
+@dataclass(frozen=True)
+class OrganizationFile:
+    """Where an organization's settings are: its own file."""
+
+    name: str
+    path: Path
+
+
+@dataclass(frozen=True)
+class InlineOrganization:
+    """Where an organization's settings are: data, its entry at where in the configuration file at path, as read."""
+
+    name: str
+    path: Path
+    where: str
+    data: Dict[str, Any]
+
+
+def read_settings(source: Union[OrganizationFile, InlineOrganization, Organization]) -> Organization:
+    """The organization's settings, from where source says they are; settings built in code are taken as they are."""
+    if isinstance(source, OrganizationFile):
+        return read_organization(source.name, source.path)
+    if isinstance(source, InlineOrganization):
+        _check_keys(source.path, source.where, source.data, {"name", *ORGANIZATION_FILE_KEYS})
+        if "processes" not in source.data:
+            raise ValueError(f"{source.path}: {source.where} is missing ['processes']")
+        return organization_from(source.path, source.where, source.name, source.data)
+    return source
+
+
+def place_of(source) -> Dict[str, Optional[Union[str, Path]]]:
+    """Where source's settings are, as checked_catalogue names it: the file, and the place in it."""
+    if isinstance(source, OrganizationFile):
+        return {"where": None, "path": source.path}
+    if isinstance(source, InlineOrganization):
+        # an inline organization's problems are named as they always were, by their place in the configuration
+        return {"where": source.where, "path": None}
+    return {"where": None, "path": None}
 
 
 def read_organization(name, path) -> Organization:

@@ -50,6 +50,17 @@ class Timetable:
         changes = self._changes_of(catalogue, attribute, object_id)
         return sorted({moment for moment, _, _ in self._moments(changes, after, until)})
 
+    def values_over(self, catalogue: str, object_id: str, attributes, start: datetime, end: datetime):
+        """A catalogue object's attributes as (attribute, value, time): their values at start, then at each change up
+        to end."""
+        written = [(attribute, self.value(catalogue, attribute, object_id, value, start), start)
+                   for attribute, value in attributes]
+        changed = [(moment, number, attribute, self.value(catalogue, attribute, object_id, value, moment))
+                   for number, (attribute, value) in enumerate(attributes)
+                   for moment in self.changed_at(catalogue, attribute, object_id, start, end)]
+        changed.sort(key=lambda found: found[:2])  # in time, and at one moment in the attributes' order
+        return written + [(attribute, value, moment) for moment, _, attribute, value in changed]
+
     def _amount(self, index, change, object_id, moment):
         """The change's amount for one object at one moment: its own, or drawn from its range."""
         if not isinstance(change.value, Between):

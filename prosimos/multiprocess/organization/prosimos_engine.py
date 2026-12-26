@@ -90,6 +90,9 @@ class ProsimosEngine(SimulationEngine):
                  picks: Tuple["Pick", ...] = (), *, organization=None,
                  catalogues=None, timetable=None):
         self._spec = spec
+        self._start = start_datetime
+        # its organization's catalogues as the run starts, and the timetable that changes them, for its final report
+        self._catalogues, self._timetable = catalogues or {}, timetable
         self._warnings: List[str] = []
         # (message, case id, element id, publish entry, when); the orchestrator stamps the message's id later
         self._published: List[Tuple[Message, int, str, PublishPoint, datetime]] = []
@@ -202,18 +205,30 @@ class ProsimosEngine(SimulationEngine):
             stalled = [StalledCase(parked_event.p_case, place, message_types, parked_event.enabled_datetime,
                                    *self._env.collected(parked_event))
                        for parked_event, place, message_types in self._env.stalled_waits()]
-            created_objects = []
+            created_objects, catalogue_objects = [], []
             if self._env.object_type_names:
                 for join in self._env.object_joins:
                     if join.how == "created":
                         obj = self._env.objects[join.id]
                         created_objects.append(CreatedObject(obj.object_type, obj.id, list(obj.attributes)))
+                catalogue_objects = self._held_catalogue_objects()
             self._claimed.extend(self._env.line_claims)  # an item that took a line claimed its quote or modify
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
         generators.give_back()  # the run is over for this engine: the caller gets its states back
         return EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
-                            dict(self._env._moved_quotes), created_objects=created_objects, **self._object_links())
+                            dict(self._env._moved_quotes), created_objects=created_objects,
+                            catalogue_objects=catalogue_objects, **self._object_links())
+
+    def _held_catalogue_objects(self):
+        """The objects of its organization's catalogues that its cases held, in the catalogues' order, with their
+        values from the start of the run to its last event."""
+        held = {(join.object_type, join.id) for join in self._env.object_joins}
+        end = max((completed for _, _, _, completed in self._env.logged_rows), default=self._start)
+        return [CreatedObject(name, obj.id, self._timetable.values_over(name, obj.id, obj.attributes, self._start, end)
+                              if self._timetable is not None else
+                              [(attribute, value, self._start) for attribute, value in obj.attributes])
+                for name, objects in self._catalogues.items() for obj in objects if (name, obj.id) in held]
 
     def _object_links(self):
         """What the OCEL output needs to link each event to the objects its case holds then."""

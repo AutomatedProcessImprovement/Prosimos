@@ -11,6 +11,7 @@ import pytz
 from prosimos.multiprocess.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -104,10 +105,11 @@ def test_a_quote_without_the_types_of_its_replies_stops_the_run():
         _run({"Tartu": {"iPhone": [START]}}, products=("iPhone",), accepted=None)
 
 
-def test_a_process_named_orchestrator_is_a_load_error():
+def test_a_process_named_orchestrator_is_rejected_as_the_run_starts():
     message = r"^A process can't be named orchestrator: the replies to quotes come from the orchestrator under that " \
               r"name$"
+    engines = {name: ScriptedEngine(name) for name in ("Sales", "orchestrator")}
     with pytest.raises(ValueError, match=message):
-        SimulationConfig([], START, extra_processes=["Sales", "orchestrator"])
+        run_multiprocess_simulation(SimulationConfig([], START, extra_processes=list(engines)), extra_engines=engines)
     with pytest.raises(ValueError, match=message):
         orchestrate({"orchestrator": ScriptedEngine("orchestrator")}, None, 1)

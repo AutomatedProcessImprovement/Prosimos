@@ -109,20 +109,24 @@ An organization's file holds its settings, and nothing about any other organizat
 }
 ```
 
-Each organization's setup gets what its own file gives. An organization may also still be written inline, with
-the fields of its file in its entry next to its `name`; the two forms can be mixed in one configuration.
+The runner keeps only each organization's `name` and `file`: it hands the file to the organization's setup, which
+reads and checks it and builds its engines, and gets back only the engines. An organization may also still be
+written inline, with the fields of its file in its entry next to its `name`; its setup reads that entry the same
+way. The two forms can be mixed in one configuration.
 
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
 Its OCEL objects are those of its `objects` section (see "Output" below).
 A process's `references` pick catalogue objects that join its cases' objects ([catalogue.md](catalogue.md)).
 
 File paths are relative to the folder of the file they are in: an organization's `file` to the configuration
-file's, a process's `bpmn_path` and `json_path` to its organization's file's. A configuration is rejected if
-organization or process names repeat, a process is named `orchestrator` (see "Quotes"), a process is in no group or
-in more than one, a group names a process that doesn't exist, or the catalogues and references break one of the
-rules listed in [catalogue.md](catalogue.md). In `load_balancing`, each entry names a consumer group with more than
-one member and has exactly one policy; a weighted policy gives every member, and only members, a weight that is a
-number of at least 0, not all 0, and a preferred one lists each member exactly once.
+file's, a process's `bpmn_path` and `json_path` to its organization's file's. A configuration is rejected when it
+is loaded if organization names repeat. Each organization's setup rejects its settings if its process names repeat
+or its catalogues and references break one of the rules listed in [catalogue.md](catalogue.md). When the run starts,
+the engines the setups returned are checked: the run is rejected if process names repeat across organizations (or
+with an extra engine), a process is named `orchestrator` (see "Quotes"), a process is in no group or in more than
+one, or a group names a process that doesn't exist. In `load_balancing`, each entry names a consumer group with more
+than one member and has exactly one policy; a weighted policy gives every member, and only members, a weight that is
+a number of at least 0, not all 0, and a preferred one lists each member exactly once.
 It is also rejected for a key it doesn't know, at the top level (a top-level `processes`, for example: processes
 belong to an organization), in an organization entry or an organization's file, a process entry, a catalogue (a
 listed object or a pool), a reference or its `pick`, since a misspelled key would otherwise be ignored and change
@@ -323,8 +327,9 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   ids. With `[]`, the event still appears and has no link to that type. A catalogue object that joins a case is written
   like the other catalogue objects.
 - **Relationships:** an object's links to other objects, from the `o2o` links of an `objects` section's types (see
-  above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue's
-  objects are written too, with all their attributes (see [catalogue.md](catalogue.md)).
+  above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue
+  objects a case held are written too, with all their attributes, as the engines that held them report them (see
+  [catalogue.md](catalogue.md)); one no case held isn't.
 - **Events:** one per task, i.e. per row of the merged log, with the activity as event type, the task's
   completion as time, and `resource`, `start_time` and `enable_time` as attributes; and one per case, element and
   moment a message end sent or took messages (see below). Each links the objects its case holds. Event ids (`e1`,
@@ -636,13 +641,15 @@ its items take in order, and returns a freed line's item to the shelf ([messagin
 event. It returns an `EngineReport` with the engine's stalled cases, the warnings it raised during the
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
 the message id, case id, element id, and the end's `activity`, `at`, and `enabled`),
-the objects it created (`created_objects`), the element id of each log row
+the objects it created (`created_objects`), the objects of its organization's catalogues its cases held, each
+attribute with its values from the start of the run to the engine's last event (`catalogue_objects`), the element id
+of each log row
 (`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
 of each log row's event among the events at its time (`logged_orders`), and each type's `link_events`,
 and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).
-The orchestrator adds the stalled cases
-and warnings to the run report, tagged with the process name, joins the records into `message_records`, uses the
-objects and rows for the OCEL output, and the moves for the broken promises.
+The runner adds the stalled cases
+and warnings to the run report, tagged with the process name, joins the records into `message_records`, and uses the
+objects and rows for the OCEL output; the orchestrator uses the moves for the broken promises.
 
 A Prosimos engine learns each message's id without any change to the interface: the orchestrator
 stamps the id on the very `Message` objects `step()` returned, and `deliver()` receives the stamped

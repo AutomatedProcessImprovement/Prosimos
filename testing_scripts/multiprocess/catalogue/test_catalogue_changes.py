@@ -19,6 +19,7 @@ from testing_scripts.multiprocess.catalogue.test_pick import run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
 from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
 from testing_scripts.multiprocess.messaging.test_collect import START, at
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
 
 DAY = timedelta(days=1)
 
@@ -130,7 +131,7 @@ def test_round_rounds_a_drawn_amount_after_the_draw():
 
 def _with_changes(config, *changes):
     """config, of one organization, with changes as its catalogue_changes."""
-    [organization] = config.organizations
+    [organization] = settings_of(config)
     return dataclasses.replace(config, organizations=[dataclasses.replace(organization, catalogue_changes=changes)])
 
 
@@ -259,7 +260,7 @@ def _rejected(tmp_path, change, message, partner=None, catalogues=None, referenc
     data["organizations"][0]["catalogue_changes"] = [change]
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match=message):
-        SimulationConfig.from_json(path)
+        set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_an_amount_between_two_numbers_is_read_as_a_range(tmp_path):
@@ -268,7 +269,7 @@ def test_an_amount_between_two_numbers_is_read_as_a_range(tmp_path):
     data["organizations"][0]["catalogue_changes"] = [{**CHANGE, "multiply": {"between": [1.03, 1.07]}, "round": 2}]
     path.write_text(json.dumps(data))
 
-    [change] = SimulationConfig.from_json(path).organizations[0].catalogue_changes
+    [change] = settings_of(SimulationConfig.from_json(path))[0].catalogue_changes
 
     assert (change.operation, change.value, change.round) == ("multiply", Between(1.03, 1.07), 2)
 
@@ -304,10 +305,10 @@ def test_a_malformed_change_is_rejected(tmp_path, change, message):
     _rejected(tmp_path, change, rf"{WHERE}(: | )?{message}")
 
 
-def test_a_change_of_another_organizations_catalogue_is_rejected(tmp_path):
-    # the Warehouse, now a partner's, takes Shop's products with it into Partner; Shop changes them
-    _rejected(tmp_path, CHANGE, rf"{WHERE} changes catalogue 'product' of organization Partner; an organization "
-                                r"changes its own catalogues",
+def test_a_change_of_another_organizations_catalogue_names_an_unknown_catalogue(tmp_path):
+    # the Warehouse, now a partner's, takes Shop's products with it into Partner; Shop's setup sees only its own
+    # catalogues
+    _rejected(tmp_path, CHANGE, rf"{WHERE} changes unknown catalogue 'product'",
               partner={"product": [{"id": "Kindle", "attributes": {"price": 129}}]},
               catalogues={"customer": [{"id": "c1"}]}, references={})
 
@@ -354,7 +355,7 @@ def test_set_on_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
                                                       "at": "2024-06-01T00:00:00+00:00", "set": "business"}]
     path.write_text(json.dumps(data))
 
-    [change] = SimulationConfig.from_json(path).organizations[0].catalogue_changes
+    [change] = settings_of(SimulationConfig.from_json(path))[0].catalogue_changes
 
     assert (change.operation, change.value, change.at.isoformat()) == ("set", "business", "2024-06-01T00:00:00+00:00")
 
