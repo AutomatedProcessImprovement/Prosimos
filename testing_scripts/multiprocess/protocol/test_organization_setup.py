@@ -9,11 +9,11 @@ import json
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.organization.catalogue.model import CatalogueObject
-from prosimos.organization.settings import Organization
-from prosimos.organization.setup import set_up
-from prosimos.simulation import runner
-from prosimos.simulation.config import SimulationConfig
+from prosimos.multiprocess.organization.catalogue.model import CatalogueObject
+from prosimos.multiprocess.organization.settings import Organization
+from prosimos.multiprocess.organization.setup import set_up
+from prosimos.multiprocess.runner import run
+from prosimos.multiprocess.runner.config import SimulationConfig
 
 ROUTING = "testing_scripts/assets/order_routing/simulation.json"
 MANAGEMENT = "testing_scripts/assets/order_management/simulation.json"
@@ -40,8 +40,8 @@ def test_the_runner_hands_each_setup_only_its_own_organization(monkeypatch, tmp_
         calls.append((args, kwargs))
         return set_up(*args, **kwargs)
 
-    monkeypatch.setattr(runner, "set_up", recording_set_up)
-    runner.run_multiprocess_simulation(config, str(tmp_path / "log.csv"))
+    monkeypatch.setattr(run, "set_up", recording_set_up)
+    run.run_multiprocess_simulation(config, str(tmp_path / "log.csv"))
 
     assert [(args[0], sorted(args[3])) for args, _ in calls] == [
         (config.organizations[0], ["Billing", "Sales", "TartuWarehouse"]),
@@ -82,7 +82,7 @@ def test_the_merged_log_lists_the_processes_columns_in_process_name_order_whiche
                                                 for spec in shop.processes])
     partner = dataclasses.replace(partner, processes=[with_column(spec, "shelf") for spec in partner.processes])
     log = tmp_path / "log.csv"
-    runner.run_multiprocess_simulation(dataclasses.replace(config, seed=1, organizations=[shop, partner]), str(log))
+    run.run_multiprocess_simulation(dataclasses.replace(config, seed=1, organizations=[shop, partner]), str(log))
 
     with open(log, newline="") as file:
         header = next(csv.reader(file))

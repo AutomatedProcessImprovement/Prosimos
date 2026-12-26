@@ -2,7 +2,7 @@ import hashlib
 import itertools
 from heapq import heappop, heappush
 
-from prosimos.orchestrator.protocol import CreatedObject, EngineReport, Message, SimulationEngine, Verdict
+from prosimos.multiprocess.orchestrator.protocol import CreatedObject, EngineReport, Message, SimulationEngine, Verdict
 
 
 def scripted_id(kind, label):

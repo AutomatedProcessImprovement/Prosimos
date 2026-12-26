@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from prosimos.messaging.engine.objects import ObjectJoin
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.messaging.engine.objects import ObjectJoin
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 BOX_1 = scripted_id("box", "1")

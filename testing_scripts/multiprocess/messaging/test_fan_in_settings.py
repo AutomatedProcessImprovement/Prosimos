@@ -7,8 +7,8 @@ from datetime import timedelta
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.model import PublishPoint
-from prosimos.messaging.parser.reading import parse_messages
+from prosimos.multiprocess.messaging.model import PublishPoint
+from prosimos.multiprocess.messaging.parser.reading import parse_messages
 from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn,  # noqa: F401 (bpmn is a fixture)
                                                                           consume, publish)
 

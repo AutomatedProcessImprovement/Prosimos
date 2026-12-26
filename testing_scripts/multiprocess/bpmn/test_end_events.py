@@ -13,10 +13,10 @@ import pytz
 from prosimos.control_flow_manager import TASK_TAGS, CustomDatetimeAndSeconds
 from prosimos.simulation_engine import run_simulation
 from prosimos.simulation_properties_parser import parse_simulation_model
-from prosimos.simulation.config import SimulationConfig
-from prosimos.organization.settings import ProcessSpec
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from prosimos.simulation_setup import SimDiffSetup
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 

@@ -6,9 +6,9 @@ fill up to max.
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.parser.reading import parse_messages
-from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.messaging.parser.reading import parse_messages
+from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.messaging.test_collect import at
 from testing_scripts.multiprocess.messaging.test_collect import settings_with

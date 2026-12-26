@@ -2,7 +2,7 @@
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.parser.reading import parse_messages
+from prosimos.multiprocess.messaging.parser.reading import parse_messages
 from testing_scripts.multiprocess.messaging.test_messaging_parser import bpmn  # noqa: F401 (a fixture)
 from testing_scripts.multiprocess.messaging.test_quote_settings import DECLARED, section
 

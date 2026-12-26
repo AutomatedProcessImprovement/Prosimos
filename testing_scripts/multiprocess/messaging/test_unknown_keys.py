@@ -11,13 +11,13 @@ import pytest
 import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.parser.objects import parse_objects
-from prosimos.messaging.parser.reading import parse_messages
-from prosimos.organization.catalogue.checks import checked_catalogue
-from prosimos.organization.catalogue.model import CataloguePool
-from prosimos.organization.prosimos_engine import load_process
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.config import SimulationConfig
+from prosimos.multiprocess.messaging.parser.objects import parse_objects
+from prosimos.multiprocess.messaging.parser.reading import parse_messages
+from prosimos.multiprocess.organization.catalogue.checks import checked_catalogue
+from prosimos.multiprocess.organization.catalogue.model import CataloguePool
+from prosimos.multiprocess.organization.prosimos_engine import load_process
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.config import SimulationConfig
 from testing_scripts.multiprocess.messaging.object_helpers import management_settings
 from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn,  # noqa: F401 (bpmn is a fixture)
                                                                           consume, publish)

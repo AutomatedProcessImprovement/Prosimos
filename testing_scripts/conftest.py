@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from prosimos.organization.random_generators import generators
+from prosimos.multiprocess.organization.random_generators import generators
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 LARGE_FILE_BYTES = 1_000_000

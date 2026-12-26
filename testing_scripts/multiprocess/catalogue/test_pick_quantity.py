@@ -9,10 +9,10 @@ from collections import Counter
 import pandas as pd
 import pytest
 
-from prosimos.organization.catalogue.model import QuantityFrom
-from prosimos.organization.catalogue.picks import Pick, picks_of
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.organization.catalogue.model import QuantityFrom
+from prosimos.multiprocess.organization.catalogue.picks import Pick, picks_of
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
@@ -119,7 +119,8 @@ def test_a_quantity_read_from_an_attribute_takes_the_value_drawn_for_the_same_ca
 
 def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(monkeypatch, tmp_path):
     warnings = []
-    monkeypatch.setattr("prosimos.organization.catalogue.picks.warning_logger.add_warning", warnings.append)
+    monkeypatch.setattr("prosimos.multiprocess.organization.catalogue.picks.warning_logger.add_warning",
+                        warnings.append)
     items = _Drawn("item_count", [2.5, -1])
     config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
     _, pick = picks_of(config.processes[0], config.seed, config.catalogue, timetable=None)

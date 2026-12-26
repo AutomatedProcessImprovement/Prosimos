@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.organization.prosimos_engine import load_process
+from prosimos.multiprocess.organization.prosimos_engine import load_process
 
 _WAREHOUSE = Path("testing_scripts/assets/order_management/warehouse.bpmn")
 _ITEM = {"created_by": "Start_Item", "quantity": {"list": "lines", "as": "line"},

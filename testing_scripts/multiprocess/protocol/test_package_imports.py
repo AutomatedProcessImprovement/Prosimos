@@ -1,11 +1,11 @@
 """
-Each package keeps to its role, so the orchestrator and the OCEL format could move to repositories of their own and
-each organization's side could run apart: prosimos/orchestrator/ imports nothing from the rest of Prosimos (no
-simulation engine, messaging, catalogue, or configuration reader) and talks to any engine through protocol.py;
-prosimos/ocel/ writes the records it is given and knows of the orchestrator only protocol.py; prosimos/organization/
-and prosimos/messaging/ reach the orchestrator only through protocol.py and never import the runner
-(prosimos/simulation/); messaging never imports organization; and the rest of Prosimos, the simulator itself, imports
-none of the orchestrator, the OCEL format, the organization's side, or the runner. Only the runner imports everything.
+Each package of the multi-process extension (prosimos/multiprocess/) keeps to its role, so the orchestrator and the
+OCEL format could move to repositories of their own and each organization's side could run apart: orchestrator/
+imports nothing from the rest of Prosimos (no simulation engine, messaging, catalogue, or configuration reader) and
+talks to any engine through protocol.py; ocel/ writes the records it is given and knows of the orchestrator only
+protocol.py; organization/ and messaging/ reach the orchestrator only through protocol.py and never import the
+runner (runner/); messaging never imports organization; and the rest of Prosimos, the simulator itself, imports none
+of the orchestrator, the OCEL format, the organization's side, or the runner. Only the runner imports everything.
 """
 import ast
 import subprocess
@@ -18,9 +18,10 @@ import pytest
 import prosimos
 
 ROOT = Path(prosimos.__file__).parent.parent
-ORCHESTRATOR, OCEL, ORGANIZATION = "prosimos.orchestrator", "prosimos.ocel", "prosimos.organization"
-MESSAGING, RUNNER, PROTOCOL = "prosimos.messaging", "prosimos.simulation", "prosimos.orchestrator.protocol"
-CORE = "prosimos"  # everything outside the packages above and the runner
+EXTENSION = "prosimos.multiprocess"
+ORCHESTRATOR, OCEL, ORGANIZATION = f"{EXTENSION}.orchestrator", f"{EXTENSION}.ocel", f"{EXTENSION}.organization"
+MESSAGING, RUNNER, PROTOCOL = f"{EXTENSION}.messaging", f"{EXTENSION}.runner", f"{EXTENSION}.orchestrator.protocol"
+CORE = "prosimos"  # everything outside the packages above
 # package -> (the modules of Prosimos outside it that it may import, those it may not even so); any package may
 # import protocol.py
 RULES = {
@@ -116,22 +117,22 @@ def test_the_rest_of_prosimos_imports_none_of_the_orchestrator_the_ocel_format_t
 
 @pytest.mark.parametrize("line", [
     "import prosimos.simulation_engine",
-    "from prosimos.messaging.model import ConsumePoint",
-    "from prosimos.simulation.config import SimulationConfig",
-    "from prosimos.organization import catalogue",
+    "from prosimos.multiprocess.messaging.model import ConsumePoint",
+    "from prosimos.multiprocess.runner.config import SimulationConfig",
+    "from prosimos.multiprocess.organization import catalogue",
     "from prosimos import simulation_setup",
-    "from .. import simulation_setup",
+    "from ... import simulation_setup",
     "from ..organization.settings import ProcessSpec",
-    "def later():\n    from prosimos.organization.catalogue.picks import Pick",
+    "def later():\n    from prosimos.multiprocess.organization.catalogue.picks import Pick",
 ])
 def test_the_check_sees_every_way_of_importing_from_outside_the_orchestrator(tmp_path, line):
-    (tmp_path / "run_loop.py").write_text(f"from prosimos.orchestrator.protocol import Message\n{line}\n")
+    (tmp_path / "run_loop.py").write_text(f"from prosimos.multiprocess.orchestrator.protocol import Message\n{line}\n")
     assert len(_imports_outside(tmp_path, ORCHESTRATOR)) == 1
 
 
 @pytest.mark.parametrize("line", [
-    "from prosimos.orchestrator.protocol import Message",
-    "from prosimos.orchestrator import protocol",
+    "from prosimos.multiprocess.orchestrator.protocol import Message",
+    "from prosimos.multiprocess.orchestrator import protocol",
     "from . import protocol",
     "from .quotes import QuoteBook",
     "import random\nimport numpy",
@@ -142,21 +143,22 @@ def test_the_check_lets_imports_inside_the_orchestrator_and_libraries_through(tm
 
 
 @pytest.mark.parametrize("line", [
-    "from prosimos.orchestrator.run_loop import RunReport",
-    "from prosimos.orchestrator import run_loop",
+    "from prosimos.multiprocess.orchestrator.run_loop import RunReport",
+    "from prosimos.multiprocess.orchestrator import run_loop",
     "from ..orchestrator.quotes import QuoteBook",
-    "from prosimos.simulation.config import SimulationConfig",
-    "from prosimos.organization.catalogue.model import CatalogueObject",
-    "from prosimos import simulation",
+    "from prosimos.multiprocess.runner.config import SimulationConfig",
+    "from prosimos.multiprocess.organization.catalogue.model import CatalogueObject",
+    "from prosimos.multiprocess import runner",
 ])
 def test_the_check_sees_the_ocel_package_import_more_than_the_protocol(tmp_path, line):
-    (tmp_path / "writer.py").write_text(f"from prosimos.orchestrator.protocol import JoinedObject\n{line}\n")
+    (tmp_path / "writer.py").write_text(f"from prosimos.multiprocess.orchestrator.protocol import JoinedObject\n"
+                                        f"{line}\n")
     assert len(_imports_outside(tmp_path, OCEL)) == 1
 
 
 @pytest.mark.parametrize("line", [
-    "from prosimos.orchestrator.protocol import JoinedObject",
-    "from prosimos.orchestrator import protocol",
+    "from prosimos.multiprocess.orchestrator.protocol import JoinedObject",
+    "from prosimos.multiprocess.orchestrator import protocol",
     "from ..orchestrator.protocol import JoinedObject",
     "from .writer import write_ocel",
     "import json\nimport pytz",
@@ -167,32 +169,32 @@ def test_the_check_lets_the_ocel_package_import_the_protocol(tmp_path, line):
 
 
 @pytest.mark.parametrize("package, line", [
-    (ORGANIZATION, "from prosimos.orchestrator.run_loop import orchestrate"),
-    (ORGANIZATION, "from prosimos.orchestrator import quotes"),
+    (ORGANIZATION, "from prosimos.multiprocess.orchestrator.run_loop import orchestrate"),
+    (ORGANIZATION, "from prosimos.multiprocess.orchestrator import quotes"),
     (ORGANIZATION, "from ..orchestrator.load_balancing import offer_order"),
-    (ORGANIZATION, "from prosimos.simulation.config import SimulationConfig"),
-    (ORGANIZATION, "from prosimos.simulation.output import MergedLog"),
-    (ORGANIZATION, "from prosimos import simulation"),
-    (MESSAGING, "from prosimos.organization.catalogue.picks import Pick"),
-    (MESSAGING, "from prosimos.organization import settings"),
+    (ORGANIZATION, "from prosimos.multiprocess.runner.config import SimulationConfig"),
+    (ORGANIZATION, "from prosimos.multiprocess.runner.output import MergedLog"),
+    (ORGANIZATION, "from prosimos.multiprocess import runner"),
+    (MESSAGING, "from prosimos.multiprocess.organization.catalogue.picks import Pick"),
+    (MESSAGING, "from prosimos.multiprocess.organization import settings"),
     (MESSAGING, "from ..organization.prosimos_engine import ProsimosEngine"),
-    (MESSAGING, "from prosimos.simulation.config import SimulationConfig"),
-    (MESSAGING, "from prosimos.orchestrator.quotes import QuoteBook"),
+    (MESSAGING, "from prosimos.multiprocess.runner.config import SimulationConfig"),
+    (MESSAGING, "from prosimos.multiprocess.orchestrator.quotes import QuoteBook"),
 ])
 def test_the_check_sees_the_engine_side_import_the_runner_or_the_orchestrator_beyond_the_protocol(tmp_path, package,
                                                                                                   line):
-    (tmp_path / "engine.py").write_text(f"from prosimos.orchestrator.protocol import Message\n{line}\n")
+    (tmp_path / "engine.py").write_text(f"from prosimos.multiprocess.orchestrator.protocol import Message\n{line}\n")
     assert len(_imports_outside(tmp_path, package)) == 1
 
 
 @pytest.mark.parametrize("package, line", [
-    (ORGANIZATION, "from prosimos.orchestrator.protocol import Message"),
+    (ORGANIZATION, "from prosimos.multiprocess.orchestrator.protocol import Message"),
     (ORGANIZATION, "from ..orchestrator import protocol"),
-    (ORGANIZATION, "from prosimos.messaging.model import ConsumePoint"),
+    (ORGANIZATION, "from prosimos.multiprocess.messaging.model import ConsumePoint"),
     (ORGANIZATION, "from prosimos.simulation_engine import SimBPMEnv"),
-    (ORGANIZATION, "from prosimos.ocel.writer import write_ocel"),
+    (ORGANIZATION, "from prosimos.multiprocess.ocel.writer import write_ocel"),
     (ORGANIZATION, "from .catalogue.picks import Pick"),
-    (MESSAGING, "from prosimos.orchestrator.protocol import Message"),
+    (MESSAGING, "from prosimos.multiprocess.orchestrator.protocol import Message"),
     (MESSAGING, "from prosimos.simulation_setup import SimDiffSetup"),
     (MESSAGING, "from .model import ConsumePoint"),
 ])
@@ -202,23 +204,26 @@ def test_the_check_lets_the_engine_side_import_prosimos_and_the_protocol(tmp_pat
 
 
 @pytest.mark.parametrize("line", [
-    "from prosimos.simulation.runner import run_engines",
-    "from .simulation import report",
-    "from prosimos.organization.setup import set_up",
-    "from prosimos.ocel.writer import write_ocel",
-    "from prosimos.orchestrator.run_loop import orchestrate",
-    "from prosimos import organization",
+    "from prosimos.multiprocess.runner.run import run_engines",
+    "from .multiprocess.runner import report",
+    "from prosimos.multiprocess.organization.setup import set_up",
+    "from prosimos.multiprocess.ocel.writer import write_ocel",
+    "from prosimos.multiprocess.orchestrator.run_loop import orchestrate",
+    "from prosimos.multiprocess import organization",
+    "from prosimos.multiprocess import runner",
 ])
 def test_the_check_sees_the_simulator_import_what_only_the_runner_may(tmp_path, line):
-    (tmp_path / "simulation_engine.py").write_text(f"from prosimos.messaging.model import ConsumePoint\n{line}\n")
+    (tmp_path / "simulation_engine.py").write_text(f"from prosimos.multiprocess.messaging.model import ConsumePoint\n"
+                                                   f"{line}\n")
     assert len(_imports_outside(tmp_path, CORE)) == 1
 
 
 @pytest.mark.parametrize("line", [
-    "from prosimos.messaging.model import ConsumePoint",
+    "from prosimos.multiprocess.messaging.model import ConsumePoint",
     "from prosimos.simulation_setup import SimDiffSetup",
     "from .simulation_setup import SimDiffSetup",
-    "from prosimos.orchestrator.protocol import Message",
+    "from prosimos.multiprocess import messaging",
+    "from prosimos.multiprocess.orchestrator.protocol import Message",
 ])
 def test_the_check_lets_the_simulator_import_itself_messaging_and_the_protocol(tmp_path, line):
     (tmp_path / "simulation_engine.py").write_text(f"{line}\n")
@@ -229,8 +234,8 @@ def test_the_orchestrator_runs_scripted_engines_with_nothing_else_of_prosimos_lo
     lines, loaded = _loaded_by("""
         from datetime import datetime, timezone
 
-        from prosimos.orchestrator.protocol import Message, Verdict
-        from prosimos.orchestrator.run_loop import orchestrate
+        from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
+        from prosimos.multiprocess.orchestrator.run_loop import orchestrate
         from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
         shop, warehouse = ScriptedEngine("Shop"), ScriptedEngine("Warehouse")
@@ -249,8 +254,8 @@ def test_an_ocel_file_is_written_from_records_with_nothing_else_of_prosimos_load
         import json
         from datetime import datetime, timezone
 
-        from prosimos.ocel.writer import OcelProcess, write_ocel
-        from prosimos.orchestrator.protocol import JoinedObject
+        from prosimos.multiprocess.ocel.writer import OcelProcess, write_ocel
+        from prosimos.multiprocess.orchestrator.protocol import JoinedObject
 
         at = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
         join = JoinedObject(0, "order", "Shop-order-4f5d0ddc", "Take_Order", at, 0)
@@ -270,8 +275,8 @@ def test_an_organization_sets_up_its_engines_with_nothing_of_the_runner_or_the_o
     lines, loaded = _loaded_by("""
         from datetime import datetime, timezone
 
-        from prosimos.organization.settings import Organization, ProcessSpec
-        from prosimos.organization.setup import set_up
+        from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
+        from prosimos.multiprocess.organization.setup import set_up
 
         assets = "testing_scripts/assets/order_routing"
         sales = ProcessSpec("Sales", f"{assets}/sales.bpmn", f"{assets}/sales.json", 5)

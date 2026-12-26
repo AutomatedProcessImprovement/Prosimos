@@ -13,10 +13,10 @@ import numpy as np
 import pytest
 import pytz
 
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from prosimos.simulation_engine import SimBPMEnv, run_simulation
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 

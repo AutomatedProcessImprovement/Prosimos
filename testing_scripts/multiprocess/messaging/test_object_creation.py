@@ -6,14 +6,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
-from prosimos.organization.catalogue.picks import drawn_catalogues
-from prosimos.organization.catalogue.timetable import Timetable
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import Organization, ProcessSpec
-from prosimos.simulation import runner
-from prosimos.simulation.config import SimulationConfig
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.catalogue.model import CatalogueChange, CatalogueObject, CataloguePool
+from prosimos.multiprocess.organization.catalogue.picks import drawn_catalogues
+from prosimos.multiprocess.organization.catalogue.timetable import Timetable
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
+from prosimos.multiprocess.runner import run
+from prosimos.multiprocess.runner.config import SimulationConfig
 
 _START = datetime(2024, 1, 1, 9, tzinfo=timezone.utc)
 _MODEL = Path("testing_scripts/assets/quotes/rework_loop.bpmn")
@@ -566,7 +566,7 @@ def test_adding_a_process_preserves_object_ids(tmp_path):
     def ids(names):
         specs = [ProcessSpec(name, str(_MODEL), str(path), 1) for name in names]
         config = SimulationConfig([Organization("Shop", specs)], _START, seed=1)
-        report = runner.run_multiprocess_simulation(config)
+        report = run.run_multiprocess_simulation(config)
         return [join.object_id for join in report.object_links["Warehouse"][0]]
 
     original = ids(["Warehouse"])

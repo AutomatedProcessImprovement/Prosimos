@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import pytz
 
-from prosimos.simulation.config import SimulationConfig
+from prosimos.multiprocess.runner.config import SimulationConfig
 
 ORDER_ROUTING = "testing_scripts/assets/order_routing/simulation.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))

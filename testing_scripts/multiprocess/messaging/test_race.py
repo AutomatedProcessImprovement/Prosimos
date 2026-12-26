@@ -10,10 +10,10 @@ import pytest
 import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestrator.protocol import Message, StalledCase, Verdict
-from prosimos.organization.prosimos_engine import ProsimosEngine, load_process
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Message, StalledCase, Verdict
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine, load_process
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.run import run_engines
 from prosimos.simulation_engine import run_simulation
 from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine

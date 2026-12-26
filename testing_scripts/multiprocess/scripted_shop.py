@@ -19,8 +19,8 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestrator.protocol import Message, Verdict
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 DAY = pytz.utc.localize(datetime(2024, 1, 1))

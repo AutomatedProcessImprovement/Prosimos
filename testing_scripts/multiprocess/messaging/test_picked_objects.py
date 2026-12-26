@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.engine.objects import ObjectJoin
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.catalogue.picks import drawn_catalogues, picks_of
-from prosimos.organization.catalogue.timetable import Timetable
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.messaging.engine.objects import ObjectJoin
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.catalogue.picks import drawn_catalogues, picks_of
+from prosimos.multiprocess.organization.catalogue.timetable import Timetable
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 
 _REWORK = Path("testing_scripts/assets/quotes/rework_loop.bpmn").resolve()  # Start, then Make; a case an hour
 _WAREHOUSE = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn").resolve()  # an OrderPlaced starts a case

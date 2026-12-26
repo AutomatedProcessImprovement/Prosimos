@@ -95,8 +95,8 @@ poetry run prosimos start-orchestration --config testing_scripts/assets/order_ro
 or from Python:
 
 ```python
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 
 config = SimulationConfig.from_json("testing_scripts/assets/order_routing/simulation.json")
 report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel_out_path="order_routing.json")

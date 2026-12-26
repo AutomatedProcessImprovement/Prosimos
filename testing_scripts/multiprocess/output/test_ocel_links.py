@@ -6,9 +6,9 @@ from datetime import datetime
 
 import pytz
 
-from prosimos.simulation.config import SimulationConfig
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.bpmn.test_end_events import _model
 from testing_scripts.multiprocess.output.test_message_events import collected_events
 from testing_scripts.multiprocess.orchestrator_settings import one_organization

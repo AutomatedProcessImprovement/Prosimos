@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.stock_reservation_runs import created, item_cases
 
 CONFIG = "testing_scripts/assets/stock_reservation/simulation.json"  # seed 1, 20 orders

@@ -3,7 +3,7 @@
 How Prosimos runs a case, and what that means for messaging. For developers changing the engine
 (`prosimos/simulation_engine.py`, `prosimos/control_flow_manager.py`) or the messaging code (the
 methods `SimBPMEnv` inherits from `EngineMessaging`, which combines one class per job from the files of
-`prosimos/messaging/engine/`). The user-facing behavior is described in [messaging.md](messaging.md) and
+`prosimos/multiprocess/messaging/engine/`). The user-facing behavior is described in [messaging.md](messaging.md) and
 [orchestrator.md](orchestrator.md).
 
 ## How a case moves
@@ -288,7 +288,7 @@ untouched.
 Each swap copies both states, about 70 µs in and out (most of it NumPy's `get_state` and
 `set_state`), which is more than many engine calls take themselves. So an engine's states stay in
 the global generators after its call, and are swapped only when another Prosimos engine is called
-(`generators` in `prosimos/organization/random_generators.py`). The caller's states come back when
+(`generators` in `prosimos/multiprocess/organization/random_generators.py`). The caller's states come back when
 an engine is built, when it finishes (`finish()`), and when one of its calls fails. Code that calls
 an engine itself, outside a run, ends with `finish()`. Anything else that draws from the global
 generators between two calls of an engine, such as another kind of engine in the same program,

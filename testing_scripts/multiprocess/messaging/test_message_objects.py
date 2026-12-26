@@ -9,11 +9,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.catalogue.model import CatalogueObject
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import Organization, ProcessSpec
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.catalogue.model import CatalogueObject
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_7 = scripted_id("item", "7")

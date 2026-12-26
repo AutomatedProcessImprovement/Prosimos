@@ -64,8 +64,8 @@ The summary uses `Sales-2` for the CSV pair `process=Sales`, `case_id=2`.
 The same configuration also runs from Python.
 
 ```python
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 
 config = SimulationConfig.from_json("testing_scripts/assets/order_routing/simulation.json")
 report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel_out_path="order_routing.json")
@@ -536,7 +536,7 @@ the groups ['Warehouses', 'Outlets'] subscribe to: a quote type must reach exact
 
 Everything the orchestrator may ask of an engine; nothing else crosses that boundary. It follows the
 Orchestrator Protocol (kept outside this repository). In code it is the `SimulationEngine` class in
-`prosimos/orchestrator/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
+`prosimos/multiprocess/orchestrator/protocol.py`, and `ProsimosEngine` implements it for a Prosimos simulation. To
 add another kind of engine, implement these nine methods.
 
 Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates

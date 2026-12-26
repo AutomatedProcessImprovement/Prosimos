@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.settings import ProcessSpec
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.settings import ProcessSpec
 
 _SETTINGS = TemporaryDirectory(prefix="messaging_tests_")
 _FOLDER = Path(_SETTINGS.name)

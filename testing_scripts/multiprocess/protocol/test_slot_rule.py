@@ -6,8 +6,8 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestrator.protocol import Line
-from prosimos.orchestrator.quotes import Plan, plan_lines
+from prosimos.multiprocess.orchestrator.protocol import Line
+from prosimos.multiprocess.orchestrator.quotes import Plan, plan_lines
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 

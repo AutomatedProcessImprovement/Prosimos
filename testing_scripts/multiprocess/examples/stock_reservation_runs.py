@@ -13,8 +13,8 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 
 EXAMPLE = "testing_scripts/assets/stock_reservation"
 BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL"

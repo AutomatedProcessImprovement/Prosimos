@@ -9,10 +9,10 @@ import pytest
 import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.messaging.model import ConditionTerm, ConsumePoint
-from prosimos.organization.prosimos_engine import load_process
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.config import SimulationConfig
+from prosimos.multiprocess.messaging.model import ConditionTerm, ConsumePoint
+from prosimos.multiprocess.organization.prosimos_engine import load_process
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.config import SimulationConfig
 
 ASSETS = "testing_scripts/assets/messaging"
 WAREHOUSE = f"{ASSETS}/tartu_warehouse.bpmn"  # message start -> Pack order -> throw Shipment -> end

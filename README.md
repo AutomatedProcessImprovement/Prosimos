@@ -64,8 +64,8 @@ JSON settings list which message events publish or wait for which messages. A co
 lists the organizations, each with its processes, and one command (`start-orchestration`, above) or one call runs them together:
 
 ```python
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_multiprocess_simulation
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 
 config = SimulationConfig.from_json("config.json")
 report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel_out_path="ocel.json")

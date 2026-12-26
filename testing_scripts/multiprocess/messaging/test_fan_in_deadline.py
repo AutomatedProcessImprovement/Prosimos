@@ -7,10 +7,10 @@ from datetime import timedelta
 
 import pytest
 
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.messaging.object_helpers import held, item_cases, items
 from testing_scripts.multiprocess.messaging.test_fan_in import ORDERS, START, _order_picked, _picked, _run, _specs
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine

@@ -7,13 +7,13 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from prosimos.orchestrator.protocol import Message
-from prosimos.organization.catalogue.picks import drawn_catalogues, picks_of
-from prosimos.organization.catalogue.timetable import Timetable
-from prosimos.organization.prosimos_engine import ProsimosEngine
-from prosimos.organization.settings import ProcessSpec
-from prosimos.simulation.config import SimulationConfig
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Message
+from prosimos.multiprocess.organization.catalogue.picks import drawn_catalogues, picks_of
+from prosimos.multiprocess.organization.catalogue.timetable import Timetable
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
+from prosimos.multiprocess.organization.settings import ProcessSpec
+from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_A = scripted_id("item", "a")

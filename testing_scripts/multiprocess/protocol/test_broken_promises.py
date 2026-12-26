@@ -9,8 +9,8 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
-from prosimos.simulation.runner import run_engines
+from prosimos.multiprocess.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
+from prosimos.multiprocess.runner.run import run_engines
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
