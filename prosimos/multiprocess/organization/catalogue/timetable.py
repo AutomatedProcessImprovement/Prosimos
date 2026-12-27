@@ -89,12 +89,16 @@ class Timetable:
 
 
 class CatalogueValues(dict):
-    """One attribute of a catalogue's objects: object id -> its value before any change; at(id, when): its value
-    then."""
+    """One attribute of a catalogue's objects: object id outside the organization -> its value before any change;
+    at(id, when): its value then. The timetable knows the objects by their short ids (inside), the ids of the
+    organization's settings."""
 
-    def __init__(self, values: Dict[str, Any], catalogue: str, attribute: str, timetable: Timetable):
+    def __init__(self, values: Dict[str, Any], catalogue: str, attribute: str, timetable: Timetable,
+                 inside: Optional[Dict[str, str]] = None):
         super().__init__(values)
         self.catalogue, self.attribute, self._timetable = catalogue, attribute, timetable
+        self._inside = inside or {}
 
     def at(self, object_id: str, when: datetime):
-        return self._timetable.value(self.catalogue, self.attribute, object_id, self[object_id], when)
+        return self._timetable.value(self.catalogue, self.attribute, self._inside.get(object_id, object_id),
+                                     self[object_id], when)

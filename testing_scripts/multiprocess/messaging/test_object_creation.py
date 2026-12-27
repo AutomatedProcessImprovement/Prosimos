@@ -317,8 +317,8 @@ def test_each_object_picks_its_own_catalogue_object_and_with_brings_its_values(t
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 20, "attributes": {
         "product": {"pick": "product", "with": {"price": "price"}}}}}, catalogues=_PRODUCTS)
     records = _run(engine)
-    prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
-    assert set(_picked(records)) == {"Kindle", "iPad", "iPhone"}
+    prices = {f"Shop-product-{obj.id}": dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
+    assert set(_picked(records)) == {"Shop-product-Kindle", "Shop-product-iPad", "Shop-product-iPhone"}
     assert all(row.values == {"product": row.values["product"], "price": prices[row.values["product"]]}
                for row in records.values())
 
@@ -326,7 +326,8 @@ def test_each_object_picks_its_own_catalogue_object_and_with_brings_its_values(t
 def test_a_pick_by_weights_only_takes_ids_with_a_weight(tmp_path):
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 10, "attributes": {
         "product": {"pick": "product", "how": {"weights": {"iPad": 1, "iPhone": 3}}}}}}, catalogues=_PRODUCTS)
-    assert set(_picked(_run(engine))) == {"iPad", "iPhone"}
+    # the weights name the short ids, as the process's settings do
+    assert set(_picked(_run(engine))) == {"Shop-product-iPad", "Shop-product-iPhone"}
 
 
 def test_a_pick_from_a_pool_is_uniform_over_its_ids_and_with_brings_their_drawn_values(tmp_path):
@@ -335,9 +336,9 @@ def test_a_pick_from_a_pool_is_uniform_over_its_ids_and_with_brings_their_drawn_
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "quantity": 20, "attributes": {
         "customer": {"pick": "customer", "with": {"segment": "segment"}}}}}, catalogues={"customer": pool})
     records = _run(engine)
-    segments = {obj.id: dict(obj.attributes)["segment"]
+    segments = {f"Shop-customer-{obj.id}": dict(obj.attributes)["segment"]
                 for obj in drawn_catalogues(Organization("Shop", [], {"customer": pool}), 1)["customer"]}
-    assert set(_picked(records, "customer")) == {"customer-1", "customer-2", "customer-3"}
+    assert set(_picked(records, "customer")) == {"Shop-customer-1", "Shop-customer-2", "Shop-customer-3"}
     assert all(row.values["segment"] == segments[row.values["customer"]] for row in records.values())
 
 
@@ -348,7 +349,7 @@ def test_with_brings_the_catalogue_value_valid_at_creation(tmp_path, minute, pri
     catalogues = {"product": [CatalogueObject("iPad", (("price", 799),))]}
     engine = _engine(tmp_path, {"item": {"created_by": "Make", "attributes": {
         "product": {"pick": "product", "with": {"price": "price"}}}}}, catalogues=catalogues, changes=[change])
-    assert [row.values for row in _run(engine).values()] == [{"product": "iPad", "price": price}]
+    assert [row.values for row in _run(engine).values()] == [{"product": "Shop-product-iPad", "price": price}]
 
 
 def test_a_copied_id_is_looked_up_in_its_catalogue(tmp_path):
@@ -408,7 +409,7 @@ def test_an_engine_whose_objects_use_catalogues_needs_them(tmp_path):
     path.write_text(json.dumps(settings))
     spec = ProcessSpec("Warehouse", str(_MODEL), str(path), 1)
     with pytest.raises(ValueError, match=r"Warehouse: its object types use catalogues \['product'\], so the engine "
-                                         r"needs its organization's catalogues and timetable"):
+                                         r"needs its organization, with its catalogues and timetable"):
         ProsimosEngine(spec, _START, seed=1, organization=Organization("Shop", [spec], _PRODUCTS))
 
 
@@ -495,7 +496,7 @@ def test_an_object_with_a_pick_and_with_and_an_of_value_keeps_its_with_values(tm
             "price": {"sum": "price", "of": "item"}}}}, catalogues=_PRODUCTS)
     records = _run(engine)
     order = _order(records)
-    prices = {obj.id: dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
+    prices = {f"Shop-product-{obj.id}": dict(obj.attributes)["price"] for obj in _PRODUCTS["product"]}
     items = sum(row.values["price"] for row in records.values() if row.object_type == "item")
     assert order.values == {"product": order.values["product"],
                                 "list_price": prices[order.values["product"]], "price": items}

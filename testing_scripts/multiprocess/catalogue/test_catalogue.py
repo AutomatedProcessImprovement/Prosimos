@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 import pytz
 
-from prosimos.multiprocess.organization.catalogue.model import CatalogueObject, Reference
+from prosimos.multiprocess.organization.catalogue.checks import checked_catalogue
+from prosimos.multiprocess.organization.catalogue.model import CataloguePool, CatalogueObject, Reference, outside_id
+from prosimos.multiprocess.organization.catalogue.picks import drawn_catalogues
 from prosimos.multiprocess.organization.settings import Organization, ProcessSpec
 from prosimos.multiprocess.organization.setup import set_up
 from prosimos.multiprocess.runner.config import SimulationConfig
@@ -44,7 +46,7 @@ def test_the_run_writes_every_customer_of_the_catalogue(order_management):
 
     customers = _of_type(ocel, "customer")
 
-    assert sorted(customers) == sorted(f"c{n}" for n in range(1, 16))
+    assert sorted(customers) == sorted(f"Shop-customer-c{n}" for n in range(1, 16))
     # without attributes
     assert all(customer["attributes"] == [] for customer in customers.values())
     assert {"name": "customer", "attributes": []} in ocel["objectTypes"]
@@ -119,9 +121,11 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
 
     picked = {name: {join.object_id for join in report.object_links[name][0] if join.object_type == "customer"}
               for name in ("Sales", "Returns")}
-    assert all(values and values <= {"c1", "c2", "c3"} for values in picked.values())
+    assert all(values and values <= {"Shop-customer-c1", "Shop-customer-c2", "Shop-customer-c3"}
+               for values in picked.values())
     # each customer is written once, linked from the objects of both processes
-    assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "customer") == ["c1", "c2", "c3"]
+    assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "customer") == [
+        "Shop-customer-c1", "Shop-customer-c2", "Shop-customer-c3"]
     assert {obj["type"] for obj in ocel["objects"]
             if any(link["qualifier"] == "placed by" for link in obj["relationships"])} == {"order", "return"}
 
@@ -186,12 +190,23 @@ def test_two_organizations_may_declare_catalogues_of_the_same_name(tmp_path):
     assert "p1" not in [obj.id for obj in shop["Sales"]._catalogues["customer"]]
 
 
-def test_duplicate_ids_are_rejected_across_all_catalogues(tmp_path):
-    path = management(tmp_path, catalogues={"customer": [{"id": "c1"}, {"id": "x"}], "product": [{"id": "x"}]},
-                       references={})
+def test_duplicate_ids_in_one_catalogue_are_rejected(tmp_path):
+    path = management(tmp_path, catalogues={"customer": [{"id": "c1"}, {"id": "x"}, {"id": "x"}],
+                                            "product": [{"id": "p1"}]}, references={})
 
-    with pytest.raises(ValueError, match=r"catalogue ids are repeated: \['x'\]"):
+    with pytest.raises(ValueError, match=r"catalogue 'customer': ids are repeated: \['x'\]"):
         set_up_organizations(SimulationConfig.from_json(path))
+
+
+def test_two_catalogues_of_one_organization_may_share_an_id_which_their_catalogues_tell_apart(tmp_path):
+    # two pools number their objects alike; outside Shop, each id carries its catalogue
+    shop = Organization("Shop", [], {"customer": CataloguePool(2), "supplier": CataloguePool(2)})
+
+    drawn = drawn_catalogues(shop, 1)
+
+    assert [obj.id for obj in drawn["customer"]] == [obj.id for obj in drawn["supplier"]] == ["1", "2"]
+    assert outside_id("Shop", "customer", "1") != outside_id("Shop", "supplier", "1")
+    checked_catalogue(shop)
 
 
 def test_a_catalogue_object_without_an_id_is_rejected(tmp_path):

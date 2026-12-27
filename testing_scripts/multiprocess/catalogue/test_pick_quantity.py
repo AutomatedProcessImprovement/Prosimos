@@ -17,7 +17,7 @@ from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, processes_of,
-                                                                set_up_organizations)
+                                                                set_up_organizations, settings_of)
 
 PRODUCT_PICK = {"catalogue": "product", "pick": "uniform", "as": "products"}
 SALES = r"processes\[0\].references\[1\]"
@@ -124,7 +124,8 @@ def test_a_quantity_attribute_without_a_whole_number_picks_one_with_one_warning(
                         warnings.append)
     items = _Drawn("item_count", [2.5, -1])
     config = sales_picking(tmp_path, {**PRODUCT_PICK, "quantity": {"case_attribute": "item_count"}})
-    _, pick = picks_of(processes_of(config)[0], config.seed, catalogues_of(config), timetable=None)
+    _, pick = picks_of(processes_of(config)[0], config.seed, catalogues_of(config), None,
+                       settings_of(config)[0].name)
     pick.read_quantity_from(items)
 
     picked = [(items.get_next_value(), pick.get_next_value())[1] for _ in range(2)]
@@ -148,7 +149,7 @@ def test_every_order_picks_as_many_products_as_it_has_items(picking_run):
     items, products = at_creation(log, "Sales", "item_count"), at_creation(log, "Sales", "products")
 
     assert len(products) == 100
-    ids = {product["id"] for product in PRODUCTS_LIST}
+    ids = {f"Organization-product-{product['id']}" for product in PRODUCTS_LIST}
     assert all(len(products[order]) == items[order] and set(products[order]) <= ids for order in products)
 
 

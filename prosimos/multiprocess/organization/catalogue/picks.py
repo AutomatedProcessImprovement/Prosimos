@@ -1,6 +1,7 @@
 """Picks, the values 'with' brings, and the catalogues' objects as the run starts and ends (docs/catalogue.md)."""
 from __future__ import annotations
 
+import dataclasses
 import random
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
@@ -10,7 +11,8 @@ from prosimos.case_attributes import CaseAttribute
 from prosimos.multiprocess.messaging.engine.values import aggregate_of
 from prosimos.multiprocess.messaging.parser.common import is_whole_number
 from prosimos.multiprocess.messaging.parser.objects import CopiedAttribute, PickedAttribute
-from prosimos.multiprocess.organization.catalogue.model import CatalogueObject, Computed, QuantityFrom, catalogue_ids
+from prosimos.multiprocess.organization.catalogue.model import (CatalogueObject, Computed, QuantityFrom, catalogue_ids,
+                                                                 outside_id)
 from prosimos.multiprocess.organization.catalogue.timetable import CatalogueValues, Timetable
 from prosimos.multiprocess.organization.random_generators import engine_random_states
 from prosimos.warning_logger import warning_logger
@@ -88,24 +90,31 @@ class Brought:
 
 
 def picks_of(spec: ProcessSpec, seed: Optional[int], catalogues: Dict[str, List[CatalogueObject]],
-             timetable: Timetable) -> List[Pick]:
-    """The picks of a process's references, and the values their 'with' brings, as timetable changes them."""
-    def values(reference, attribute):
-        return CatalogueValues({obj.id: dict(obj.attributes)[attribute] for obj in catalogues[reference.catalogue]},
-                                reference.catalogue, attribute, timetable)
-
+             timetable: Timetable, organization: str) -> List[Pick]:
+    """The picks of a process's references, and the values their 'with' brings, as timetable changes them. They
+    pick the objects' ids outside the organization (see outside_id); the weights name the short ones."""
     picks = []
     for reference in spec.references:
-        ids = [obj.id for obj in catalogues[reference.catalogue]]
-        weights = None if reference.pick == "uniform" else [dict(reference.pick).get(object_id, 0) for object_id in ids]
+        objects = catalogues[reference.catalogue]
+        ids = [outside_id(organization, reference.catalogue, obj.id) for obj in objects]
+        weights = (None if reference.pick == "uniform" else
+                   [dict(reference.pick).get(obj.id, 0) for obj in objects])
         description = f"the {reference.catalogue} pick (reference {reference.number + 1} of {spec.name})"
         pick = Pick(reference.picked_into, ids, weights, seed, spec.name, reference.quantity, description=description)
         picks.append(pick)
         for name, source in reference.with_attributes:
             function, attribute, initial = ((source.function, source.source, source.initial)
                                             if isinstance(source, Computed) else (None, source, None))
-            picks.append(Brought(name, pick, values(reference, attribute), function, initial, reference.catalogue))
+            picks.append(Brought(name, pick, _values(organization, reference.catalogue, objects, attribute, timetable),
+                                 function, initial, reference.catalogue))
     return picks
+
+
+def _values(organization, catalogue, objects, attribute, timetable) -> CatalogueValues:
+    """One attribute of a catalogue's objects, by their ids outside the organization."""
+    return CatalogueValues({outside_id(organization, catalogue, obj.id): dict(obj.attributes)[attribute]
+                            for obj in objects}, catalogue, attribute, timetable,
+                           {outside_id(organization, catalogue, obj.id): obj.id for obj in objects})
 
 
 def object_catalogues(object_types) -> Dict[str, set]:
@@ -119,13 +128,35 @@ def object_catalogues(object_types) -> Dict[str, set]:
     return used
 
 
-def object_catalogue_values(object_types, catalogues: Dict[str, List[CatalogueObject]], timetable: Timetable):
-    """catalogue name -> (its ids, attribute -> its values as the timetable changes them) of every catalogue a
-    process's object types use (see object_catalogues)."""
-    return {name: (tuple(obj.id for obj in catalogues[name]),
-                   {attribute: CatalogueValues({obj.id: dict(obj.attributes)[attribute] for obj in catalogues[name]},
-                                               name, attribute, timetable) for attribute in sorted(attributes)})
+def object_catalogue_values(object_types, catalogues: Dict[str, List[CatalogueObject]], timetable: Timetable,
+                            organization: str):
+    """catalogue name -> (its ids outside the organization, the id outside each of its objects' ids names, attribute ->
+    its values as the timetable changes them) of every catalogue a process's object types use (see
+    object_catalogues). A value looked up may name an object by either id: the one outside, as picks and other
+    processes of the organization give it, or the short one, as the organization's settings give it (a drawn case
+    attribute). Another organization's object, received in a message, has another organization's id outside, so it
+    never names one of these."""
+    return {name: (tuple(outside_id(organization, name, obj.id) for obj in catalogues[name]),
+                   {**{obj.id: outside_id(organization, name, obj.id) for obj in catalogues[name]},
+                    **{outside_id(organization, name, obj.id): outside_id(organization, name, obj.id)
+                       for obj in catalogues[name]}},
+                   {attribute: _values(organization, name, catalogues[name], attribute, timetable)
+                    for attribute in sorted(attributes)})
             for name, attributes in object_catalogues(object_types).items()}
+
+
+def with_outside_weights(object_types, organization: str):
+    """The object types, with the weights of their picks naming the objects' ids outside the organization, as the
+    engine picks them: a process's settings name the short ones."""
+    def outside(source):
+        if not isinstance(source, PickedAttribute) or source.how == "uniform":
+            return source
+        return dataclasses.replace(source, how=tuple((outside_id(organization, source.catalogue, object_id), weight)
+                                                     for object_id, weight in source.how))
+
+    return tuple(dataclasses.replace(object_type, attributes=tuple((name, outside(source))
+                                                                   for name, source in object_type.attributes))
+                 for object_type in object_types)
 
 
 def drawn_catalogues(organization: Organization, seed: Optional[int]) -> Dict[str, List[CatalogueObject]]:

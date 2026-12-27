@@ -14,6 +14,7 @@ import pytz
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.stock_reservation_runs import created, item_cases
+from testing_scripts.multiprocess.orchestrator_settings import short
 
 CONFIG = "testing_scripts/assets/stock_reservation/simulation.json"  # seed 1, 20 orders
 
@@ -58,8 +59,8 @@ def _order(report, case):
 
 
 def _asked(report, case):
-    """The quote and modify messages of the Sales case's order, by id: (time, products)."""
-    return {message.id: (message.time, [line.attributes["product"] for line in message.quote.lines])
+    """The quote and modify messages of the Sales case's order, by id: (time, products by their short ids)."""
+    return {message.id: (message.time, [short(line.attributes["product"]) for line in message.quote.lines])
             for message in report.published
             if message.source == "Sales" and message.type in ("ItemQuote", "QuoteModified")
             and message.attributes["order"] == _order(report, case)}
@@ -188,7 +189,8 @@ def test_a_change_writes_its_own_event_and_the_item_that_takes_its_added_line_is
     assert change["time"] == "2024-01-02T04:06:56.917503Z"  # Sales-9's
     [shelf] = events("On the shelf", made[("TartuWarehouse", 9)])
     assert (shelf["time"], sorted(links(shelf))) == ("2024-01-03T02:00:00.000000Z", sorted([
-        (made[("TartuWarehouse", 9)], "item"), ("MacBook", "product"), (_order(report, ("Sales", 6)), "reserved for")]))
+        (made[("TartuWarehouse", 9)], "item"), ("Shop-product-MacBook", "product"),
+        (_order(report, ("Sales", 6)), "reserved for")]))
 
 
 def test_an_order_contains_the_items_delivered_for_its_quote_and_its_change(run, ocel):

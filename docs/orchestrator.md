@@ -246,8 +246,8 @@ At a task's completion or an event's occurrence, the engine creates the types th
 Fixed, range, weighted, and case-attribute quantities determine the count. The engine reads the case attribute at
 creation time. An invalid count creates zero objects and gives one warning per type. A list quantity reads its case
 attribute at creation time too and creates one object per entry, in list order; each object gets its own entry as an
-attribute named after `as`, e.g. `product = "Kindle"`. An empty list creates no objects. A missing attribute, or a
-value that isn't a list, creates none and gives one warning per type.
+attribute named after `as`, e.g. `product = "Shop-product-Kindle"`. An empty list creates no objects. A missing
+attribute, or a value that isn't a list, creates none and gives one warning per type.
 Each case keeps its created ids in a list named after the type, which starts empty. A type marked `single` holds a
 plain id instead: its case attribute starts as `None` and holds the id once its object is created. A second object
 of a single type created in the same case, e.g. by its `created_by` in a loop, stops the run with an error naming the

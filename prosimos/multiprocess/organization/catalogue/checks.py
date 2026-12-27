@@ -56,10 +56,11 @@ def checked_catalogue(organization, where=None, path=None):
                 CaseAttribute(attribute["name"], attribute["type"], attribute["values"])
             except Exception as error:  # Prosimos's own messages, as for case_attributes
                 problems.append(f"catalogue {name!r}: attributes[{number}]: {type(error).__name__}: {error}")
-    ids = [object_id for name, entry in catalogue.items() for object_id in catalogue_ids(name, entry)]
-    repeated = sorted(object_id for object_id, times in Counter(ids).items() if times > 1)
-    if repeated:
-        problems.append(f"catalogue ids are repeated: {repeated}")
+    # an id is unique within its catalogue: outside the organization it carries the catalogue (see outside_id)
+    for name, entry in catalogue.items():
+        repeated = sorted(object_id for object_id, times in Counter(catalogue_ids(name, entry)).items() if times > 1)
+        if repeated:
+            problems.append(f"catalogue {name!r}: ids are repeated: {repeated}")
     problems.extend(_access_problems(at("catalogue_access"), organization))
     # catalogue name -> the processes that may name it
     allowed = {name: processes_allowed for name, processes_allowed in organization.catalogue_access.items()

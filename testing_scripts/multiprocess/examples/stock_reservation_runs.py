@@ -15,6 +15,7 @@ import pytz
 
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.orchestrator_settings import short
 
 EXAMPLE = "testing_scripts/assets/stock_reservation"
 BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -112,8 +113,8 @@ def item_cases(report):
 
 def messages(report, case):
     """The messages of the order of the Sales case, (process, case id), in time order: (time, type, what): the
-    products of a quote or modify, the ready_by or earliest of a reply, the warehouse and items (their cases) of a
-    Shipment, nothing for a cancel."""
+    products of a quote or modify (by their short ids), the ready_by or earliest of a reply, the warehouse and items
+    (their cases) of a Shipment, nothing for a cancel."""
     order, made_by = created(report, "Sales", "order")[case], item_cases(report)
     story = []
     for message in report.published:
@@ -124,7 +125,8 @@ def messages(report, case):
             story.append((message.time, message.type,
                           message.attributes.get("ready_by", message.attributes.get("earliest"))))
         elif message.source == "Sales" and message.attributes.get("order") == order:
-            products = [line.attributes["product"] for line in message.quote.lines] if message.quote.lines else None
+            products = ([short(line.attributes["product"]) for line in message.quote.lines] if message.quote.lines
+                        else None)
             story.append((message.time, message.type, products))
     return story
 

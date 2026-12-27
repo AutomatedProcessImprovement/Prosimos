@@ -55,7 +55,8 @@ class ObjectJoin:
 class ObjectCreation:
     tracks_objects = False  # whether the process has an objects section, whose events link the objects they hold
     object_type_names = ()
-    _object_catalogues = {}  # catalogue name -> (its ids, attribute -> values with at(id, when))
+    # catalogue name -> (its ids, the id each form of one names, attribute -> values with at(id, when))
+    _object_catalogues = {}
     single_type_names = frozenset()  # the types a case holds at most one of, as a plain id
     _reference_picks = ()  # (slot, catalogue, as name or None) of each reference that picks, in order
     _catalogue_types = frozenset()  # the organization's catalogues: their types' lists keep every unit
@@ -103,7 +104,8 @@ class ObjectCreation:
 
     def receive_object_catalogues(self, catalogues):
         """Takes the catalogues the object types use, once, when the engine is built: catalogue name -> (its ids,
-        attribute -> its values, whose at(id, when) is an object's value then)."""
+        which picks choose from, every form a looked-up value may name one of them in -> that id, attribute -> its
+        values, whose at(id, when) is an object's value then)."""
         self._object_catalogues = dict(catalogues)
 
     def create_objects_at(self, case_id, element_id, due, order):
@@ -301,7 +303,7 @@ class ObjectCreation:
             if isinstance(source, CaseAttribute):
                 attributes[name] = self._draw(source)
             elif isinstance(source, PickedAttribute):
-                ids, catalogue_values = self._object_catalogues[source.catalogue]
+                ids, _, catalogue_values = self._object_catalogues[source.catalogue]
                 if source.how == "uniform":
                     object_id = self._pick_rng.choice(ids)
                 else:
@@ -326,9 +328,10 @@ class ObjectCreation:
     def _looked_up(self, obj, name, source, value, case_id, when):
         """The values 'with' brings from the catalogue object a copied id names, as valid at when; none, with one
         warning per type and attribute, if the catalogue has no such id."""
-        ids, catalogue_values = self._object_catalogues[source.catalogue]
-        if isinstance(value, str) and value in ids:
-            return {target: catalogue_values[attribute].at(value, when) for target, attribute in source.with_attributes}
+        _, named, catalogue_values = self._object_catalogues[source.catalogue]
+        if isinstance(value, str) and value in named:
+            return {target: catalogue_values[attribute].at(named[value], when)
+                    for target, attribute in source.with_attributes}
         if (obj.name, name) not in self._warned_lookups:
             self._warned_lookups.add((obj.name, name))
             unset = ", ".join(target for target, _ in source.with_attributes)

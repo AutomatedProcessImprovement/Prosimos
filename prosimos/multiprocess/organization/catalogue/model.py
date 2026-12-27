@@ -91,8 +91,15 @@ class Reference:
         return f"references[{self.number}]"
 
 
+def outside_id(organization: str, catalogue: str, object_id: str) -> str:
+    """A catalogue object's id outside its organization: in its engines' logs, messages and final reports, and in the
+    combined OCEL file. Inside the organization's settings, its id stays the short one."""
+    return f"{organization}-{catalogue}-{object_id}"
+
+
 def catalogue_ids(name, entry) -> List[str]:
-    """The ids known when the run starts."""
+    """The ids known when the run starts: a pool's are its numbers, from 1; outside the organization they carry the
+    organization and the catalogue (see outside_id)."""
     if isinstance(entry, CataloguePool):
-        return [f"{name}-{number}" for number in range(1, entry.size + 1)] if isinstance(entry.size, int) else []
+        return [str(number) for number in range(1, entry.size + 1)] if isinstance(entry.size, int) else []
     return [obj.id for obj in entry]

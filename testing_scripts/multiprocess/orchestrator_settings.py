@@ -48,3 +48,10 @@ def catalogues_of(config):
 def set_up_organizations(config):
     """Sets up every organization of config, as a run does before it starts: each reads and checks its settings."""
     return [set_up(organization, config.start_datetime, config.seed) for organization in config.organizations]
+
+
+def short(object_id):
+    """A catalogue object's short id, as its organization's settings name it, from its id outside the organization;
+    fails if the id doesn't carry an organization and a catalogue."""
+    organization, catalogue, short_id = object_id.split("-", 2)
+    return short_id

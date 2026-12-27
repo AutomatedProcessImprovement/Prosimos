@@ -21,7 +21,7 @@ from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG as MANAGEMENT, order_management_config
 from testing_scripts.multiprocess.orchestrator_settings import (one_organization, processes_of, set_up_organizations,
-                                                                settings_of)
+                                                                settings_of, short)
 
 ASSETS = Path("testing_scripts/assets")
 LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
@@ -80,7 +80,7 @@ def test_order_management_picks_its_customer_and_sales_json_doesnt_draw_it(tmp_p
     report, log, _ = run(dataclasses.replace(config, organizations=[shop]), tmp_path)
 
     customers = picked_customers(report, "Sales")
-    assert len(customers) == 100 and set(customers.values()) <= {f"c{n}" for n in range(1, 16)}
+    assert len(customers) == 100 and set(customers.values()) <= {f"Shop-customer-c{n}" for n in range(1, 16)}
     assert len(set(customers.values())) > 10  # uniform over 15
     # a normal case attribute from then on: a column of the log, and copied to items by ProductOrdered
     sales = log[log["process"] == "Sales"]
@@ -104,8 +104,10 @@ def test_a_run_with_weights_picks_in_their_shares_and_never_an_id_left_out(tmp_p
 
     shares = Counter(picked_customers(report, "Loans").values())
 
-    assert set(shares) == {"c1", "c2", "c3"}  # c4 has no weight
-    assert abs(shares["c1"] / 1000 - 0.6) < 0.05 and abs(shares["c2"] / 1000 - 0.2) < 0.05
+    # the weights name the short ids, as the organization's settings do; the picks are the ids outside it
+    assert set(shares) == {"Organization-customer-c1", "Organization-customer-c2", "Organization-customer-c3"}
+    assert abs(shares["Organization-customer-c1"] / 1000 - 0.6) < 0.05
+    assert abs(shares["Organization-customer-c2"] / 1000 - 0.2) < 0.05
 
 
 # pools
@@ -125,7 +127,7 @@ def test_a_pool_of_1500_with_2000_cases_writes_only_the_picked_customers(pool_ru
 
     assert set(written) == picked
     assert 900 < len(picked) < 1300  # uniform: about 1500 * (1 - e^(-2000/1500)) = 1105 different customers
-    assert picked <= {f"customer-{number}" for number in range(1, 1501)}
+    assert picked <= {f"Organization-customer-{number}" for number in range(1, 1501)}
     for customer in written.values():
         attributes = {attribute["name"]: attribute["value"] for attribute in customer["attributes"]}
         assert attributes["segment"] in ("retail", "business") and 1000 <= attributes["credit_limit"] <= 9000
@@ -163,7 +165,7 @@ def test_the_pool_is_drawn_from_the_seed(tmp_path):
 
     assert pool == drawn()
     assert pool != drawn(seed=2)
-    assert [obj.id for obj in pool] == [f"customer-{number}" for number in range(1, 1501)]
+    assert [obj.id for obj in pool] == [str(number) for number in range(1, 1501)]
 
 
 def test_picking_doesnt_change_the_processs_other_draws(tmp_path):
@@ -185,7 +187,9 @@ def test_picking_doesnt_change_the_processs_other_draws(tmp_path):
     _, with_pick, _ = run(SimulationConfig(one_organization([spec], {"customer": THREE}), START, 1), tmp_path, "with")
     _, without, _ = run(SimulationConfig(one_organization([plain], {"customer": THREE}), START, 1), tmp_path, "without")
 
-    assert set(with_pick["buyer"]) == {"c1", "c2", "c3"} and "buyer" not in without
+    assert set(with_pick["buyer"]) == {"Organization-customer-c1", "Organization-customer-c2",
+                                       "Organization-customer-c3"}
+    assert "buyer" not in without
     assert set(without["size"]) == {"small", "large"}
     assert with_pick.drop(columns="buyer").equals(without)
 
@@ -210,10 +214,11 @@ def test_a_case_starts_with_the_attributes_with_names_of_the_object_it_picks(tmp
 
     rated = {obj.id: dict(obj.attributes) for obj in RATED}
     values = starting_values(log, "Loans")
-    assert {case["buyer"] for case in values.values()} == {"c1", "c2", "c3"}
-    assert all(case == {"buyer": case["buyer"], **rated[case["buyer"]]} for case in values.values())
+    assert {case["buyer"] for case in values.values()} == {"Organization-customer-c1", "Organization-customer-c2",
+                                                           "Organization-customer-c3"}
+    assert all(case == {"buyer": case["buyer"], **rated[short(case["buyer"])]} for case in values.values())
     # normal case values from then on: columns of the log and attributes of the case's OCEL object
-    assert all(rated[customer] == {"segment": segment, "limit": limit}
+    assert all(rated[short(customer)] == {"segment": segment, "limit": limit}
                for customer, segment, limit in zip(log["buyer"], log["segment"], log["limit"]))
     loans = [obj for obj in ocel["objects"] if obj["type"] == "loan"]
     assert {attribute["name"] for obj in loans for attribute in obj["attributes"]} == {"customer", "segment", "limit"}
@@ -254,7 +259,7 @@ def test_weights_naming_unknown_ids_are_rejected(tmp_path):
 
 def test_weights_on_a_pool_are_rejected(tmp_path):
     path = management(tmp_path, catalogues={"customer": {"size": 10}},
-                       references={"Sales": [{**CUSTOMER, "pick": {"weights": {"customer-1": 1}}}]})
+                       references={"Sales": [{**CUSTOMER, "pick": {"weights": {"1": 1}}}]})
 
     with pytest.raises(ValueError, match=r"processes\[0\].references\[0\] has weights on pool 'customer'"):
         set_up_organizations(SimulationConfig.from_json(path))

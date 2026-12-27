@@ -27,7 +27,8 @@ def set_up(source: Union[OrganizationFile, InlineOrganization, Organization], st
     checked_catalogue(organization, **place_of(source))
     catalogues = drawn_catalogues(organization, seed)
     timetable = Timetable(organization.catalogue_changes, start_datetime, seed)
-    picks = {spec.name: picks_of(spec, seed, catalogues, timetable) for spec in organization.processes}
+    picks = {spec.name: picks_of(spec, seed, catalogues, timetable, organization.name)
+             for spec in organization.processes}
     engines = {spec.name: ProsimosEngine(spec, start_datetime, log_writer_for and log_writer_for(spec.name), seed,
                                          tuple(picks[spec.name]), organization=organization, catalogues=catalogues,
                                          timetable=timetable)

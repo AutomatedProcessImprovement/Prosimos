@@ -72,8 +72,9 @@ its original id.
 
 ## The two catalogue forms
 
-A list gives explicit ids. A pool generates ids from the catalogue name and a number starting at 1.
-Both have fixed membership. Catalogue ids must be unique across catalogues.
+A list gives explicit ids. A pool numbers its objects from 1: its ids are `"1"`, `"2"`, and on, which outside the
+organization read `Shop-customer-1` and on (see "Ids outside the organization"). Both have fixed membership. Ids
+must be unique within a catalogue; two catalogues may share one, as two pools do.
 
 The catalogue's name (`customer` above) is the objects' OCEL type.
 
@@ -91,7 +92,8 @@ From `testing_scripts/assets/order_management/simulation.json`
 }
 ```
 
-- `id` (required): a non-empty string, the object's OCEL id.
+- `id` (required): a non-empty string, the object's id inside its organization; outside it, the id carries the
+  organization and the catalogue (see "Ids outside the organization").
 - `attributes` (optional): name → value, any JSON values, written as given.
 
 An object one of the cases held is written, with its attributes timed at the start of the run; one no case held
@@ -122,9 +124,9 @@ given, must be 1. Each reference draws into a slot of its own, which no log colu
 may pick from one catalogue, and `with` works over each reference's own picks.
 
 A catalogue's type keeps every id in its list, in the order they came, repeats included, whether picked or
-received in a message: a repeat is one unit more of the object, so two Kindles and an iPad give
-`["Kindle", "Kindle", "iPad"]`. The object still joins the case once. A single catalogue type may get the same id
-again, but another one stops the run.
+received in a message: a repeat is one unit more of the object, so in Shop two Kindles and an iPad give
+`["Shop-product-Kindle", "Shop-product-Kindle", "Shop-product-iPad"]`. The object still joins the case once. A
+single catalogue type may get the same id again, but another one stops the run.
 
 `as`, optional, also keeps a copy of a reference's own picks under a case attribute of that name, a log column, in
 the same shape: a list, or a plain id for a single type. It must be a non-empty string that names no object type.
@@ -166,10 +168,20 @@ From `testing_scripts/assets/stock_reservation/simulation.json`
 processes of one organization share its catalogues, and what one organization knows reaches another only in
 messages, copied under any name the receiver chooses. Each organization's setup reads only its own settings, so
 another organization's catalogue is an unknown catalogue to it. Each catalogue object is written once in the OCEL
-file, whichever processes link it. Catalogue ids are unique across an organization's catalogues. In Order
-Management, Sales picks the customers and the products, all in Shop's catalogues; the Warehouse receives each item's
-product in a message and looks up its weight and price in Shop's products through its `objects` section, with no
-reference.
+file, whichever processes link it. Ids are unique within a catalogue. In Order Management, Sales picks the
+customers and the products, all in Shop's catalogues; the Warehouse receives each item's product in a message and
+looks up its weight and price in Shop's products through its `objects` section, with no reference.
+
+**Ids outside the organization.** Inside an organization's settings, an object has its short id: pick weights,
+a catalogue change's `objects`, and values a process's settings draw and look up with `with` name it so. Outside
+the organization, an object's id is `<organization>-<catalogue>-<id>`, e.g. `Shop-customer-c1`: in the engines' log
+rows, in the messages they send, in their final reports, and in the OCEL file, where its type stays the catalogue's
+name. A pool's objects are `Shop-customer-1` and on. An engine adds the prefix to the objects it picks, so
+the ids leave it carrying their organization. A received id is kept as it is: a lookup with `with` finds one of the
+organization's own objects by either id, while another organization's object keeps that organization's id, so a
+partner's `c1` is never taken for the receiver's own `c1`; its lookup brings nothing, with one warning per type and
+attribute. Two organizations with a customer `c1` give two objects in the combined OCEL file,
+`Restaurant-customer-c1` and `Wolt-customer-c1`.
 
 ## Pick
 
@@ -405,8 +417,8 @@ process and case number recorded for the object's join in the engine, never the 
 ## Errors and warnings
 
 Each organization's setup checks its own catalogues, and its errors identify the process and reference by their
-positions in its file (or in its inline entry of the configuration). Check that catalogue ids are unique within the
-organization, pool sizes are positive integers and access lists name the organization's own processes. Weights must
+positions in its file (or in its inline entry of the configuration). Check that ids are unique within each catalogue,
+pool sizes are positive integers and access lists name the organization's own processes. Weights must
 name known ids and be nonnegative with a positive total.
 A variable quantity must read a declared case attribute. Names supplied by `with` must not conflict with a case
 attribute, a message copy target or another reference's values.
@@ -428,9 +440,7 @@ pick them.
 ## Limitations
 
 - **Organizations never share a catalogue:** what one knows reaches another in messages.
-- **Two organizations' catalogue objects with the same catalogue name and id** are one object in the combined OCEL
-  file, since nothing in it says whose they are.
-- **The organization isn't written in the OCEL output** yet: catalogue objects and the processes' objects don't
-  say whose they are.
+- **The organization isn't an attribute in the OCEL output** yet: a catalogue object says whose it is only in its
+  id, and the processes' objects don't say.
 - **Changes come only from the clock.** Changes caused by what processes do (picking an item lowers its stock)
   are outside the timetable.

@@ -17,7 +17,7 @@ from click.testing import CliRunner
 from cli.diff_res_bpsim import cli
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import settings_of
+from testing_scripts.multiprocess.orchestrator_settings import settings_of, short
 CONFIG = "testing_scripts/assets/order_management/simulation.json"  # 2,000 orders, 1,450 packing rounds; seed 1
 ORDERS = 100
 # enough rounds to pack every item: restocked items are picked up to a week after the last order
@@ -249,8 +249,8 @@ RISE_EVERY = timedelta(days=60)
 
 
 def _price_at(product, moment):
-    """A product's price at moment."""
-    price = PRODUCT_PRICE[product]
+    """A product's price at moment, by its id outside Shop."""
+    price = PRODUCT_PRICE[short(product)]
     for _ in range((moment - START) // RISE_EVERY):
         price = round(price * 1.03, 2)
     return price
@@ -333,7 +333,8 @@ def test_each_product_object_appears_once_and_each_pick_item_links_its_item_s_pr
     _, _, ocel_path = run
 
     ocel = _ocel(ocel_path)
-    assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "product") == sorted(PRODUCT_PRICE)
+    assert sorted(obj["id"] for obj in ocel["objects"] if obj["type"] == "product") == sorted(
+        f"Shop-product-{product}" for product in PRODUCT_PRICE)
     object_type = {obj["id"]: obj["type"] for obj in ocel["objects"]}
     product_of = {obj["id"]: _attributes(obj)["product"] for obj in ocel["objects"] if obj["type"] == "item"}
     picks = [event for event in ocel["events"] if event["type"] == "pick item"]

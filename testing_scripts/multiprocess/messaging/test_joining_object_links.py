@@ -124,13 +124,14 @@ def test_picked_objects_link_at_the_case_s_start(tmp_path):
     drawn = drawn_catalogues(organization, config.seed)
     timetable = Timetable(organization.catalogue_changes, config.start_datetime, config.seed)
     shop = ProsimosEngine(spec, config.start_datetime, seed=config.seed,
-                          picks=tuple(picks_of(spec, config.seed, drawn, timetable)), organization=organization,
+                          picks=tuple(picks_of(spec, config.seed, drawn, timetable, organization.name)),
+                          organization=organization,
                           catalogues=drawn, timetable=timetable)
     while shop.next_event_time() is not None:
         shop.step()
 
     # the second case's picks make the same link, which is made once
-    assert shop._env.o2o_links == [("p1", "c1", "bought by")]
+    assert shop._env.o2o_links == [("Shop-product-p1", "Shop-customer-c1", "bought by")]
 
 
 def test_an_object_created_from_a_list_entry_links_only_to_its_own_entry(tmp_path):

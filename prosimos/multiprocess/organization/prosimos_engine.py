@@ -14,8 +14,9 @@ from prosimos.multiprocess.orchestrator.protocol import (CreatedObject, EngineRe
                                                          MessageSide, Quote, QuoteKind, SimulationEngine, Slots,
                                                          StalledCase, Verdict)
 from prosimos.multiprocess.organization.catalogue.checks import check_object_catalogues, object_reference_names
-from prosimos.multiprocess.organization.catalogue.model import QuantityFrom
-from prosimos.multiprocess.organization.catalogue.picks import Brought, Pick, object_catalogue_values, object_catalogues
+from prosimos.multiprocess.organization.catalogue.model import QuantityFrom, outside_id
+from prosimos.multiprocess.organization.catalogue.picks import (Brought, Pick, object_catalogue_values,
+                                                                object_catalogues, with_outside_weights)
 from prosimos.multiprocess.organization.random_generators import engine_random_states, generators
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.simulation_engine import SimBPMEnv
@@ -62,7 +63,8 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
         picked, reference_names = object_reference_names(objects, process, organization, references)
         case_names = {attribute["name"] for attribute in settings.get("case_attributes", [])}
         check_held_object_types(objects, setup.messaging.consume, process, picked, case_names, reference_names)
-    setup.object_types = objects
+    # the engine picks the objects by their ids outside the organization (see outside_id)
+    setup.object_types = with_outside_weights(objects, organization.name) if organization else objects
     # (slot, catalogue, as name) of each reference, whose picks join the case at its start; the organization's
     # catalogues are the types whose lists keep every unit
     setup.reference_picks = tuple((reference.picked_into, reference.catalogue, reference.as_name)
@@ -93,6 +95,7 @@ class ProsimosEngine(SimulationEngine):
         self._start = start_datetime
         # its organization's catalogues as the run starts, and the timetable that changes them, for its final report
         self._catalogues, self._timetable = catalogues or {}, timetable
+        self._organization = organization.name if organization else None
         self._warnings: List[str] = []
         # (message, case id, element id, publish entry, when); the orchestrator stamps the message's id later
         self._published: List[Tuple[Message, int, str, PublishPoint, datetime]] = []
@@ -114,12 +117,12 @@ class ProsimosEngine(SimulationEngine):
                                                 if isinstance(pick, Brought)])
             # the catalogues its object types pick from or look ids up in, as the run starts, with their changes
             if sim_setup.object_types and object_catalogues(sim_setup.object_types):
-                if catalogues is None or timetable is None:
+                if catalogues is None or timetable is None or organization is None:
                     raise ValueError(f"{spec.name}: its object types use catalogues "
                                      f"{sorted(object_catalogues(sim_setup.object_types))}, so the engine needs its "
-                                     f"organization's catalogues and timetable")
+                                     f"organization, with its catalogues and timetable")
                 self._env.receive_object_catalogues(object_catalogue_values(sim_setup.object_types, catalogues,
-                                                                            timetable))
+                                                                            timetable, organization.name))
         # without a seed, what is set up next (the next engine, a catalogue, a pick) draws from the caller's states
         generators.give_back()
 
@@ -221,14 +224,16 @@ class ProsimosEngine(SimulationEngine):
                             catalogue_objects=catalogue_objects, **self._object_links())
 
     def _held_catalogue_objects(self):
-        """The objects of its organization's catalogues that its cases held, in the catalogues' order, with their
-        values from the start of the run to its last event."""
+        """The objects of its organization's catalogues that its cases held, in the catalogues' order, by their ids
+        outside the organization, with their values from the start of the run to its last event."""
         held = {(join.object_type, join.id) for join in self._env.object_joins}
         end = max((completed for _, _, _, completed in self._env.logged_rows), default=self._start)
-        return [CreatedObject(name, obj.id, self._timetable.values_over(name, obj.id, obj.attributes, self._start, end)
+        return [CreatedObject(name, outside_id(self._organization, name, obj.id),
+                              self._timetable.values_over(name, obj.id, obj.attributes, self._start, end)
                               if self._timetable is not None else
                               [(attribute, value, self._start) for attribute, value in obj.attributes])
-                for name, objects in self._catalogues.items() for obj in objects if (name, obj.id) in held]
+                for name, objects in self._catalogues.items() for obj in objects
+                if (name, outside_id(self._organization, name, obj.id)) in held]
 
     def _object_links(self):
         """What the OCEL output needs to link each event to the objects its case holds then."""

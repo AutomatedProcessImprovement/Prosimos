@@ -18,7 +18,7 @@ from prosimos.multiprocess.organization.catalogue.timetable import Timetable
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of, short
 
 _REWORK = Path("testing_scripts/assets/quotes/rework_loop.bpmn").resolve()  # Start, then Make; a case an hour
 _WAREHOUSE = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn").resolve()  # an OrderPlaced starts a case
@@ -53,7 +53,8 @@ def _engine(config):
     drawn = drawn_catalogues(organization, config.seed)
     timetable = Timetable(organization.catalogue_changes, config.start_datetime, config.seed)
     return ProsimosEngine(spec, config.start_datetime, seed=config.seed,
-                          picks=tuple(picks_of(spec, config.seed, drawn, timetable)), organization=organization,
+                          picks=tuple(picks_of(spec, config.seed, drawn, timetable, organization.name)),
+                          organization=organization,
                           catalogues=drawn, timetable=timetable)
 
 
@@ -73,7 +74,7 @@ def test_a_single_customer_is_its_plain_id_and_joins_at_the_case_arrival(tmp_pat
     engine = _engine(config)
     values = _run(engine)
 
-    segments = {"c1": "retail", "c2": "business"}
+    segments = {"Shop-customer-c1": "retail", "Shop-customer-c2": "business"}
     for case in range(2):
         assert values[case]["customer"] in segments
         assert values[case]["segment"] == segments[values[case]["customer"]]
@@ -90,7 +91,7 @@ def test_a_list_of_three_products_joins_in_order_and_with_works_as_before(tmp_pa
     products = _run(engine)[0]["product"]
 
     assert len(products) == 3 and len(set(products)) == 3
-    assert _run(engine)[0]["price"] == sum(10 * int(product[1:]) for product in products)
+    assert _run(engine)[0]["price"] == sum(10 * int(short(product)[1:]) for product in products)
     assert _joins(engine) == [(0, "product", product, "picked") for product in products]
 
 
@@ -105,8 +106,8 @@ def test_two_references_to_one_catalogue_both_join_its_list_and_only_one_keeps_i
     [addition] = values["addition"]
     assert values["product"][-1] == addition and len(values["product"]) == 3
     # each with reads its own reference's picks
-    assert values["price"] == sum(10 * int(product[1:]) for product in values["product"][:2])
-    assert values["addition_price"] == 10 * int(addition[1:])
+    assert values["price"] == sum(10 * int(short(product)[1:]) for product in values["product"][:2])
+    assert values["addition_price"] == 10 * int(short(addition)[1:])
     assert _joins(engine) == [(0, "product", product, "picked") for product in values["product"]]
 
 
@@ -117,8 +118,9 @@ def test_an_object_picked_several_times_is_kept_each_time_and_joins_once(tmp_pat
     engine = _engine(config)
     values = _run(engine)[0]
 
-    assert (values["gift"], values["extra"]) == (["card", "card", "card"], ["card"])
-    assert _joins(engine) == [(0, "gift", "card", "picked")]
+    card = "Shop-gift-card"
+    assert (values["gift"], values["extra"]) == ([card, card, card], [card])
+    assert _joins(engine) == [(0, "gift", card, "picked")]
 
 
 def test_two_references_to_one_catalogue_without_as_both_join(tmp_path):
@@ -129,8 +131,8 @@ def test_two_references_to_one_catalogue_without_as_both_join(tmp_path):
     values = _run(engine)[0]
 
     assert len(values["product"]) == 3
-    assert values["price"] == sum(10 * int(product[1:]) for product in values["product"][:2])
-    assert values["extra_price"] == 10 * int(values["product"][2][1:])
+    assert values["price"] == sum(10 * int(short(product)[1:]) for product in values["product"][:2])
+    assert values["extra_price"] == 10 * int(short(values["product"][2])[1:])
     # the slots the references drew into are gone once their ids joined
     assert not [name for name in values if name.startswith("references[")]
     assert _joins(engine) == [(0, "product", product, "picked") for product in dict.fromkeys(values["product"])]
@@ -141,7 +143,7 @@ def test_as_keeps_a_single_types_pick_as_a_plain_id(tmp_path):
                      [{"catalogue": "customer", "pick": "uniform", "quantity": 1, "as": "buyer"}], arrivals=1)
     values = _run(_engine(config))[0]
 
-    assert values["customer"] in {"c1", "c2"} and values["buyer"] == values["customer"]
+    assert values["customer"] in {"Shop-customer-c1", "Shop-customer-c2"} and values["buyer"] == values["customer"]
 
 
 def test_a_message_start_joins_its_picks_at_its_start_event(tmp_path):
@@ -151,7 +153,7 @@ def test_a_message_start_joins_its_picks_at_its_start_event(tmp_path):
     engine.deliver(Message("OrderPlaced", {"order": "o1", "city": "Tartu"}, "m1", "Sales"), config.start_datetime)
     values = _run(engine)[0]
 
-    assert values["customer"] in {"c1", "c2"}
+    assert values["customer"] in {"Shop-customer-c1", "Shop-customer-c2"}
     assert engine._env.object_joins == [ObjectJoin(0, "customer", values["customer"], "Start_Order",
                                                    config.start_datetime, "picked")]
 
@@ -179,11 +181,12 @@ def test_a_message_start_that_also_receives_the_type_joins_the_picks_after_the_r
 
 
 def test_an_object_both_received_and_picked_is_in_the_list_each_time_and_joins_once(tmp_path):
-    # one gift only, picked three times, after a message with a note and it
-    engine, gifts = _receiving_start(tmp_path, "gift", ["note", "card"])
+    # one gift only, picked three times, after a message with a note and it, as another process of Shop sends it
+    card = "Shop-gift-card"
+    engine, gifts = _receiving_start(tmp_path, "gift", ["note", card])
 
-    assert gifts == ["note", "card", "card", "card", "card"]
-    assert _joins(engine) == [(0, "gift", "note", "received"), (0, "gift", "card", "received")]
+    assert gifts == ["note", card, card, card, card]
+    assert _joins(engine) == [(0, "gift", "note", "received"), (0, "gift", card, "received")]
 
 
 def _receiving(tmp_path, objects, received):

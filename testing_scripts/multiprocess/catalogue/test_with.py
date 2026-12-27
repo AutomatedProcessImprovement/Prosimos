@@ -22,7 +22,7 @@ from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PI
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.messaging.test_collect import START, at
 from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, processes_of,
-                                                                set_up_organizations)
+                                                                set_up_organizations, short)
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 PRICE = {obj["id"]: obj["attributes"]["price"] for obj in PRODUCTS_LIST}
@@ -54,8 +54,8 @@ def test_a_plain_name_copies_the_attribute_and_may_rename_it(tmp_path):
     rated = {obj.id: dict(obj.attributes) for obj in RATED}
     values = starting_values(log, "Loans").values()
     assert len(values) == 200
-    assert all(case["segment"] == rated[case["buyer"]]["segment"]
-               and case["credit"] == rated[case["buyer"]]["limit"] and "limit" not in case for case in values)
+    assert all(case["segment"] == rated[short(case["buyer"])]["segment"]
+               and case["credit"] == rated[short(case["buyer"])]["limit"] and "limit" not in case for case in values)
 
 
 # functions
@@ -122,8 +122,8 @@ def test_every_order_starts_with_the_sum_of_its_products_prices(priced_run):
 
     assert len(products) == 100
     assert any(len(set(picked)) < len(picked) for picked in products.values())  # some order repeats a product
-    assert all(prices[order] == pytest.approx(sum(PRICE[product] for product in products[order]))
-               and dearest[order] == max(PRICE[product] for product in products[order]) for order in products)
+    assert all(prices[order] == pytest.approx(sum(PRICE[short(product)] for product in products[order]))
+               and dearest[order] == max(PRICE[short(product)] for product in products[order]) for order in products)
     # a normal case value from then on: a column of the log
     sales = log[log["process"] == "Sales"]
     assert all(value == pytest.approx(prices[case]) for case, value in zip(sales["case_id"], sales["price"]))
@@ -242,6 +242,18 @@ def test_an_item_started_by_a_message_naming_its_product_gets_its_weight_and_pri
     assert all({(value["name"], value["value"]) for value in objects[item]["attributes"]} ==
                {("product", values["product"]), ("weight", WEIGHT[values["product"]]), ("price", PRICE[values["product"]])}
                for item, (values, _) in items.items())
+
+
+def test_a_received_catalogue_id_stays_the_senders_and_brings_none_of_the_receivers_values(tmp_path):
+    # Picking, outside Shop, sends a partner's Kindle, then Shop's: only Shop's is one of Shop's products
+    report = product_orders(tmp_path, ["Partner-product-Kindle", "Shop-product-Kindle"])
+
+    items = sorted(list(values.items()) for values, _ in created(report, "item").values())
+    assert items == [[("product", "Partner-product-Kindle")],
+                     [("product", "Shop-product-Kindle"), ("weight", WEIGHT["Kindle"]), ("price", PRICE["Kindle"])]]
+    assert [warning for warning in report.engine_reports["Warehouse"].warnings if "not in catalogue" in warning] == [
+        "case 0 at Start_Item: product is 'Partner-product-Kindle', which is not in catalogue product; the item's "
+        "weight, price are left unset"]
 
 
 def test_a_drawn_value_brings_its_object_attributes_at_creation(tmp_path):

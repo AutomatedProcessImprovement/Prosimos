@@ -181,7 +181,10 @@ and **is a** product (`"o2o": {"product": {"qualifier": "is a"}, "order": {"qual
 and each package **contains** its items (`"o2o": {"item": {"qualifier": "contains"}}` on the package).
 
 The three processes form one organization, Shop, whose two catalogues they share. Customers have no events of
-their own, so they come from a catalogue: 15 customers, c1 to c15, without attributes. A reference of Sales picks
+their own, so they come from a catalogue: 15 customers, c1 to c15, without attributes. Outside Shop, in the log,
+the messages, and the OCEL file, their ids carry the organization and the catalogue, `Shop-customer-c1` to
+`Shop-customer-c15`, and the products' ids likewise, e.g. `Shop-product-Kindle` ([catalogue.md](catalogue.md),
+"Ids outside the organization"). A reference of Sales picks
 the customer when an order is created (`{"catalogue": "customer", "pick": "uniform"}`; `sales.json` doesn't draw
 it). Since `ProductOrdered` carries the picked `customer`, `sales.json` only runs inside this configuration, not on
 its own. Products come from Shop's other catalogue: 20, each with its `weight` and `price`. A second reference of

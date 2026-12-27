@@ -19,7 +19,7 @@ from testing_scripts.multiprocess.catalogue.test_pick import run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
 from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
 from testing_scripts.multiprocess.messaging.test_collect import START, at
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
+from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of, short
 
 DAY = timedelta(days=1)
 
@@ -159,7 +159,8 @@ def test_a_pick_reads_the_values_valid_when_the_case_is_created(price_rise):
     rises = {order: (created[order] - start) // (3 * DAY) for order in products}
 
     assert len(set(rises.values())) > 3  # orders placed between several rises
-    assert all(prices[order] == pytest.approx(sum(PRICE[product] for product in products[order]) * 1.1 ** rises[order])
+    assert all(prices[order] == pytest.approx(sum(PRICE[short(product)] for product in products[order])
+                                              * 1.1 ** rises[order])
                for order in products)
 
 
@@ -229,7 +230,7 @@ def test_the_ocel_file_has_a_timed_value_at_every_change_up_to_the_end_of_the_ru
     assert rises > 3 and len(prices) == len(PRICE)
     for product, timed in prices.items():
         assert [time for _, time in timed] == [start + rise * 3 * DAY for rise in range(rises + 1)]
-        assert [value for value, _ in timed] == pytest.approx([PRICE[product] * 1.1 ** rise
+        assert [value for value, _ in timed] == pytest.approx([PRICE[short(product)] * 1.1 ** rise
                                                                for rise in range(rises + 1)])
 
 
@@ -242,8 +243,9 @@ def test_changes_at_one_moment_give_one_timed_value_and_changes_after_the_run_no
 
     prices = _timed(ocel, "product", "price")
 
-    assert prices["Kindle"] == [(PRICE["Kindle"], start), ((PRICE["Kindle"] + 10) * 2, start + DAY)]
-    assert prices["Echo"] == [(PRICE["Echo"], start)]
+    assert prices["Organization-product-Kindle"] == [(PRICE["Kindle"], start),
+                                                     ((PRICE["Kindle"] + 10) * 2, start + DAY)]
+    assert prices["Organization-product-Echo"] == [(PRICE["Echo"], start)]
 
 
 # load errors
