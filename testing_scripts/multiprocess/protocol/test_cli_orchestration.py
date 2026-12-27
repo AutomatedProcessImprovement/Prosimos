@@ -71,6 +71,27 @@ def test_without_output_paths_the_command_only_prints_the_summary(tmp_path):
     assert result.output.startswith("Messages: ") and "Stalled cases:" in result.output
 
 
+def test_process_log_folder_gets_a_csv_and_an_ocel_file_per_process(tmp_path):
+    _command(tmp_path, "--process_log_folder", str(tmp_path / "cli_processes"))
+    run_multiprocess_simulation(SimulationConfig.from_json(CONFIG), process_log_folder=tmp_path / "python_processes")
+
+    names = {f"{process}{suffix}" for process in ("Sales", "Billing", "TartuWarehouse", "TallinnWarehouse")
+             for suffix in (".csv", ".ocel.json")}
+    assert {path.name for path in (tmp_path / "cli_processes").iterdir()} == names
+    assert all(_text(tmp_path / "cli_processes" / name) == _text(tmp_path / "python_processes" / name)
+               for name in names)
+
+
+def test_without_process_log_folder_no_process_files_are_written(tmp_path, monkeypatch):
+    config = str(Path(CONFIG).resolve())
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(cli, ["start-orchestration", "--config", config,
+                                      "--log_out_path", "cli_log.csv"])
+    assert result.exit_code == 0, result.output
+
+    assert [path.name for path in tmp_path.rglob("*")] == ["cli_log.csv"]
+
+
 def test_the_quick_start_runs_as_written(tmp_path):
     # docs/orchestrator.md shows the Order Routing example's configuration and its organizations' files, the command
     # that runs it and what it prints

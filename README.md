@@ -46,6 +46,7 @@ run from the root folder:
                                             --log_out_path <(Optional) Path to the CSV file to save the merged event-log of all processes>
                                             --report_out_path <(Optional) Path to the JSON file to save the full run report>
                                             --ocel_out_path <(Optional) Path to the JSON file to save the run as an OCEL 2.0 event log>
+                                            --process_log_folder <(Optional) Path to the folder to save a CSV log and an OCEL file per process>
                                             --seed <(Optional) Integer seed; overrides the seed in the configuration file>
 
 It prints a short summary of the run: messages published, claimed, discarded and unclaimed, the cases
@@ -74,6 +75,9 @@ report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel
 The result is one event log of all processes and a report of every message, claim and discard,
 plus the cases still waiting for a message at the end. With an OCEL path, the run is also written as an
 object-centric event log in OCEL 2.0 JSON, readable with `pm4py.read_ocel2_json`.
+With `process_log_folder` (`--process_log_folder` on the command line), each organization's side also writes a CSV
+log and an OCEL file per process, holding only that process's own records; the runner never opens them.
+[docs/orchestrator.md](docs/orchestrator.md) lists every file a run writes, and who writes it.
 
 Each process defines its objects and links in one place, the `objects` section of its settings JSON.
 An object joins a case when the process creates it, receives it in a message, or picks it from a catalogue.

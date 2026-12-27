@@ -36,8 +36,8 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     log and the OCEL file's task events come from the logs the engines hand over in their final reports, and its
     catalogue objects are those the engines report their cases held. extra_engines: ready-made engines, keyed by
     process name, exactly config.extra_processes; their logs are left out. process_log_folder: where each
-    organization's side writes a CSV per process from its engine's own log; the runner only passes the path on to
-    the setups."""
+    organization's side writes a CSV and an OCEL file per process from its engine's own records; the runner only
+    passes the path on to the setups."""
     extra_engines = dict(extra_engines or {})
     if sorted(extra_engines) != sorted(config.extra_processes):
         raise ValueError(f"extra_engines must be exactly the configuration's extra_processes "

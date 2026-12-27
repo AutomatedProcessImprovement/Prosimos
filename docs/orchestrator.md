@@ -64,8 +64,9 @@ poetry run prosimos start-orchestration --config testing_scripts/assets/order_ro
   --log_out_path merged_log.csv --report_out_path report.json --ocel_out_path order_routing.json
 ```
 
-`--log_out_path` (the merged event log), `--report_out_path` (the run report as JSON) and
-`--ocel_out_path` (the run as an OCEL 2.0 JSON file, see "Output") are optional, and `--seed` overrides
+`--log_out_path` (the merged event log), `--report_out_path` (the run report as JSON),
+`--ocel_out_path` (the run as an OCEL 2.0 JSON file), and `--process_log_folder` (a CSV log and an OCEL file per
+process; see "Output" for all the files) are optional, and `--seed` overrides
 the configuration's seed. The command prints a short summary:
 
 ```
@@ -321,6 +322,16 @@ pass the engines to `run_multiprocess_simulation(config, log_out_path, extra_eng
 
 ## Output
 
+A run writes only the output files asked for. On the command line, each option has the name of the parameter,
+with `--`:
+
+| Option | File | Written by |
+|---|---|---|
+| `log_out_path` | The merged log: one CSV of every configured process's tasks | The runner, after the run |
+| `ocel_out_path` | The combined OCEL 2.0 file: every process's events and objects | The runner, after the run |
+| `--report_out_path` (command line only) | The run report as JSON; from Python, `report.to_dict()` gives the same | The command, from the runner's report |
+| `process_log_folder` | `<process>.csv` and `<process>.ocel.json` for each process: only that process's own log and OCEL file | Each organization's side, from its engine's own records |
+
 **Merged log.** With `log_out_path`, the events of every configured process are written to one CSV,
 sorted by start time. The first column is the process name; the other columns are the union of the
 processes' log columns (`case_id`, the case's number within that process, `activity`, `enable_time`,
@@ -328,9 +339,8 @@ processes' log columns (`case_id`, the case's number within that process, `activ
 doesn't produce. Each engine keeps its log during the run and hands it over in its final report, so the merged
 log is built when the run is over; extra engines' logs are left out.
 
-**Process logs.** With `process_log_folder`, a parameter of `run_multiprocess_simulation` and of each
-organization's setup (`set_up`), each organization's side writes one CSV per process, `<process>.csv`, from its
-engine's own log, as Prosimos writes a single process's log: only that process's columns and rows, without a
+**Process logs.** Each `<process>.csv` (`process_log_folder` is also a parameter of each organization's setup,
+`set_up`) is written as Prosimos writes a single process's log: only that process's columns and rows, without a
 process column, in the order the engine logged them. The folder is created if missing. Each engine writes its rows
 during the run and the last ones in `finish()`, so a row logged after the last step is in the file too. The runner
 only passes the folder on to the setups and never opens these files. Together, the files hold exactly the merged
