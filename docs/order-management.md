@@ -153,7 +153,7 @@ Each process declares the objects it deals with in an `objects` section of its J
 ([orchestrator.md](orchestrator.md), "Objects"): the types it creates (`created_by`), receives (a consume entry's
 `objects`) or picks (a reference), named in the singular, one kind of thing each. Sales creates the `order`,
 the Warehouse the `item` and Packaging the `package`, and the catalogue gives `customer` and `product`. Created
-objects get ids such as `order-75b4a581eced879e`. A case holds an object from the event at which it was created,
+objects get ids such as `Sales-order-a27eb256`. A case holds an object from the event at which it was created,
 received or picked, and every event of the case from then on links it, with the type's name as the qualifier,
 unless the type says otherwise. Message events are written too, so every throw, catch, start and end event of the
 model is an event of the OCEL file:
@@ -165,7 +165,7 @@ model is an event of the OCEL file:
 | payment reminder, pay order                         | its order                                                    |
 | every event of an item, item ordered to item picked | its item (`item`) and its product (`product`); not its order |
 | items received, one per moment it took items        | the items whose ItemPicked it took then (`item`)             |
-| create package                                      | the package it creates (`creates`) and its items             |
+| create package                                      | its items; its completion also its package (`creates`)       |
 | send package, failed delivery, package delivered    | its package (`shipped package`) and its items                |
 
 The types' settings give these links: the customer's `"link_events": ["Throw_ItemOrdered", "Confirm_Order"]`

@@ -122,17 +122,17 @@ seed gives the same run.
 
 Each process creates one type of object, named in the singular: `order` (Sales), `invoice` (Billing) and
 `shipment` (both warehouses, which make the same kind of thing). Created objects get ids such as
-`order-75b4a581eced879e`, the same in the messages, the run report and the OCEL file
+`Sales-order-a27eb256`, the same in the messages, the run report and the OCEL file
 ([orchestrator.md](orchestrator.md), "Output"). For seed 1 the file has 57 objects (20 orders, 20 invoices,
-17 shipments) and 165 events: 74 tasks and 91 message events, one per message throw, catch, start or end
-event, case and moment: 57 Order placed (20 at Sales, 20 at Billing, 17 at the warehouses), 17 Shipped and 17
-Shipment received.
+17 shipments) and 239 events: 148 task events, a start and a complete for each of the 74 tasks, and 91 message
+events, one per message throw, catch, start or end event, case and moment: 57 Order placed (20 at Sales, 20 at
+Billing, 17 at the warehouses), 17 Shipped and 17 Shipment received.
 
 A case holds an object from the event at which it was created or received, and every event of the case from
 then on links it: an invoice's events link its invoice and the order it bills, from the message start Order
 placed on; a shipment's events link its shipment and the order it packs; and an order's events link the order
-from Place order on, and the shipment from Shipment received on. The qualifier is the type's name unless the
-type names one: the order is the `billed order` in Billing (`"qualifier": "billed order"` on its order type)
+from Place order's completion on, and the shipment from Shipment received on. The qualifier is the type's name
+unless the type names one: the order is the `billed order` in Billing (`"qualifier": "billed order"` on its order type)
 and the `packed order` in the warehouses, and the shipment is the `received shipment` in Sales.
 
 Objects are linked to each other when they join a case: an invoice `bills` its order

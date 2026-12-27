@@ -125,7 +125,7 @@ Each process declares its objects in the `objects` section of its JSON file ([or
 `item` at Make item and pick its `product`. The quote's `"request": "order"` names the order the quote is for, and
 its messages carry the order's id. A warehouse case receives the order whose line its item took (On the shelf,
 `"objects": ["order"]`), and Sales receives the items of each Shipment (Shipments received, `"objects": ["item"]`).
-Created objects get ids such as `order-75b4a581eced879e`, the same in the messages, the run report and the OCEL
+Created objects get ids such as `Sales-order-a27eb256`, the same in the messages, the run report and the OCEL
 file.
 
 A case holds an object from the event at which it was created, received or picked, and every event of the case
@@ -140,6 +140,9 @@ element and moment ([orchestrator.md](orchestrator.md), "Output"):
 | Make item, Scrap item                                                                                                 | its item (`item`) and its product (`product`)                                 |
 | On the shelf, Pick item                                                                                               | its item, its product, and the order whose line it took (`reserved for`)      |
 | Shipment sent                                                                                                         | its item, its product, and its order (`shipped in`)                           |
+
+A task's start event links only what its case holds when it starts: Place order's start links no order yet, and Make
+item's start only its product.
 
 The warehouses' order type names its qualifiers:
 `{"default": "reserved for", "by_activity": {"Throw_Shipment": "shipped in"}}`, and Sales's item type

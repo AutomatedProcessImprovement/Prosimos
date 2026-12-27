@@ -335,9 +335,9 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
   links it. The creating process supplies its type, its original id, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
-- **Events of every process.** Each task completion and each message event links the objects its case holds. A
-  process without an `objects` section writes its events as one with an empty section, linking nothing. There are no
-  case objects. Links begin at the event where an object was created, received, or picked. An earlier
+- **Events of every process.** Each task's start and completion and each message event links the objects its case
+  holds. A process without an `objects` section writes its events as one with an empty section, linking nothing.
+  There are no case objects. Links begin at the event where an object was created, received, or picked. An earlier
   event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the string,
   the `by_activity` entry for the event's element, else the `default`, and without a `qualifier`, or without a `default`
   at an element `by_activity` doesn't list, the type's name. A type's `link_events` limits its links to those element
@@ -347,21 +347,34 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue
   objects a case held are written too, with all their attributes, as the engines that held them report them (see
   [catalogue.md](catalogue.md)); one no case held isn't.
-- **Events:** one per task, i.e. per row of the merged log, with the activity as event type, the task's
-  completion as time, and `resource`, `start_time` and `enable_time` as attributes; and one per case, element and
-  moment a message end sent or took messages (see below). Each links the objects its case holds. Event ids (`e1`,
-  `e2`, ...) follow time order.
-- **Event times, an extension of OCEL.** OCEL events are atomic: one time each, in OCEL 2.0 and in the 2.1
-  pre-release. A simulated task takes time and may wait to start, and both matter for simulation (waiting, working
-  time, resource use), so every event also carries the task's `start_time` and `enable_time` from its log row,
-  written like `time` (e.g. `2023-04-03T09:00:00.000000Z`) and declared with type `time` in every event type. OCEL
-  allows extra event attributes, so the file stays OCEL 2.0, and `pm4py.read_ocel2_json` reads both as times. The
-  event's own `time` stays the completion. The values are the log's: Prosimos computes a task's start from seconds
-  since the start of the run, so a task that starts the moment it is enabled may show an `enable_time` 1 µs after
-  its `start_time` (90 of about 22,000 tasks of the Order Management example with seed 1). A message event has
-  no `resource`, as nobody performs it: its `time` and `start_time` are the moment it sent or took its messages,
-  its `enable_time` when the case reached the event (at a catch event, when the case began waiting there), and
-  only task event types declare `resource`.
+- **Events:** two per task, i.e. per row of the merged log, and one per case, element and moment a message end sent
+  or took messages (see below). Event ids (`e1`, `e2`, ...) follow time order.
+- **A task's start and complete events.** OCEL events are atomic: one time each, in OCEL 2.0 and in the 2.1
+  pre-release. A simulated task takes time, so it is written as two ordinary events with the activity as event type:
+  one at its start and one at its completion. Both have three attributes: `lifecycle` (`start` or `complete`),
+  `instance_id`, which pairs them, and `resource`. The instance id is `<process>-<case_id>-<n>`, where n counts the
+  case's task runs from 1 in the order they start, so it is unique within the case. A task's start comes before its
+  completion in the file, also when the task takes no time. Each event links what the case holds at its own time, so
+  an object the task creates is linked by the complete event only, also when the task takes no time. In Order
+  Management, the packer's create package:
+
+  ```
+  {"id": "e15", "type": "create package", "time": "2023-04-03T09:03:05.235343Z",
+   "attributes": [{"name": "lifecycle", "value": "start"}, {"name": "instance_id", "value": "Packaging-0-1"},
+                  {"name": "resource", "value": "Packer"}],
+   "relationships": [{"objectId": "Warehouse-item-7ba38564", "qualifier": "item"}]}
+  {"id": "e33", "type": "create package", "time": "2023-04-03T09:14:57.065625Z",
+   "attributes": [{"name": "lifecycle", "value": "complete"}, {"name": "instance_id", "value": "Packaging-0-1"},
+                  {"name": "resource", "value": "Packer"}],
+   "relationships": [{"objectId": "Warehouse-item-7ba38564", "qualifier": "item"},
+                     {"objectId": "Packaging-package-17925736", "qualifier": "creates"}]}
+  ```
+
+  The start links the item the packing round took; the package, created at the completion, is linked by the
+  complete event only. An object that joins the case at the exact moment a waiting task starts is linked by the
+  task's completion only. A task's enable time is only in the CSV log.
+- **Message events.** A message event is one event, at the moment it sent or took its messages, with no attributes,
+  as nobody performs it; only task event types declare attributes.
 - `objectTypes` and `eventTypes` list each type with its attributes; an attribute's type is inferred
   from its values.
 
@@ -380,12 +393,10 @@ after the event's BPMN name (its id without one), and that event links the objec
 
 - **Publishing** (throw or end event): one event for the messages a case sends at once. In Order Management,
   place order sends one ProductOrdered per product and writes one event. With `fan_in`, each member writes its own
-event for its
-  part.
+  event for its part.
 - **Claiming** (start or catch event): one event per moment the case takes messages. Items received collecting
-  ItemPicked ×6 writes one event if the 6 come at once, or one per arrival, all enabled when the package began
-  waiting. A message taken on a race branch that later lost the race is still written. With `capacity`, each
-  resumed case writes its own event.
+  ItemPicked ×6 writes one event if the 6 come at once, or one per arrival. A message taken on a race branch that
+  later lost the race is still written. With `capacity`, each resumed case writes its own event.
 
 The CSV log stays a log of tasks: message events are only in the OCEL file.
 
@@ -431,10 +442,10 @@ counted. The engines say when each portion moved on in `finish()`; durations are
 
 **Message records.** Each engine keeps its own records of which of its cases and elements published
 and took each message, and hands them over in `finish()`, at the end of the run; the runner joins
-them on the message id only then. Nothing it decides during the run uses them, so engines stay black
-boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
-`claimers`, each a `CaseElement` (`process`, `case_id`, `element_id`, and for the OCEL output its event's
-`activity`, `at`, the moment it sent or took the message, and `enabled`, when its case reached the element):
+them on the message id only then. Nothing it decides during the run uses them, so nothing of an engine's
+inside is visible during the run. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
+`claimers`, each a `CaseElement` (`process`, `case_id`, `element_id`, for the OCEL output its event's
+`activity` and `at`, the moment it sent or took the message, and `enabled`, when its case reached the element):
 
 - **publishers**: the case and the throw or end event that published it; with `fan_in`, every case that
   handed in a part, in the order the parts came in, each with its own publish record;
@@ -688,7 +699,8 @@ the objects it created (`created_objects`), the objects of its organization's ca
 attribute with its values from the start of the run to the engine's last event (`catalogue_objects`), the element id
 of each log row
 (`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
-of each log row's event among the events at its time (`logged_orders`), and each type's `link_events`,
+of each log row's completion among the events at its time (`logged_orders`) and of its start
+(`logged_start_orders`), and each type's `link_events`,
 and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).
 The runner adds the stalled cases
 and warnings to the run report, tagged with the process name, joins the records into `message_records`, and uses the
