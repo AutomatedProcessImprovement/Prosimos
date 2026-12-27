@@ -137,7 +137,7 @@ def test_a_gateway_without_a_message_branch_behaves_as_before(tmp_path):
     sales, log = _sales(json_path=settings_with(tmp_path, no_message_branch))
     _run_until_idle(sales)
 
-    assert sales.subscriptions() == []
+    assert sales.subscriptions() == {}
     assert log.times("Close order") == {0: _reached_gateway(log, 0) + timedelta(hours=1)}
     assert log.times("Cancel order") == {}
 

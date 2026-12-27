@@ -2,7 +2,8 @@ import hashlib
 import itertools
 from heapq import heappop, heappush
 
-from prosimos.multiprocess.orchestrator.protocol import CreatedObject, EngineReport, Message, SimulationEngine, Verdict
+from prosimos.multiprocess.orchestrator.protocol import (CreatedObject, EngineReport, Filter, Message,
+                                                         SimulationEngine, Verdict)
 
 
 def scripted_id(kind, label):
@@ -61,7 +62,7 @@ class ScriptedEngine(SimulationEngine):
         self._slots[quote_type] = decide
 
     def subscriptions(self):
-        return sorted({*self._consumers, *self._slots})
+        return {message_type: Filter() for message_type in sorted({*self._consumers, *self._slots})}
 
     def next_event_time(self):
         return self._agenda[0][0] if self._agenda else None

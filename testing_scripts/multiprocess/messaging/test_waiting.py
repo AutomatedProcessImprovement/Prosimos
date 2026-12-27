@@ -442,7 +442,7 @@ def test_a_catch_event_not_listed_under_consume_keeps_its_drawn_delay(tmp_path):
     _run_until_idle(engine)
 
     take_order_ended = next(_time(row[4]) for row in log.rows if row[1] == "Take order")
-    assert engine.subscriptions() == []
+    assert engine.subscriptions() == {}
     assert (log.times("Close order")[0] - take_order_ended).total_seconds() == 3600
 
 

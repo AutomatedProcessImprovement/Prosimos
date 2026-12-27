@@ -1,7 +1,9 @@
 """A process's 'messages' section once read (docs/messaging.md): the parser builds it, the engine acts on it."""
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
+
+from prosimos.multiprocess.orchestrator.protocol import Filter, FixedTerm
 
 COMPARISONS = ("=", "!=", "<", "<=", ">", ">=", "in")  # the ones branch rules understand
 AGGREGATE_FUNCTIONS = {"sum", "count", "min", "max"}
@@ -105,8 +107,24 @@ class MessagingModel:
     publish: Tuple[PublishPoint, ...] = ()
     consume: Tuple[ConsumePoint, ...] = ()
 
-    def subscriptions(self) -> List[str]:
-        return sorted({point.type for point in self.consume})
+    def subscriptions(self) -> Dict[str, Filter]:
+        """The message types the process consumes, in name order, each with its filter: the alternatives of all its
+        consume entries of the type, each kept to its terms with a fixed value. A term against a case attribute
+        stays in the process, so an entry without a condition, or an alternative without a fixed term, lets every
+        message through."""
+        filters = {}
+        for message_type in sorted({point.type for point in self.consume}):
+            alternatives = []
+            for point in self.consume:
+                if point.type != message_type:
+                    continue
+                for alternative in point.condition or ((),):
+                    fixed = tuple(FixedTerm(term.attribute, term.comparison, term.value) for term in alternative
+                                  if term.case_attribute is None)
+                    if fixed not in alternatives:
+                        alternatives.append(fixed)
+            filters[message_type] = Filter() if () in alternatives else Filter(tuple(alternatives))
+        return filters
 
     @property
     def started_by_messages(self) -> bool:

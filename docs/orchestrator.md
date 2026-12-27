@@ -600,7 +600,7 @@ another through `deliver()`. Engines never call the orchestrator.
 
 | Method | Returns | Called |
 |---|---|---|
-| `subscriptions()` | list of message types | once, at the start |
+| `subscriptions()` | message type -> its filter | once, at the start |
 | `next_event_time()` | date and time, or `None` | before every step |
 | `step()` | list of published messages | to perform one event |
 | `deliver(message, now)` | `CLAIMED`, `DISCARDED` or `PENDING` | to offer one message to an engine |
@@ -616,7 +616,14 @@ the stamped message, with its id and source, and the quote it asks is `message.q
 call that publishes and delivers nothing.
 
 **`subscriptions()`**: the message types this process consumes. For a Prosimos engine, the types
-under `consume` in its model ([messaging.md](messaging.md)).
+under `consume` in its model ([messaging.md](messaging.md)). Each type comes with a filter (`Filter`): alternatives
+of fixed terms, each a message attribute, or `source` for its publisher, compared with a fixed value
+(`FixedTerm`: attribute, comparison, value); a message passes when it meets every term of at least one alternative.
+A Prosimos engine builds it from all its `consume` entries of the type, each condition kept to its terms with a
+fixed value: a term against a case attribute, object types included, stays in the process, so an entry without a
+condition, or an alternative without a fixed term, lets every message through (`Filter()`). In Order Routing,
+TartuWarehouse's filter for OrderPlaced is `city = Tartu` or `city = Tapa`, and Sales's for Shipment lets every
+message through. The orchestrator doesn't use the filters.
 
 **`next_event_time()`**: the date and time of what the engine will do on its next `step()`, or `None`
 when it has nothing to do right now. `None` doesn't mean finished: cases waiting for a message don't

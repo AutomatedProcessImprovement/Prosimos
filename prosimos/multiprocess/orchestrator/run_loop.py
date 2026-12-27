@@ -71,6 +71,7 @@ def orchestrate(
     consumer_groups = checked_consumer_groups(names, consumer_groups)
     load_balancing = checked_load_balancing(consumer_groups, load_balancing)
     group_of = {member: group for group, members in consumer_groups.items() for member in members}
+    # the types each engine consumes; their filters aren't checked
     subscriptions = {name: set(engines[name].subscriptions()) for name in names}
     routing = {}
     for group in sorted(consumer_groups):

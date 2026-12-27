@@ -155,7 +155,7 @@ def test_engine_offers_only_the_interface_methods():
     engine = ProsimosEngine(_batch_process("batch"), START)
 
     assert isinstance(engine, SimulationEngine)
-    assert engine.subscriptions() == []
+    assert engine.subscriptions() == {}
     assert engine.next_event_time() is not None
     assert engine.step() == []
     assert engine.deliver(Message("OrderPlaced"), START) is Verdict.DISCARDED

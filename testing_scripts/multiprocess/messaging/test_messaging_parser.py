@@ -9,6 +9,7 @@ import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.multiprocess.messaging.model import ConditionTerm, ConsumePoint, MessagingModel, PublishPoint
+from prosimos.multiprocess.orchestrator.protocol import Filter
 from prosimos.multiprocess.messaging.parser.reading import declared_attributes, parse_messages
 from prosimos.multiprocess.organization.prosimos_engine import load_process
 from prosimos.multiprocess.organization.settings import ProcessSpec
@@ -83,7 +84,8 @@ def test_a_valid_section_is_parsed(bpmn):
     assert model.consume[0] == ConsumePoint("Catch_Shipment", "Shipment",
                                             ((ConditionTerm("order_id", "=", case_attribute="order"),),))
     assert model.consume[1].condition[1] == (ConditionTerm("weight", "in", value=[0, 10]),)
-    assert model.subscriptions() == ["Shipment"]
+    # the first entry's only term is against a case attribute, so its filter lets every Shipment through
+    assert model.subscriptions() == {"Shipment": Filter()}
 
 
 def test_a_consuming_point_without_a_condition_accepts_every_message(bpmn):
@@ -92,7 +94,7 @@ def test_a_consuming_point_without_a_condition_accepts_every_message(bpmn):
 
 def test_no_section_gives_an_empty_model(bpmn):
     assert parse_messages(None, bpmn, DECLARED) == MessagingModel()
-    assert MessagingModel().subscriptions() == []
+    assert MessagingModel().subscriptions() == {}
 
 
 def test_section_must_only_have_publish_and_consume(bpmn):

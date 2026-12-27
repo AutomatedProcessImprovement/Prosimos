@@ -12,6 +12,28 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 ORCHESTRATOR = "orchestrator"  # the source of the replies to quotes, so no process may have this name
 
 
+@dataclass(frozen=True)
+class FixedTerm:
+    """A message's attribute, or 'source' for the process that published it, compared with a fixed value as branch
+    rules compare: comparison is one of =, !=, <, <=, >, >=, and in (value: [low, high])."""
+
+    attribute: str
+    comparison: str
+    value: Any
+
+
+@dataclass(frozen=True)
+class Filter:
+    """What a message of one type must meet for a process to possibly accept it: every term of at least one of the
+    alternatives. An alternative without terms lets every message through, as the default does."""
+
+    alternatives: Tuple[Tuple[FixedTerm, ...], ...] = ((),)
+
+    @property
+    def lets_everything_through(self) -> bool:
+        return () in self.alternatives
+
+
 @dataclass
 class Line:
     """One line of a quote, matched by a member's consume condition for the quote type like a message of that type.
@@ -181,8 +203,9 @@ class SimulationEngine(ABC):
     """The only methods the orchestrator may call on an engine; engines never call the orchestrator."""
 
     @abstractmethod
-    def subscriptions(self) -> List[str]:
-        """The message types this process consumes, from its model configuration. Called once, at setup."""
+    def subscriptions(self) -> Dict[str, Filter]:
+        """The message types this process consumes, each with its filter, from its model configuration. Called once,
+        at setup."""
 
     @abstractmethod
     def next_event_time(self) -> Optional[datetime]:

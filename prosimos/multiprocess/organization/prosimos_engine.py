@@ -4,15 +4,15 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from prosimos.multiprocess.messaging.model import ConsumePoint, PublishPoint
 from prosimos.multiprocess.messaging.parser.common import fail, unknown_keys
 from prosimos.multiprocess.messaging.parser.objects import (check_held_object_types, check_published_object_attributes,
                                                             parse_objects)
-from prosimos.multiprocess.orchestrator.protocol import (CreatedObject, EngineReport, JoinedObject, Line, Message,
-                                                         MessageSide, Quote, QuoteKind, SimulationEngine, Slots,
-                                                         StalledCase, Verdict)
+from prosimos.multiprocess.orchestrator.protocol import (CreatedObject, EngineReport, Filter, JoinedObject, Line,
+                                                         Message, MessageSide, Quote, QuoteKind, SimulationEngine,
+                                                         Slots, StalledCase, Verdict)
 from prosimos.multiprocess.organization.catalogue.checks import check_object_catalogues, object_reference_names
 from prosimos.multiprocess.organization.catalogue.model import QuantityFrom, outside_id
 from prosimos.multiprocess.organization.catalogue.picks import (Brought, Pick, object_catalogue_values,
@@ -174,7 +174,7 @@ class ProsimosEngine(SimulationEngine):
     def _numpy_state(self):
         return generators.states_of(self)[1]
 
-    def subscriptions(self) -> List[str]:
+    def subscriptions(self) -> Dict[str, Filter]:
         with self._own_globals():
             return self._env.sim_setup.messaging.subscriptions()
 

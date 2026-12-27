@@ -53,9 +53,12 @@ the orchestrator; it calls none of their methods.
 
 What leaves an engine is only what it sends in its messages during the run (`step()`) and what it hands over in
 its final report (`finish()`). Besides those, an engine answers the orchestrator's other calls with what the
-protocol asks of it and nothing more: the message types it subscribes to, the time of its next event, whether it
-claims a message offered to it, when it could have each line of a quote ready, and whether a portion it reserved has
-moved on. None of these answers carries case data, log rows, or catalogue values.
+protocol asks of it and nothing more: the message types it subscribes to, each with a filter, the time of its next
+event, whether it claims a message offered to it, when it could have each line of a quote ready, and whether a
+portion it reserved has moved on. None of these answers carries case data, log rows, or catalogue values. A filter
+holds only the terms of its process's conditions that compare a message attribute, or the message's source, with a
+fixed value from the process's model; terms about the case stay in the process. The orchestrator doesn't use the
+filters.
 
 A Prosimos engine keeps its own log rows during the run and hands them over in its final report, with its records
 of which cases sent and took each message, the objects its cases created and held, and its stalled cases and

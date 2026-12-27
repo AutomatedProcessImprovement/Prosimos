@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.multiprocess.orchestrator.protocol import Line, Message, Quote, QuoteKind
+from prosimos.multiprocess.orchestrator.protocol import Filter, Line, Message, Quote, QuoteKind
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
@@ -49,7 +49,7 @@ def test_a_script_subscribes_the_engine_to_the_quote_type():
     tartu = _tartu()
     tartu.consume("OrderPlaced", lambda message, now: None)
 
-    assert tartu.subscriptions() == ["ItemQuote", "OrderPlaced"]
+    assert tartu.subscriptions() == {"ItemQuote": Filter(), "OrderPlaced": Filter()}
 
 
 def test_every_call_is_recorded():
