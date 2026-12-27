@@ -89,7 +89,8 @@ ahead when it is computed: with an AND split into Send Invoice (1 h, then the te
 (30 min, then Track Package), the terminate at 10:00 is computed at 09:00. So it takes only its own token
 and records T (`BPMNGraph.terminated`), and until T the case goes on: Track Package starts at 09:30. From
 T on, nothing of the case happens: an element that comes off the queue at or after T is dropped, a
-completion at or after T passes no token on, and a held item due at or after T isn't released.
+completion at or after T passes no token on, and a held publication due at or after T is skipped.
+Object creation at T still takes place, including at the terminate end event.
 `SimBPMEnv` holds T itself too; releasing it removes the case's remaining tokens and races, e.g. those of
 a branch waiting for a message, whose record `parked_events()` then drops. A task that started before T,
 like Track Package, is logged as it ran, since Prosimos computes a task in one go.
@@ -267,7 +268,7 @@ single incoming arrow (checked at load), since waiting is counted once per case 
 
 ## Random numbers
 
-All of Prosimos's random draws come from the two global generators:
+Prosimos uses the two global generators for these draws:
 
 | Source                                                                       | Used for                                                                                                                                    |
 |------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
@@ -282,7 +283,7 @@ NumPy generator states. When one of its methods is called, building it included,
 states into the global generators (together with its warning list, see
 [orchestrator.md](orchestrator.md)). Nothing in Prosimos or pix-framework changes: they keep drawing
 from "the global generators", which during the call are the engine's. So one engine's draws don't
-depend on which other Prosimos engines run beside it, and a run leaves the caller's generators
+depend on which other Prosimos engines run beside it, and a seeded run leaves the caller's generators
 untouched.
 
 Each swap copies both states, about 70 µs in and out (most of it NumPy's `get_state` and
@@ -302,5 +303,5 @@ in a program of its own would need none of this.
 An engine's states are seeded from the simulation seed and its process name, with a stable hash
 (SHA-256 of `"<seed>/<name>"`, not Python's `hash()`, which differs between runs), so two engines of
 the same model under different names draw different values. Without a simulation seed, an engine is
-seeded from draws of the caller's global generators, so a run is unrepeatable unless the caller
-seeded those.
+seeded from draws of the caller's global generators. Without a seed, object creation uses
+`SystemRandom` for its seed, and the orchestrator seeds its own generator independently.

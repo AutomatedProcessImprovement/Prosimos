@@ -42,7 +42,7 @@ Without **_seed_**, every run draws different random values.
 To simulate several processes together, exchanging messages (see "Multi-process simulation" below),
 run from the root folder:
 
-    poetry run prosimos start-orchestration --config <Path to the JSON configuration file listing the organizations and their processes>
+    poetry run prosimos start-orchestration --config <Path to the JSON configuration file listing each organization by name and file>
                                             --log_out_path <(Optional) Path to the CSV file to save the merged event-log of all processes>
                                             --report_out_path <(Optional) Path to the JSON file to save the full run report>
                                             --ocel_out_path <(Optional) Path to the JSON file to save the run as an OCEL 2.0 event log>
@@ -62,7 +62,8 @@ Several processes can be simulated side by side on one shared clock, exchanging 
 example, a Sales process announces each order, warehouses compete to handle it, and the Sales case
 waits until its shipment arrives. Each process is an ordinary Prosimos model (BPMN plus JSON); its
 JSON settings list which message events publish or wait for which messages. A configuration file
-lists the organizations, each with its processes, and one command (`start-orchestration`, above) or one call runs them together:
+lists each organization by name and file. Each organization's file lists its processes.
+One command (`start-orchestration`, above) or one call runs them together:
 
 ```python
 from prosimos.multiprocess.runner.config import SimulationConfig
@@ -72,7 +73,7 @@ config = SimulationConfig.from_json("config.json")
 report = run_multiprocess_simulation(config, log_out_path="merged_log.csv", ocel_out_path="ocel.json")
 ```
 
-The result is one event log of all processes and a report of every message, claim and discard,
+The runner writes the merged CSV when given a log path and returns a report of every message, claim and discard,
 plus the cases still waiting for a message at the end. With an OCEL path, the run is also written as an
 object-centric event log in OCEL 2.0 JSON, readable with `pm4py.read_ocel2_json`.
 With `process_log_folder` (`--process_log_folder` on the command line), each organization's side also writes a CSV
@@ -113,7 +114,8 @@ values of each object in the message's `objects` part.
 Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
 an id that starts with the creator's process name and is unique within that engine. Prosimos uses
 `<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
-its original id.
+its original id. Catalogue ids are short in the organization's settings and take the form
+`<organization>-<catalogue>-<id>` outside it.
 
 See:
 

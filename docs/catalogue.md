@@ -59,16 +59,11 @@ From `testing_scripts/assets/order_management/sales.json`
 The customer joins the case at its start. At `Throw_ItemOrdered`, `created_by` creates the order. The default
 `quantity` is one. The order's `attributes` copy the price from the case. Both types are `single`, so each
 holds at most one id per case. The order's `o2o` uses `reverse` to point from customer to order with the
-`qualifier` "places". The customer's `link_events` selects two events. The empty list for product excludes
-products from all event links in Sales.
+`qualifier` "places". The customer's `link_events` selects the throw and both task events of confirm order.
+The empty list for product excludes products from all event links in Sales.
 
 Objects can also join by receipt. Warehouse receives product and order ids in each ProductOrdered message.
 Selected object values travel in the message's `objects` part, keyed by id. See [messaging.md](messaging.md).
-
-Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
-an id that starts with the creator's process name and is unique within that engine. Prosimos uses
-`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
-its original id.
 
 ## The two catalogue forms
 
@@ -105,7 +100,7 @@ isn't. An attribute that changes is written again at every change (see "Changes"
 - `attributes` (optional): in exactly the format of a process's `case_attributes`, discrete or continuous,
   drawn by Prosimos's case attribute code.
 
-The engine draws each object's attributes once at the start from the seed and catalogue name.
+The organization's setup draws each pool object's attributes once at the start from the seed and catalogue name.
 Likewise, only pool objects that join a case appear in OCEL, with values timed at the start of the run.
 
 ## References
@@ -164,7 +159,7 @@ From `testing_scripts/assets/stock_reservation/shop.json`
 ]
 ```
 
-**A reference names a catalogue of its own organization**, any of them, never another organization's: the
+**A reference names a catalogue of its own organization**, subject to `catalogue_access`: the
 processes of one organization share its catalogues, and what one organization knows reaches another only in
 messages, copied under any name the receiver chooses. Each organization's setup reads only its own settings, so
 another organization's catalogue is an unknown catalogue to it. Each catalogue object is written once in the OCEL
@@ -245,13 +240,9 @@ conditions, `copy`, published messages and `aggregate`.
 - `initial` is a number, negative too, and only next to a function: a plain copy has none.
 - `with` draws nothing: adding it changes neither the picks nor any other draw.
 
-An object's attribute in the `objects` section can look up a catalogue object too: with `catalogue` and its own
-`with`, it brings the attributes of the object its copied or drawn value names ([orchestrator.md](orchestrator.md)).
+An object's attribute in the `objects` section can look up a catalogue object too: `with` on a `pick` or on a
+`copy` with `catalogue` brings the picked or copied object's attributes ([orchestrator.md](orchestrator.md)).
 The Warehouse of Order Management brings each item's product's `weight` and `price` this way.
-
-The engine gets its organization's catalogue values once, when it is built: its own company's data, given at
-setup. The orchestrator gets none of them; only values a process sends in a message pass through it,
-unread.
 
 ## Access
 
@@ -309,7 +300,8 @@ rest of the run doesn't change. Without a seed, they differ from run to run.
 
 | Reader | Reads the value valid |
 |---|---|
-| a pick's `with` | when the case is created |
+| a reference's `with` | when the case is created |
+| an object attribute's `with` | when the object is created |
 | the OCEL output | at the start of the run and at every change |
 
 A value already given to a case stays: an order keeps the price it was placed at. In Order Management, whose
@@ -317,9 +309,9 @@ product prices rise by 3% every 60 days, an order of just a Kindle (79.99 at the
 costs 84.99 in May 2023, 87.39 in June and 97.73 in February 2024, and keeps that price to the end.
 
 **In the OCEL output**, a changed attribute is written with its value at the start of the run, and again at every
-change through the last event of the engines whose cases held the object. Changes at the same moment give one
-value. The values come from an engine whose process may use the object's catalogue (see "Access"); an object that
-only processes without access held is written with its id and type, without values.
+change through the last logged task completion among the engines with access whose cases held the object.
+Changes at the same moment give one value. If only processes without access held the object, the combined
+file gives its id and type without values. A process's own file still includes values received in messages.
 
 - An organization changes only its own catalogues: what another knows of them reaches it only in messages.
 
@@ -434,7 +426,7 @@ A variable quantity must read a declared case attribute. Names supplied by `with
 attribute, a message copy target or another reference's values.
 
 **Warnings.** A quantity read from an attribute that isn't a whole number of at least 0, once per pick, in the
-run report's warnings; the pick then chooses one object:
+run report's `engine_warnings`; the pick then chooses one object:
 
 ```
 item_count is 2.5, no whole number of at least 0; the product pick (reference 2 of Sales) picks one

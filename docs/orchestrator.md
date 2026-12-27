@@ -154,10 +154,10 @@ the run without any message, and every message names the file and where in it th
 share its catalogues; between organizations, only messages pass. Messages, routing and consumer groups don't
 depend on organizations: a group may name processes of any organization, e.g. a partner's warehouse competing
 with a business's own (the Order Routing example's Warehouses group holds Shop's TartuWarehouse and Tallinn partner's
-TallinnWarehouse). Engines receive catalogue data at setup. Each process draws its own picks.
-The organization isn't written in
-the output yet. Ready-made engines passed from Python (`extra_processes`) belong to no organization and read no
-catalogues.
+TallinnWarehouse). At setup each engine gets the objects and changes of only the catalogues its process may use
+(`catalogue_access`), and the names of the others. Each process draws its own picks.
+Catalogue ids are short in the organization's settings and appear as `<organization>-<catalogue>-<id>` in
+the output. The runner supplies no organization or catalogues to ready-made engines passed as `extra_engines`.
 
 **A process's JSON file** (`json_path`) holds its Prosimos simulation settings, with the attributes drawn for each
 new case under `case_attributes`, as in Prosimos, and the `messages` and `objects` sections
@@ -269,7 +269,7 @@ Each case keeps its created ids in a list named after the type, which starts emp
 plain id instead: its case attribute starts as `None` and holds the id once its object is created. A second object
 of a single type created in the same case, e.g. by its `created_by` in a loop, stops the run with an error naming the
 process, the case, the type and the element: `process 'Warehouse', case 0: Inspect creates a second inspection,
-which is single: the case already holds inspection-...`.
+which is single: the case already holds Warehouse-inspection-...`.
 Each object gets its drawn and copied attributes at its creation, in the order its type declares them: a drawn
 attribute draws a value of its own for every object, so two objects created together may differ, and a copied
 attribute takes the case attribute's value at that moment. A copy of a case attribute that has no value, or is
@@ -290,11 +290,6 @@ its type, id, and attributes, for a list quantity its entry under the `as` name,
 Each value is kept with the time it was set, as (attribute, value, time), like a case's attributes over time: a
 created object's values at its creation, its computed ones included. An attribute's current value is the latest
 set. The engine records when and where each object joins a case.
-
-Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
-an id that starts with the creator's process name and is unique within that engine. Prosimos uses
-`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
-its original id.
 
 With a fixed seed, adding another process leaves the sequence of ids for an existing process unchanged.
 
@@ -328,7 +323,7 @@ with `--`:
 | Option | File | Written by |
 |---|---|---|
 | `log_out_path` | The merged log: one CSV of every configured process's tasks | The runner, after the run |
-| `ocel_out_path` | The combined OCEL 2.0 file: every process's events and objects | The runner, after the run |
+| `ocel_out_path` | The combined OCEL 2.0 file: the configured processes' events and the run's objects | The runner, after the run |
 | `--report_out_path` (command line only) | The run report as JSON; from Python, `report.to_dict()` gives the same | The command, from the runner's report |
 | `process_log_folder` | `<process>.csv` and `<process>.ocel.json` for each process: only that process's own log and OCEL file | Each organization's side, from its engine's own records |
 
@@ -344,7 +339,7 @@ log is built when the run is over; extra engines' logs are left out.
 process column, in the order the engine logged them. The folder is created if missing. Each engine writes its rows
 during the run and the last ones in `finish()`, so a row logged after the last step is in the file too. The runner
 only passes the folder on to the setups and never opens these files. Together, the files hold exactly the merged
-log's rows. Without a folder, nothing is written.
+log's rows. Without a folder, no process files are written.
 
 **Process OCEL files.** In the same folder, each organization's side writes one OCEL file per process,
 `<process>.ocel.json`, once its engine finishes. It is built through the OCEL writer from that engine's own records
@@ -396,7 +391,8 @@ pairs = sent.merge(received, on="message_id", suffixes=("_sent", "_received"))
 ```
 
 Each row of `pairs` is one message from a sending end to a receiving one; a message taken by several cases gives
-one row per receiver. In Order Management, every sent message has its receiver. One of them is the Warehouse's
+one row per sender and receiver pair. In Order Management, every sent message has its receiver.
+One of them is the Warehouse's
 ItemPicked `m10`, which Packaging takes hours later, in one items received event with `m11`, `m12`, and `m13`, the
 same customer's other items (`pairs[pairs["message_id"] == "m10"]`, some columns):
 
@@ -421,7 +417,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
 - **Objects created with `created_by`.** The OCEL file contains one row per created object, even when no event
   links it. The creating process supplies its type, its original id, and each attribute value with the time it
   was set. Receiving the object in another case or process adds no row.
-- **Events of every process.** Each task's start and completion and each message event links the objects its case
+- **Event links.** Each task's start and completion and each message event link the objects its case
   holds. A process without an `objects` section writes its events as one with an empty section, linking nothing.
   There are no case objects. Links begin at the event where an object was created, received, or picked. An earlier
   event at the same clock time does not link it. Each link uses the object type's `qualifier` at that event: the string,
@@ -431,18 +427,18 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   like the other catalogue objects.
 - **Relationships:** an object's links to other objects, from the `o2o` links of an `objects` section's types (see
   above), go to the source object's relationships, whichever process or catalogue writes that object. The catalogue
-  objects a case held are written too, with all their attributes, as the engines that held them report them (see
+  objects a case held are written too, with attributes only if an engine that held them had access (see
   [catalogue.md](catalogue.md)); one no case held isn't.
 - **Events:** two per task, i.e. per row of the merged log, and one per case, element and moment a message end sent
   or took messages (see below). Events are listed in time order, and their ids (`e1`, `e2`, ...) follow it. At one
   moment, a message's sent event comes before the events that received it, also along a chain where a process sends
-  on at once what it received; each process's own events keep their order; and otherwise the events are listed by
-  process name.
+  on at once what it received; each process's own events keep their order; and among events that can come next, the one
+  with the first process name comes first.
 - **A task's start and complete events.** OCEL events are atomic: one time each, in OCEL 2.0 and in the 2.1
   pre-release. A simulated task takes time, so it is written as two ordinary events with the activity as event type:
   one at its start and one at its completion. Both have three attributes: `lifecycle` (`start` or `complete`),
   `instance_id`, which pairs them, and `resource`. The instance id is `<process>-<case_id>-<n>`, where n counts the
-  case's task runs from 1 in the order they start, so it is unique within the case. A task's start comes before its
+  case's task runs from 1 in start order, breaking ties by log row order. A task's start comes before its
   completion in the file, also when the task takes no time. Each event links what the case holds at its own time, so
   an object the task creates is linked by the complete event only, also when the task takes no time. In Order
   Management, the packer's create package:
@@ -483,8 +479,8 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
    "relationships": [{"objectId": "Shop-product-Fire Stick 4K", "qualifier": "product"},
                      {"objectId": "Warehouse-item-2606cdcb", "qualifier": "item"}]}
   ```
-- `objectTypes` and `eventTypes` list each type with its attributes; an attribute's type is inferred
-  from its values.
+- `objectTypes` and `eventTypes` list each type with its attributes; object attribute types are inferred
+  from their values. Event attributes are strings.
 
 **Objects without events: the catalogue.** Some objects never have events of their own: customers,
 products, suppliers. An organization's `catalogues` declare them (each a list or a generated pool), shared by
@@ -495,15 +491,14 @@ The catalogue's objects are written with the catalogue name as type. All keys, w
 Management configuration as a worked example, and every error and warning are in
 [catalogue.md](catalogue.md).
 
-**Message events.** Messages pass at events, which aren't in the log of tasks. Every message end (a throw, catch,
-start or end event) writes an OCEL event of its own per case, element and moment it sends or takes messages, named
-after the event's BPMN name (its id without one), and that event links the objects its case holds, as a task's does:
+**Message event names and links.** Each throw, catch, start or end event that sends or takes messages uses
+its BPMN name (its id without one) and links the objects its case holds, as a task's does:
 
 - **Publishing** (throw or end event): one event for the messages a case sends at once. In Order Management,
   place order sends one ProductOrdered per product and writes one event. With `fan_in`, each member writes its own
   event for its part.
 - **Claiming** (start or catch event): one event per moment the case takes messages. Items received collecting
-  ItemPicked ×6 writes one event if the 6 come at once, or one per arrival. A message taken on a race branch that
+  ItemPicked ×6 writes one event if the 6 come at once, or one per claim time. A message taken on a race branch that
   later lost the race is still written. With `capacity`, each resumed case writes its own event.
 
 The CSV log stays a log of tasks: message events are only in the OCEL file.
@@ -511,18 +506,18 @@ The CSV log stays a log of tasks: message events are only in the OCEL file.
 **Run report.** `run_multiprocess_simulation` (and `run_engines`, for engines built in code) return a
 `SimulationReport`: the orchestrator's own `RunReport`, from `orchestrate`, with what each engine
 reported at the end of the run joined in by the runner (`stalled`, `engine_warnings`,
-`message_records`). `SimulationReport.to_dict()` gives it as plain lists and dicts with times as ISO
-strings, which is what `--report_out_path` saves:
+`message_records`). `SimulationReport.to_dict()` gives it as plain lists and dicts with record times as ISO
+strings. The command also converts times in message attributes to strings when it saves `--report_out_path`:
 
 | Field | Content |
 |---|---|
 | `executed` | (time, process) for every step |
-| `published` | every message, as stamped by the orchestrator; its `objects` only when it isn't empty |
+| `published` | each message's id, type, source, time and attributes, plus nonempty `objects`. The quote envelope is omitted. |
 | `copies` | (message id, group) for every copy put in the pool |
 | `claims` | (message id, process, time) for every claim |
 | `discards` | (message id, process, time) for every `DISCARDED` answer; a member its filter skipped gave none |
 | `unclaimed` | (group, message) for the copies still in the pool at the end |
-| `warnings` | Messages with no other subscribers or discarded by all recipients |
+| `warnings` | Routing and quote warnings, including messages no subscriber could take |
 | `stalled` | (process, `StalledCase`) for every case still waiting for a message at the end |
 | `engine_warnings` | (process, warning) for the warnings raised inside each engine |
 | `discarded_counts` | discards per (message type, process) |
@@ -550,8 +545,8 @@ counted. The engines say when each portion moved on in `finish()`; durations are
 
 **Message records.** Each engine keeps its own records of which of its cases and elements published
 and took each message, and hands them over in `finish()`, at the end of the run; the runner joins
-them on the message id only then. Nothing it decides during the run uses them, so nothing of an engine's
-inside is visible during the run. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
+them on the message id only then. No routing decision uses these records.
+A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
 `claimers`, each a `CaseElement` (`process`, `case_id`, `element_id`, for the OCEL output its event's
 `activity` and `at`, the moment it sent or took the message, and `enabled`, when its case reached the element):
 
@@ -591,24 +586,25 @@ it never reads or changes `objects`.
 - **Routing table**, built once at the start: for each message type, the groups with at least one
   member subscribed to it. A message gets a copy for each of these groups with a subscribed member
   other than its publisher, so a group whose only subscribed member is the publisher gets none.
-- **Pool.** Copies wait in a pool until a member claims them, or until every member subscribed to
-  the type, other than the publisher, has discarded them. A message that gets no copy at all comes with
+- **Pool.** Copies wait in a pool until a member claims them, or until every eligible member
+  has been skipped by its filter or has discarded them. A message that gets no copy at all comes with
   a warning: `Newsletter m1 from P has no subscribers` when nobody subscribes to its type, and
   `PartFreed m1 from Workshop: no subscriber other than its publisher` when only the publisher does.
   Unclaimed copies and stalled cases at the end are the other signs of such a model; none of this is a
   load error.
 - **Offers.** After each step, the orchestrator offers the new copies and the pooled copies of the stepping
-  engine's group, oldest first, to the group's members, in the order of the group's policy (see "Load
-  balancing"), at the step's time, until one claims it. A member is offered copies only of the types it
+  engine's group and any group where lines were released, oldest first, to the group's members in policy order
+  (see "Load balancing"), at the step's time, until one claims it. A member is offered copies only of the types it
   subscribes to, and never a copy it discarded before. An engine is offered new copies even when it has no next
   event of its own.
 - **Filters.** Each member subscribes to a type with a filter ("Engine interface"). The group's policy orders all
   the members a copy could go to, as without filters, so its random draws stay the same; then a member whose filter
   the message fails is skipped, as if it had discarded the copy unasked: no case of its could take the message, so
   it is never offered it, nor offered it again, and no discard is recorded. When every member is skipped or
-  discards it, the copy is dropped at once, with the "discarded by every recipient" warning if no other copy of the
-  message was claimed. In Order Routing, an order from Tallinn is offered to TallinnWarehouse only, and an order
-  from Pärnu to neither warehouse. The orchestrator checks a filter with its own copy of the comparisons of branch
+  discards it, the copy is dropped at once. The "discarded by every recipient" warning appears only
+  when the last copy is dropped without any claim. In Order Routing, only TallinnWarehouse can take
+  a Tallinn order in the Warehouses group. Neither warehouse is offered a Pärnu order.
+  The orchestrator checks a filter with its own copy of the comparisons of branch
   rules (`orchestrator/filters.py`): `source` is the message's publisher, even when the message has an attribute
   of that name, and a term on an attribute the message lacks fails. A comparison branch rules can't make, e.g. of a
   text with a number, lets the message through: its engine, which still checks its full condition, decides. For
@@ -630,22 +626,23 @@ that discarded the copy, one by one, the first claim wins, a PENDING answer pass
   (8 and 2 mean 80% and 20%), and members with weight 0 are asked last, in random order. A member that discards
   a copy or answers PENDING passes it on, so its share of the messages handled can end up lower: with 8/2 and
   Tartu unable to take every other order yet, Tartu handles about 40% of them.
-- **Preferred is a ranking, not just a favourite:** with two members it equals weights 100/0, with three or more
+- **Preferred is a ranking, not just a favorite:** with two members it equals weights 100/0, with three or more
   it also fixes the fallback order. Members not asked in a round are left out of it.
 - **Decided at every offer round:** a copy waiting in the pool gets a fresh order each time it is offered: a new
   draw (weighted), the same ranking (preferred) or a new shuffle (random). Every draw comes from the
   orchestrator's generator, so the same seed gives the same run, and a configuration without `load_balancing`
   makes exactly the draws it made before policies existed.
 - **Order of steps.** The engine with the earliest next event steps first; ties are broken by
-  process name. Engines are built in name order. Together with the seed, this makes runs repeatable.
+  process name. Each organization builds its engines in name order. Together with the seed, this makes runs repeatable.
 
 ## Quotes
 
 A process can ask a quote instead of throwing a message and hoping someone claims it: "can you deliver an iPhone
-and two iPads within 3 days?" The quote goes to the members of the one group that subscribes to its type; each
-answers when it could have each line ready, and the orchestrator either books the items and replies accepted,
-with the promised date, or books nothing and replies declined. Nobody outside an engine sees its inside: the
-requester sees only the reply and its date, and a member never sees the limit. How a model asks a quote, and how a
+and two iPads within 3 days?" Members whose filter passes for at least one line
+answer when they could have each line ready, and the orchestrator either books the items and replies accepted,
+with the promised date, or books nothing and replies declined. The requester gets no individual estimates.
+Members receive the stamped quote, including its limit. Prosimos uses the type, source and lines to estimate.
+How a model asks a quote, and how a
 Prosimos engine answers and holds its items, is in [messaging.md](messaging.md), "Quotes"; the
 [Stock Reservation example](stock-reservation.md) runs it end to end.
 
@@ -706,14 +703,14 @@ and the quote is locked; every portion, and it is complete.
   unknown quote does nothing. A cancel gets no reply. A case that ends with an open quote cancels it
   automatically ([messaging.md](messaging.md), "Quotes").
 
-So a quote is locked at its first shipment: once the first member's portion moves on, it can be neither canceled
+So a quote is locked when the first member's portion moves on, even before shipment. It can be neither canceled
 nor modified, and the rest still ships. After a release, the orchestrator offers the group's pooled messages
 again, so a freed item can take an ordinary message already waiting.
 
-**One group.** A quote type must reach exactly one group, whose members answer its quotes. Only the requester's
-settings say which types are quote types, so the orchestrator checks the first quote of each type: one whose type
-more than one group subscribes to stops the run (`ItemQuote m1 from Sales asks a quote of type ItemQuote, which
-the groups ['Warehouses', 'Outlets'] subscribe to: a quote type must reach exactly one group`).
+**One group.** At most one group may subscribe to a quote type. Without one, a nonempty quote is declined.
+The orchestrator checks the first quote of each type. More than one subscribing group stops the run
+(`ItemQuote m1 from Sales asks a quote of type ItemQuote, which
+the groups ['Outlets', 'Warehouses'] subscribe to: a quote type must reach exactly one group`).
 
 ## Engine interface
 
@@ -728,13 +725,13 @@ an id that starts with the creator's process name and is unique within that engi
 its original id.
 
 At the end of the run, the runner checks the ids each engine reports as created. If two processes
-report creating the same id, the run stops before writing any output files. The error names the id and
-both processes.
+report creating the same id, the run stops before writing the merged CSV, combined OCEL or JSON report. The error
+names the id and both processes. Requested process files have already been written by then.
 
 Nobody outside an engine sees its inside: no process may read or change another process's cases, queues,
 resources, attributes or logs, and the orchestrator doesn't look inside engines either. Anything
 that passes between processes is a message: it leaves an engine as the result of `step()` and enters
-another through `deliver()`. Engines never call the orchestrator.
+another through `deliver()` for ordinary messages or the quote calls for quotes. Engines never call the orchestrator.
 
 | Method | Returns | Called |
 |---|---|---|
@@ -742,7 +739,7 @@ another through `deliver()`. Engines never call the orchestrator.
 | `next_event_time()` | date and time, or `None` | before every step |
 | `step()` | list of published messages | to perform one event |
 | `deliver(message, now)` | `CLAIMED`, `DISCARDED` or `PENDING` | to offer one message to an engine |
-| `estimate(message, now)` | Earliest ready time per line id | Ask a member about a quote |
+| `estimate(message, now)` | Ready times per line id, earliest first | Ask a member about a quote |
 | `moved(message, now)` | Whether any line has moved on here | Check a reservation |
 | `reserve(message, line_ids, now)` | nothing | to book a quote's lines at a member |
 | `release(message, line_ids, now)` | nothing | to free lines a member booked |
@@ -778,14 +775,14 @@ announces that step like any other.
 
 **`deliver(message, now)`**: offers one message at time `now` and returns a `Verdict`:
 
-- **`CLAIMED`** is a commitment: the message is now bound to one case, taking effect at `now`, and
+- **`CLAIMED`** is a commitment: one or more cases take the message at `now`, and
   this copy is never offered to anyone again.
 - **`DISCARDED`** is permanent: the engine will never want this message, even after its state
   changes, so it is never offered to this engine again.
 - **`PENDING`**: not now; it may be offered again later. An engine that isn't sure must answer
   `PENDING`.
 
-It is the same per-message acknowledgement that message brokers such as RabbitMQ use (ack, reject,
+It is the same per-message acknowledgment that message brokers such as RabbitMQ use (ack, reject,
 requeue).
 
 **`estimate(message, now)`**: per line id of `message.quote`, the times this member's matching items not yet
@@ -804,12 +801,12 @@ event. It returns an `EngineReport` with the engine's stalled cases, the warning
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
 the message id, case id, element id, and the end's `activity`, `at`, and `enabled`),
 the objects it created (`created_objects`), the objects of its organization's catalogues its cases held, each
-attribute with its values from the start of the run to the engine's last event, and without values for a catalogue
+attribute with values through the last logged task completion, and without values for a catalogue
 its process may not use (`catalogue_access`) (`catalogue_objects`), the element id
-of each log row
-(`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
+of each log row (`logged_elements`), the log itself (`log_columns`, `log_rows`),
+every object joining one of its cases (`joined_objects`), the place
 of each log row's completion among the events at its time (`logged_orders`) and of its start
-(`logged_start_orders`), and each type's `link_events`,
+(`logged_start_orders`), each type's `link_events` and qualifiers (`link_qualifiers`), the object links (`o2o_links`),
 and when each quote's portion held here moved on (`moved`, by the id of the message that reserved it).
 The runner adds the stalled cases
 and warnings to the run report, tagged with the process name, joins the records into `message_records`, and uses the
@@ -828,7 +825,8 @@ of its methods, and two engines' warnings never mix. Prosimos's end-of-run usage
 
 - **Outside the interface.** Building an engine (from a BPMN file, a JSON file, a number of cases and
   the start time) happens outside the nine methods; its log comes back in its final report (`finish`).
-- **Quotes:** a quote is locked at its first shipment, so a modify or cancel after it is too late even for
-  the portions that haven't moved yet; a quote type reaches one group only; a requester has one open quote per
-  quote type. The estimate's approximations are in [messaging.md](messaging.md), "Limitations".
+- **Quotes:** a quote is locked when its first portion moves on, so a later modify or cancel is too late even for
+  the portions that haven't moved yet; at most one group subscribes to a quote type. Each requester can have one
+  open quote per request object and quote type. The estimate's approximations are in
+  [messaging.md](messaging.md), "Limitations".
 - **Catalogue.** See [catalogue.md](catalogue.md) for its limitations.

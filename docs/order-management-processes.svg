@@ -16,7 +16,7 @@
 <circle cx="300" cy="180" r="14" fill="#fff" stroke="#222" stroke-width="1.5"/>
 <rect x="292" y="174.5" width="16" height="11" fill="#222" stroke="#222" stroke-width="1.2"/>
 <polyline points="292,174.5 300,181 308,174.5" fill="none" stroke="#fff" stroke-width="1.2"/>
-<text x="300" y="143" font-size="11" text-anchor="middle">ItemOrdered</text>
+<text x="300" y="143" font-size="11" text-anchor="middle">ProductOrdered</text>
 <text x="300" y="156" font-size="11" text-anchor="middle">× items</text>
 <text x="292" y="210" font-size="11" text-anchor="end">place order</text>
 <polyline points="318,180 348,180" fill="none" stroke="#222" stroke-width="1.5" marker-end="url(#seq)"/>
@@ -69,7 +69,7 @@
 <circle cx="300" cy="420" r="18" fill="#fff" stroke="#222" stroke-width="1.5"/>
 <rect x="292" y="414.5" width="16" height="11" fill="#fff" stroke="#222" stroke-width="1.2"/>
 <polyline points="292,414.5 300,421 308,414.5" fill="none" stroke="#222" stroke-width="1.2"/>
-<text x="300" y="452" font-size="11" text-anchor="middle">ItemOrdered</text>
+<text x="300" y="452" font-size="11" text-anchor="middle">ProductOrdered</text>
 <polyline points="318,420 356,420" fill="none" stroke="#222" stroke-width="1.5" marker-end="url(#seq)"/>
 <polygon points="380,396 404,420 380,444 356,420" fill="#fff" stroke="#222" stroke-width="1.5"/>
 <line x1="373" y1="413" x2="387" y2="427" stroke="#222" stroke-width="2.5"/>
@@ -159,5 +159,5 @@
 <polyline points="990,438 990,545 380,545 380,592" fill="none" stroke="#555" stroke-width="1.3" stroke-dasharray="6,4" marker-start="url(#msgstart)" marker-end="url(#msgend)"/>
 </g>
 <line x1="300" y1="198" x2="300" y2="292" stroke="#555" stroke-width="1.3" stroke-dasharray="6,4" marker-start="url(#msgstart)" marker-end="url(#msgend)"/>
-<text x="306" y="230" font-size="11" font-style="italic" fill="#555">ItemOrdered</text>
+<text x="306" y="230" font-size="11" font-style="italic" fill="#555">ProductOrdered</text>
 </svg>

@@ -60,7 +60,7 @@ def start_simulation(ctx, bpmn_path, json_path, total_cases, stat_out_path=None,
 @click.option('--report_out_path', required=False,
               help='Path to the JSON file to produce with the full run report. Optional.')
 @click.option('--ocel_out_path', required=False,
-              help='Path to the OCEL 2.0 JSON file to produce: one object per case, one event per task. Optional.')
+              help='Path to the OCEL 2.0 JSON file to produce: every process\'s events and objects. Optional.')
 @click.option('--process_log_folder', required=False,
               help="Folder in which each organization's side writes, per process, a CSV log and an OCEL 2.0 JSON "
                    "file of that process's own records. Optional.")

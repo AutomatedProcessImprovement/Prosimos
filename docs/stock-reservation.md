@@ -42,7 +42,8 @@ TallinnWarehouse     the same model, one item every 3 h, 20 items (iPhone 1 : iP
 
 Sales has two clerks; each warehouse has one maker and two pickers. Everyone works around the clock, and every
 duration is fixed. The two warehouses share one model, `warehouse.bpmn`; their JSON files differ only in how often
-an item arrives. Both make items until 20:00 on day 3, 33 hours after the last order.
+an item arrives. With seed 1, Tallinn finishes its last item at 19:00 on day 3 and Tartu at
+20:00, about 33 hours after the last order.
 
 ## Who talks to whom
 
@@ -76,7 +77,7 @@ Prosimos draws the outcome when Make item starts. Each line takes the soonest su
 an order's lines may be split over both. If every line can be ready within the order's patience, the quote is
 accepted: each line is reserved at its warehouse, and the reply carries `ready_by`, when the last line will be ready,
 and `portions`, how many warehouses have a part of the order. Otherwise it is declined, with `earliest`, when every
-line could be ready, or without one when some line has no item left to promise.
+line could be ready, or `None` for that value when some line has no item left to promise.
 
 A warehouse holds the items it promised: an item that reaches the shelf takes the oldest open line of its product,
 and waits until every line of its order's portion there is taken. Then the portion's items move on together, each
@@ -105,7 +106,7 @@ their times. Orders are named after the Sales case that created them, items afte
 | a change declined                 | 1    | Sales-9  | its iPad is on the shelf when it asks, so it moves on at once; the MacBook it adds 5 minutes later is declined, since the quote is locked, and the iPad ships                                                                                                            |
 | an order that gives up, too late  | 2    | Sales-17 | accepted for two iPhones and an iPad, ready by 19:00 on day 3, split: Tartu's iPhones move on at 06:00; Tallinn's iPad for 16:00 is scrapped, so the one done at 19:00 takes Sales-16's older line, and Tallinn makes no other; after 7 days the order cancels, too late |
 
-With seed 1 every promise is kept, and 14 items, made after the last order, are still on the shelves when the run
+With seed 1 every promise is kept, and 14 items, one made before the last order, are still on the shelves when the run
 ends. With seed 2, Sales-16's Tallinn portion ships 3 hours late, and Sales-17's is undelivered, overdue by 6 days
 and 5 hours when the run ends with the order's give-up.
 
@@ -129,8 +130,8 @@ Created objects get ids such as `Sales-order-a27eb256`, the same in the messages
 file.
 
 A case holds an object from the event at which it was created, received or picked, and every event of the case
-from then on links it, and so does every message throw, catch, start and end event, each written once per case,
-element and moment ([orchestrator.md](orchestrator.md), "Output"):
+from then on links it, subject to `link_events`. Each message throw, catch, start or end event that sends or
+takes messages is written once per case, element and moment ([orchestrator.md](orchestrator.md), "Output"):
 
 | Event                                                                                                                 | Linked to                                                                     |
 |-----------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|

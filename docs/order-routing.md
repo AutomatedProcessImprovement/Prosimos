@@ -65,17 +65,17 @@ flowchart LR
 ```
 
 Billing is a group of its own, so it gets its own copy of every order. The two warehouses share one
-group: each order is offered to both, and the first that accepts it takes it. A Tapa order suits
+group: only warehouses whose filters pass are offered the order, until one takes it. A Tapa order suits
 both, so which one packs it is a random choice of the orchestrator, fixed by the seed. A Pärnu order
 suits neither: it fails both warehouses' filters, so neither is offered it ([orchestrator.md](orchestrator.md),
 "Message routing"), and its Sales case waits for a shipment that never comes.
 
-The processes belong to two organizations ([orchestrator.md](orchestrator.md), "Organizations"): Shop
+The processes belong to two organizations ([orchestrator.md](orchestrator.md), "Configuration"): Shop
 runs Sales, Billing and TartuWarehouse, and Tallinn partner runs TallinnWarehouse. The Warehouses group spans
 both, so a partner's warehouse competes with Shop's for the same orders; routing doesn't depend on organizations.
 
 The sample leaves the Warehouses group random. To send every Tapa order to Shop's own warehouse first, and to
-Tallinn partner's only when TartuWarehouse discards it, the configuration can add a policy
+Tallinn partner's only if TartuWarehouse doesn't claim it, the configuration can add a policy
 ([orchestrator.md](orchestrator.md), "Message routing"):
 
 ```json

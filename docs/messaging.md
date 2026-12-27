@@ -23,10 +23,11 @@ subscribes to nothing.
 An event is a message event when it has a `messageEventDefinition`.
 
 Intermediate throw events take no time: a case passes them instantly, whether they are message
-events or have no definition at all (a milestone). They appear in the log only when intermediate
-events are logged (`--is_event_added_to_log`). Signal, escalation, compensation and link throw
+events or have no definition at all (a milestone). They appear in the single-process CSV only when intermediate
+events are logged (`--is_event_added_to_log`). In a multi-process run, a throw that sends messages appears
+in OCEL. Signal, escalation, compensation and link throw
 events are rejected when the model is loaded (`throw event <id> of kind <kind> is not supported`):
-they stand for behaviour the simulator doesn't have, so silently passing them would change the
+they stand for behavior the simulator doesn't have, so silently passing them would change the
 model.
 
 ## JSON: what
@@ -236,7 +237,7 @@ From `testing_scripts/assets/order_management/sales.json`
 ```
 
 The throw writes one OCEL event. Each message starts a separate Warehouse case. Its start event creates
-an item and links it to the received order and product.
+an item, which links to the received order and product.
 
 - `as` is added to every message; it isn't listed in `attributes`, and can't be `index`.
 - `index` is the entry's position, 1..N, as with the other forms; list it in `attributes` to send it.
@@ -309,9 +310,6 @@ A plain number or `case_attribute` means min = max, except that with a deadline 
 its deadline). The receiver can tell a short group from a full one by counting its parts, e.g.
 the `count` function in the attributes.
 
-Every message end writes its own OCEL event, linking the objects its case holds ([orchestrator.md](orchestrator.md),
-"Message events"); the objects' links to each other come from the `objects` section's `o2o`.
-
 One event may appear in several entries: under `publish`, passing it publishes one message per
 entry (or `fan_out` messages); under `consume`, a case waiting there accepts any of the entries' types. To wait
 for all of them, use one catch event per message.
@@ -334,12 +332,15 @@ When `case_attribute` names a type in the process's `objects` section, `=` compa
 For a single type, the message value must equal the id the case holds. For a list type, the message
 may contain one id or a list of ids. It matches if the case holds at least one of them.
 
-For example, the Tartu warehouse accepts either Tartu or Tapa in the city field. See its start event below.
+The orchestrator checks the fixed terms of each alternative before offering a message. Terms about the case
+stay in the process, which checks the full condition. An alternative without fixed terms lets every message
+of that type through the filter. For example, the Tartu warehouse's filter accepts either Tartu or Tapa in
+the city field. See its start event below.
 
 ## Validation
 
 The section is checked when the model is loaded. An invalid section stops loading with an
-`InvalidSimScenarioException` that names the entry, e.g.
+`InvalidSimScenarioException` that names the entry.
 For example, the loader rejects a timer used as a message catch event.
 
 - The section holds only `publish` and `consume`, each a list.
@@ -415,8 +416,8 @@ For example, the loader rejects a timer used as a message catch event.
 - A start event's condition (a `consume` entry on a start event) uses only fixed values and `source`,
   not `case_attribute`: there is no case yet to compare with.
 - `quote` (see "Quotes") has no unknown key, in itself or its `within`; it needs `quantity`, `accepted`,
-  `declined`, `cancel`, and `request`, each type a non-empty string, and the entry's own type and the quote's four
-  types are all different. Its cancel and modify types each have a publish entry of their own in the process.
+  `declined`, `cancel`, and `request`, each type a non-empty string, and the entry's own type and the quote's
+  message types are all different. The cancel type and the optional modify type each need a publish entry.
 - `quantity` takes the forms of `fan_out`, a fixed number of at least 1 (a quote of zero lines makes no sense),
   and its `as` isn't `index`; `within` is a period as for a `deadline`, or one unit, weeks, days, or
   hours, with a `case_attribute` that is a declared case, global, or event attribute.
@@ -446,8 +447,8 @@ order of `index` 1..N. A fan_out of 0 publishes nothing; a value that isn't a wh
 one message per entry, in the order of the list; a missing or empty list publishes nothing, with one
 warning per event.
 
-An entry with `fan_in` publishes nothing for a single case. A case passing its event doesn't wait there: at
-that time it hands in its part, its values of `same` and of the attributes the message lists or computes over,
+A case passing a `fan_in` event doesn't wait there. At that time it hands in its part, its values of `same` and of
+the attributes the message lists or computes over,
 and goes on. The part goes on the pile of its group, and the part that completes the pile publishes the one
 message at its own time. For a portion of three items, the third part triggers one Shipment with all three ids.
 
@@ -469,11 +470,6 @@ message at its own time. For a portion of three items, the third part triggers o
 Each process defines objects and links in its settings JSON under `objects`. An object joins a case by
 creation (`created_by` with optional `quantity` and `attributes`), receipt, or catalogue pick. A `single`
 type holds at most one id. Use `link_events` and `qualifier` for event links and `o2o` for object links.
-
-Identify a case by `process` and `case_id`, as in the CSV log. Every engine must give each object it creates
-an id that starts with the creator's process name and is unique within that engine. Prosimos uses
-`<process>-<type>-<8 hex>`, for example `TartuWarehouse-shipment-4f5d0ddc`. A received or picked object keeps
-its original id.
 
 The message's flat `attributes` identify objects. Its separate `objects` part maps each id to its values.
 In Order Management, Warehouse sends an item id and customer in the flat attributes. The publish entry's
@@ -500,36 +496,7 @@ From `testing_scripts/assets/order_management/warehouse.json`
 Packaging's consume entry above lists `item` in `objects` and requests its weight in `object_attributes`.
 The package computes its weight from those items and links to them when it is created.
 
-From `testing_scripts/assets/order_management/packaging.json`
-
-```json
-{
-  "objects": {
-    "package": {
-      "created_by": "Create_Package",
-      "single": true,
-      "attributes": {
-        "weight": {
-          "sum": "weight",
-          "of": "item"
-        }
-      },
-      "qualifier": {
-        "default": "shipped package",
-        "by_activity": {
-          "Create_Package": "creates"
-        }
-      },
-      "o2o": {
-        "item": {
-          "qualifier": "contains"
-        }
-      }
-    },
-    "item": {}
-  }
-}
-```
+See the [Packaging object settings](orchestrator.md#objects-and-links).
 
 - A message is about a single type's one object, and with `fan_out` over a type's list, about its own entry of
   that list: each message carries only its own object's values.
@@ -562,10 +529,10 @@ for a message`). Catch events not listed under `consume` keep their delay drawn 
 
 Each message delivered to the process gets one of three answers:
 
-- **`CLAIMED`**: it matches a waiting case's condition. That case continues from the catch event at
-  the message's time. If several waiting cases match, the one waiting longest takes it; ties go to
+- **`CLAIMED`**: it matches a waiting case's condition. Without `collect`, that case continues from the catch event at
+  the time of the claim. If several waiting cases match, the one waiting longest takes it; ties go to
   the lower case id. With a `capacity` max above 1, the message then also resumes the next matching
-  cases waiting at the same entry, longest-waiting first, up to max, all at the message's time, and
+  cases waiting at the same entry, longest-waiting first, up to max, all at the time of the claim, and
   `copy` is applied to each. It doesn't wait to fill up: with a min of 1 (`"capacity": 2`), a truck
   that finds one order takes one, and a truck that finds none stays `PENDING` and takes the first
   order that starts waiting. With a min of 2, a truck that finds one order stays `PENDING`; the
@@ -573,12 +540,12 @@ Each message delivered to the process gets one of three answers:
   it takes both then. A truck still waiting when the run ends is reported unclaimed. A min read from the
   message that is missing or not a whole number of at least 1 counts as 1; a max (fixed, or read from the
   message) that isn't a whole number of at least min counts as min. Each comes with one warning per event
-  and attribute. Only if no waiting case takes it, a matching start event does: it starts a new case (see
+  and attribute. If no waiting case matches, a matching start event starts a new case (see
   "Processes started by messages").
-- **`DISCARDED`**: no case can ever accept it: it fails every condition on the message alone (fixed
-  values, `source`), or its condition compares with `=` an object type that stays with the case that created
-  it (no `consume` entry receives that type and no reference picks it), the message names ids this process
-  created, and no unfinished case holds them. A start event whose condition fails never accepts it either.
+- **`DISCARDED`**: no case can ever accept it: there is no unfinished or possible future case,
+  it fails every applicable fixed condition, or its condition compares with `=` an object type
+  that stays with its creator (no `consume` entry receives that type and no reference picks it),
+  the message names ids this process created, and no unfinished case holds them.
 - **`PENDING`**: otherwise, e.g. its case hasn't reached the catch event yet, fewer cases than its
   `capacity` min are waiting, or its case doesn't exist yet in a process started by messages (if it never
   appears, the message ends the run unclaimed). The orchestrator offers it again later. A condition on any
@@ -589,12 +556,12 @@ while the task before it is still running. If its message was already waiting in
 pool, it is claimed at once and the wait lasts zero time.
 
 When intermediate events are logged, a catch event a case waited at appears as lasting from the
-case's arrival at the event until the message.
+case's arrival at the event until the claim that resumes it.
 
 **Collecting.** With `collect`, min and max are read when the case reaches the catch event. Each matching
 message is CLAIMED and bound to the case, and `copy`, `append` and `aggregate` are applied at every claim (a
 later message overwrites an earlier copied value); the case stays parked until it has its min, then
-continues at the time of the message that completed it. Messages that came earlier wait in the
+continues at the time of the claim that completed it. Messages that came earlier wait in the
 orchestrator's pool and are claimed as soon as the case parks, oldest first, possibly several in one step.
 When several waiting cases match, the one waiting longest gets it. With `same`, a message whose values
 differ from the first one's doesn't match the case, so it goes to the next waiting case it matches, or waits.
@@ -644,11 +611,11 @@ When a case reaches the gateway, every branch is armed at once: each timer is se
 delay (from `event_distribution`, as for any timer), and the case waits at the message branch as at
 any catch event. The first to happen wins and the others are canceled:
 
-- **The message comes first:** the case continues on the message branch at the message's time, and
+- **The message comes first:** the case continues on the message branch at the claim time, and
   the timers never fire.
 - **A timer fires first:** the case continues on that timer's branch, one microsecond after the
   timer's time, and stops waiting for the message, so a message for it that comes later finds a case
-  that is no longer waiting (and is discarded once the case has finished). Only the timer's own log
+  that is no longer waiting. Only the timer's own log
   row shows its real time; what follows it (e.g. Cancel order) starts one microsecond later.
 - **A message at exactly the timer's time** wins, even when it comes from another process that steps
   after this one at that time: that is what the microsecond is for (see
@@ -665,8 +632,8 @@ Send quote --> <event-based gateway>                              <XOR> --> end
                  +--> (catch QuoteRejected) --> Archive quote --+
 ```
 
-- **The first claim wins**, and the case stops waiting at the other branches, so a later message for
-  them finds a case that is no longer waiting (and is discarded once the case has finished).
+- **Without `collect`, the first claim wins**, and the case stops waiting at the other branches, so a later message for
+  them finds a case that is no longer waiting.
 - **Two messages for different branches at the same instant:** whichever the orchestrator offers
   first wins; with the same seed, that order is always the same.
 - **One message matching two branches** (the same type, with overlapping conditions, e.g. `Approval`
@@ -697,7 +664,7 @@ the shortest.
 
 A `consume` entry on the model's start event (a message start event) makes messages start the
 process's cases, instead of an arrival schedule. The Tartu warehouse, for example, starts a case for
-every order from Tartu or Tapa. The order joins the new case at its start.
+each order from Tartu or Tapa that it claims. The order joins the new case at its start.
 
 From `testing_scripts/assets/order_routing/tartu_warehouse.json`
 
@@ -737,7 +704,7 @@ then going on to Repair.
 A start event without a `consume` entry is the scheduled start: the arrival schedule starts its cases
 there, wherever it is in the file. A process has at most one, next to any number of message start
 events; a kitchen, for example, is opened every morning by its schedule and by each order. `arrivals`,
-in the simulation configuration, and the `arrival_time_distribution` and `arrival_time_calendar` of the
+in the organization's file, and the `arrival_time_distribution` and `arrival_time_calendar` of the
 JSON settings are for the scheduled start only:
 
 | Start events | `arrivals` and the arrival settings |
@@ -749,9 +716,8 @@ JSON settings are for the scheduled start only:
 
 Each message a start event accepts starts exactly one new case, at the time the message is
 claimed, with its case attributes drawn as usual. A message that a waiting case also accepts goes to
-the waiting case, not to the start event. A message the start condition rejects is discarded. A
-process with message starts only has nothing to do until its first message, so the orchestrator never
-steps it, but it is still offered every message it subscribes to.
+the waiting case, not to the start event. A process with message starts only has nothing to do until
+its first claim. The orchestrator can offer it messages that pass its filter even before its first step.
 
 ## One verdict per item
 
@@ -786,7 +752,8 @@ Item (Picking):  start ItemOrdered (receive order, copy index) -> Pick -> (throw
 ## Quotes
 
 A publish entry with a `quote` asks the members of one group whether they could deliver a list of items in time,
-instead of publishing a message for someone to claim. The orchestrator asks them, books the items, and replies
+instead of publishing a message for someone to claim. The orchestrator asks only members whose filter passes
+for at least one line, books the items if it accepts the quote, and replies
 ([orchestrator.md](orchestrator.md), "Quotes"); this section is about the models: the requester that asks, and the
 members that answer and hold the items. The [Stock Reservation example](stock-reservation.md) uses all of it.
 
@@ -835,8 +802,9 @@ From `testing_scripts/assets/stock_reservation/sales.json`
   cancellations, and supplier portions use that order's id. To catch the reply, compare its `request` with the
   case's `order` as in the consume entries of `testing_scripts/assets/stock_reservation/sales.json`.
 - **Lines.** A quote is a shopping list: each line carries the entry's `attributes`, read when the case passes the
-  event, and over a list its entry under `as`; with Sales's products `["iPhone", "iPad", "iPad"]`, three lines
-  share the same order id. One requests an iPhone and two request an iPad. The quote
+  event, and over a list its entry under `as`; with Sales's products
+  `["Shop-product-iPhone", "Shop-product-iPad", "Shop-product-iPad"]`, three lines share the same order id.
+  One requests an iPhone and two request an iPad. The quote
   is ready when its slowest line is. A missing list gives the quote no lines, and a count that isn't a whole number
   of at least 0 gives it one line, each with one warning per event and attribute.
 - **The limit** is fixed once, when the quote is made: its time plus `within`. A `within` attribute that isn't a
@@ -949,7 +917,7 @@ item no slot.
     conditional or other catch events, and no receive tasks);
   - with `collect`, the messages a case claimed before a timer won stay bound to it: they count as
     claims and aren't offered to anyone else (to send items back, see "One verdict per item"), and
-    later ones for it are discarded;
+    later ones follow the usual rules under "Waiting";
   - a message for a branch the case no longer waits at is pending, not discarded, while the case is
     still running, since the case can still change; with a condition on an object only its creating case
     holds, it is discarded once offered after the case has finished;

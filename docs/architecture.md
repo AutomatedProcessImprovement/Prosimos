@@ -35,20 +35,20 @@ flowchart TB
     Orchestrator -->|"3#46; protocol.py"| PartnerEngines
 ```
 
-1. The runner reads simulation.json and calls each organization's setup with the organization's name and file, and
-   the folder for the process logs if one is given. The setup reads its file and its models and returns its
-   engines, keyed by process name.
+1. The runner reads simulation.json and calls each organization's setup with the organization's name and file,
+   the start time, the seed, and the folder for the process logs if given. The setup reads its file and
+   its models and returns its engines, keyed by process name.
 2. The runner calls the orchestrator with all the engines, the consumer groups, the seed, and the load balancing
    policies. When the run is over, the orchestrator returns its run report, with the engines' final reports, and the
-   runner writes the merged CSV, the combined OCEL file (through `ocel/`), and the report.
-3. During the run, the orchestrator calls the nine methods of `protocol.py` on each engine. The engines return their
+   runner joins the reports and writes the requested merged CSV and combined OCEL file (through `ocel/`).
+3. During the run, the orchestrator uses the nine methods of `protocol.py` as needed. The engines return their
    answers: the messages each step publishes, their verdicts on the messages offered to them, their estimates for
    quotes, and, at the end, their final reports.
 
 Engines only answer: no call starts at an engine. They never call the orchestrator, the runner, or each other, and
 processes never address each other; a message goes from one engine to the orchestrator as the result of `step()`
-and from the orchestrator to another engine through `deliver()`. The runner holds the engines only to hand them to
-the orchestrator; it calls none of their methods.
+and ordinary messages reach other engines through `deliver()`. Quotes use the quote calls instead. The runner holds
+the engines only to hand them to the orchestrator; it calls none of their methods.
 
 ## What leaves an engine
 
@@ -59,7 +59,8 @@ event, whether it claims a message offered to it, when it could have each line o
 portion it reserved has moved on. None of these answers carries case data, log rows, or catalogue values. A filter
 holds only the terms of its process's conditions that compare a message attribute, or the message's source, with a
 fixed value from the process's model; terms about the case stay in the process. The orchestrator offers a message
-only to members whose filter it passes; each engine still checks its full condition.
+only to members whose filter it passes. For a quote, it asks for estimates only if at least one line passes a
+member's filter. Each engine still checks its full condition.
 
 A Prosimos engine keeps its own log rows during the run and hands them over in its final report, with its records
 of which cases sent and took each message, the objects its cases created and held, and its stalled cases and
@@ -74,7 +75,7 @@ Two consequences follow:
 
 - Catalogue values reach the runner in two ways only: inside the engines' final reports (the catalogue objects their
   cases held, and values copied into log rows), and inside the messages a process chose to send (their attributes
-  and objects), which the orchestrator passes on without reading.
+  and objects). The orchestrator checks the attributes named in filters and passes the objects through unread.
 - The orchestrator also passes on each engine's final report, reading only when reserved portions moved on.
 
 ## What each role sees
@@ -95,10 +96,10 @@ Of a message it reads its type and its source, for routing, and the attributes n
 it could offer the message to, to check those filters; nothing else of its content. It stamps the message's id,
 source, and time.
 Of a quote it also reads the quote envelope: its kind (quote, modify, or cancel), its quote type, the id of its
-request, its limit, its reply types, and its lines. It stamps each line's id, compares lines with each other only
-to tell identical ones apart, and reads the line attributes named in the filters of the members it could ask, to
+request, its limit, its reply types, and its lines. It stamps each line's id, compares lines to group identical ones
+and match them across modifications, and reads the line attributes named in the filters of the members it could ask, to
 check those filters. A message's other attributes and its objects pass through unread. The replies it
-publishes to quotes carry only values of its own: the request, `ready_by`, `portions`, and `earliest`.
+publishes to quotes echo the request id and give `ready_by` and `portions` on acceptance or `earliest` on decline.
 
 It never receives a model, an organization's file or settings, or a catalogue, and it imports nothing outside its
 own package.
@@ -117,8 +118,9 @@ It sees:
 - the orchestrator's run report, messages included;
 - the engines' final reports.
 
-It writes the merged CSV, the combined OCEL file (through `ocel/`), and the report. It never receives a model, an
-organization's settings, or a catalogue, and it never imports the organizations' catalogues
+It writes the requested merged CSV and combined OCEL file (through `ocel/`). The command writes the runner's
+report as JSON when requested. With file-based settings the runner never receives a model, an organization's
+settings, or a catalogue, and it never imports the organizations' catalogues
 (`organization/catalogue/`).
 
 ### Each organization's side: `prosimos/multiprocess/organization/`
@@ -142,8 +144,8 @@ orchestrator's pool. It reaches the orchestrator only through `protocol.py`.
   services behind an API. Because of this, Prosimos engines take turns with Python's and NumPy's global random
   generators ([engine-internals.md](engine-internals.md), "One stream per engine").
 - **Settings built in code.** A configuration built in Python may hold an organization's settings
-  (`Organization`) instead of its file, and ready-made engines (`extra_processes`); the runner hands the settings to
-  the setup unread, and the engines to the orchestrator. Tests use this.
+  (`Organization`) instead of its file, and names of ready-made engines (`extra_processes`). The runner hands
+  the settings to the setup unread, and the engines passed as `extra_engines` to the orchestrator. Tests use this.
 
 ## What would move to a separate repository
 

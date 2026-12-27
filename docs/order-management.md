@@ -155,8 +155,8 @@ Each process declares the objects it deals with in an `objects` section of its J
 the Warehouse the `item` and Packaging the `package`, and the catalogue gives `customer` and `product`. Created
 objects get ids such as `Sales-order-a27eb256`. A case holds an object from the event at which it was created,
 received or picked, and every event of the case from then on links it, with the type's name as the qualifier,
-unless the type says otherwise. Message events are written too, so every throw, catch, start and end event of the
-model is an event of the OCEL file:
+unless the type says otherwise. Message events are written too, so each throw, catch, start or end event that sends or
+takes messages appears in the OCEL file:
 
 | Event                                               | Linked to                                                    |
 |-----------------------------------------------------|--------------------------------------------------------------|
@@ -213,7 +213,7 @@ With seed 1, six rises come while orders are placed (2023-06-02 to 2024-03-28) a
 before the run's last event. An order reads its products' prices when it is placed and its items read theirs when
 they are created, at the same moment, so every order costs 5.00 plus its items' prices at every point of the run,
 and keeps the price it was placed at. Orders of the same products placed months apart cost differently: an order
-of just a Kindle costs 84.99 in May 2023 and 97.73 in March 2024. The OCEL file writes each product's price at
+of just a Kindle costs 84.99 in May 2023 and 97.73 in early March 2024. The OCEL file writes each product's price at
 the start of the run and again at every rise, its price history; an order's and an item's price are written once,
 when they are created.
 
