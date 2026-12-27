@@ -3,7 +3,6 @@ load_balancing (docs/orchestrator.md, "Configuration"): each consumer group may 
 offered a message, weighted or preferred; a group without a policy stays random. Loading, and the errors the
 orchestrator raises as the run starts, only.
 """
-import json
 from datetime import datetime
 
 import pytest
@@ -11,7 +10,7 @@ import pytz
 
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import inline_organizations
+from testing_scripts.multiprocess.orchestrator_settings import read_configuration, write_configuration
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ORDER_ROUTING = "testing_scripts/assets/order_routing/simulation.json"
@@ -21,11 +20,9 @@ WAREHOUSES = ["Tartu", "Riga", "Tallinn"]
 
 def _from_file(tmp_path, load_balancing):
     """The Order Routing example's configuration with load_balancing added, read from a file."""
-    data = inline_organizations(ORDER_ROUTING)
-    data["load_balancing"] = load_balancing
-    path = tmp_path / "simulation.json"
-    path.write_text(json.dumps(data))
-    return SimulationConfig.from_json(path)
+    top, organizations = read_configuration(ORDER_ROUTING)
+    return SimulationConfig.from_json(write_configuration(tmp_path, organizations, **top,
+                                                          load_balancing=load_balancing))
 
 
 def _run(names, load_balancing, groups=None):

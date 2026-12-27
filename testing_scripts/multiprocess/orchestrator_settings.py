@@ -57,22 +57,38 @@ def short(object_id):
     return short_id
 
 
-def inline_organizations(path):
-    """The contents of the configuration at path with each organization's file put in its entry, the inline form,
-    and the model paths absolute, so tests can change an example's organizations and write the configuration
-    anywhere."""
+
+def read_configuration(path):
+    """The configuration at path as tests change it: its top-level keys but organizations, and each organization's
+    settings, read from its file, by organization name, in the configuration's order, with the model paths
+    absolute, so the configuration can be written anywhere (see write_configuration)."""
     path = Path(path).resolve()
-    data = json.loads(path.read_text())
-    organizations = []
-    for entry in data["organizations"]:
-        if "file" in entry:
-            file = path.parent / entry["file"]
-            entry = {"name": entry["name"], **json.loads(file.read_text())}
-        else:
-            file = path
-        for process in entry.get("processes", []):
+    top = json.loads(path.read_text())
+    organizations = {}
+    for entry in top.pop("organizations"):
+        file = path.parent / entry["file"]
+        settings = json.loads(file.read_text())
+        for process in settings.get("processes", []):
             for key in ("bpmn_path", "json_path"):
                 process[key] = str(file.parent / process[key])
-        organizations.append(entry)
-    data["organizations"] = organizations
-    return data
+        organizations[entry["name"]] = settings
+    return top, organizations
+
+
+def organization_file_name(name):
+    """The file write_configuration writes an organization's settings to: its name in lower case, words joined by
+    underscores, e.g. tallinn_partner.json."""
+    return name.lower().replace(" ", "_") + ".json"
+
+
+def write_configuration(folder, organizations, **top):
+    """Writes each organization's settings, organization name -> settings, to its own file in folder (see
+    organization_file_name), and simulation.json listing the organizations by name and file, in order, with the
+    top-level keys top. Model paths in the settings are relative to folder, or absolute. Returns simulation.json."""
+    folder = Path(folder)
+    for name, settings in organizations.items():
+        (folder / organization_file_name(name)).write_text(json.dumps(settings))
+    path = folder / "simulation.json"
+    path.write_text(json.dumps({"organizations": [{"name": name, "file": organization_file_name(name)}
+                                                  for name in organizations], **top}))
+    return path

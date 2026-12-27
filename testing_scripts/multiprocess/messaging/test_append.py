@@ -20,7 +20,7 @@ from testing_scripts.multiprocess.messaging.object_helpers import management_set
 from testing_scripts.multiprocess.messaging.test_collect import ORDERS, START, at, settings_with
 from testing_scripts.multiprocess.messaging.claimed_values import claimed_values, history
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, PACKAGES_JSON
-from testing_scripts.multiprocess.orchestrator_settings import one_organization
+from testing_scripts.multiprocess.orchestrator_settings import one_organization, read_configuration, write_configuration
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 
@@ -91,15 +91,14 @@ def test_a_start_event_appends_the_message_that_starts_the_case():
 
 
 def test_every_order_management_package_lists_the_items_it_took_in_claim_order(tmp_path):
-    path = management_settings(tmp_path)
-    data = json.loads(path.read_text())
-    sales, _, packaging = data["organizations"][0]["processes"]
+    top, organizations = read_configuration(management_settings(tmp_path))
+    sales, _, packaging = organizations["Shop"]["processes"]
     sales["arrivals"] = packaging["arrivals"] = 100
     settings = json.loads(Path(packaging["json_path"]).read_text())
     settings["messages"]["consume"][0]["append"] = {"item_ids": "item"}
     (tmp_path / "packaging.json").write_text(json.dumps(settings))
     packaging["json_path"] = str(tmp_path / "packaging.json")
-    path.write_text(json.dumps(data))
+    path = write_configuration(tmp_path, organizations, **top)
     report = run_multiprocess_simulation(SimulationConfig.from_json(path), tmp_path / "log.csv")
 
     rows = pd.read_csv(tmp_path / "log.csv")

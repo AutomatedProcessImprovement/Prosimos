@@ -23,17 +23,29 @@ from testing_scripts.multiprocess.messaging.test_messaging_parser import (bpmn, 
                                                                           consume, publish)
 from testing_scripts.multiprocess.messaging.test_quote_load_errors import QUOTE
 from testing_scripts.multiprocess.messaging.test_quote_settings import section as quote_section
-from testing_scripts.multiprocess.orchestrator_settings import one_organization, set_up_organizations
+from testing_scripts.multiprocess.orchestrator_settings import (one_organization, read_configuration,
+                                                                set_up_organizations, write_configuration)
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 OM_SALES = "testing_scripts/assets/order_management/sales.bpmn"
 
 
-def _config_rejected(tmp_path, message, change, config=management_settings):
-    path = config(tmp_path)
-    data = json.loads(path.read_text())
-    change(data)
-    path.write_text(json.dumps(data))
+def _config_rejected(tmp_path, message, change):
+    """Order Management, simulation.json and Shop's file, after change(top, shop) changed the configuration's
+    top-level keys and Shop's settings, is rejected with message."""
+    top, organizations = read_configuration(management_settings(tmp_path))
+    change(top, organizations["Shop"])
+    path = write_configuration(tmp_path, organizations, **top)
+    with pytest.raises(ValueError, match=message):
+        set_up_organizations(SimulationConfig.from_json(path))
+
+
+def _inline_rejected(tmp_path, message, change):
+    """As _config_rejected, with Shop written inline in simulation.json."""
+    top, organizations = read_configuration(management_settings(tmp_path))
+    change(top, organizations["Shop"])
+    path = tmp_path / "simulation.json"
+    path.write_text(json.dumps({"organizations": [{"name": "Shop", **organizations["Shop"]}], **top}))
     with pytest.raises(ValueError, match=message):
         set_up_organizations(SimulationConfig.from_json(path))
 
@@ -41,32 +53,34 @@ def _config_rejected(tmp_path, message, change, config=management_settings):
 # simulation.json
 
 def test_the_top_level(tmp_path):
-    def misspelled(data):
-        data["sead"] = data.pop("seed")
+    def misspelled(top, shop):
+        top["sead"] = top.pop("seed")
 
     _config_rejected(tmp_path, r"simulation.json: top level: unknown key 'sead'; allowed: consumer_groups, "
                                r"load_balancing, organizations, seed, start_time$", misspelled)
 
 
 def test_processes_belong_to_an_organization_not_to_the_top_level(tmp_path):
-    def at_the_top_level(data):
-        data["processes"] = data.pop("organizations")[0]["processes"]
+    def at_the_top_level(top, shop):
+        top["processes"] = shop.pop("processes")
 
     _config_rejected(tmp_path, r"simulation.json: top level: unknown key 'processes'; allowed: consumer_groups, "
                                r"load_balancing, organizations, seed, start_time$", at_the_top_level)
 
 
 def test_an_organization_entry(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["proceses"] = data["organizations"][0].pop("processes")
+    # an organization written inline in simulation.json; in its own file, the file's top level (see
+    # test_organization_files.py)
+    def misspelled(top, shop):
+        shop["proceses"] = shop.pop("processes")
 
-    _config_rejected(tmp_path, r"simulation.json: organizations\[0\]: unknown key 'proceses'; allowed: "
+    _inline_rejected(tmp_path, r"simulation.json: organizations\[0\]: unknown key 'proceses'; allowed: "
                                r"catalogue_access, catalogue_changes, catalogues, name, processes$", misspelled)
 
 
 def test_a_process_entry(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["processes"][2]["json_pth"] = data["organizations"][0]["processes"][2].pop("json_path")
+    def misspelled(top, shop):
+        shop["processes"][2]["json_pth"] = shop["processes"][2].pop("json_path")
 
     _config_rejected(tmp_path, r"processes\[2\]: unknown key 'json_pth'; allowed: arrivals, bpmn_path, json_path, name, "
                                r"references$", misspelled)
@@ -75,60 +89,60 @@ def test_a_process_entry(tmp_path):
 @pytest.mark.parametrize("key, value", [("object_type", "package"), ("qualifier", "packs"),
                                         ("qualifier_by_activity", {"Pack": "packs"}), ("ocel_attributes", [])])
 def test_the_keys_that_gave_a_process_one_object_type_are_unknown(tmp_path, key, value):
-    def given(data):
-        data["organizations"][0]["processes"][2][key] = value
+    def given(top, shop):
+        shop["processes"][2][key] = value
 
     _config_rejected(tmp_path, rf"processes\[2\]: unknown key '{key}'; allowed: arrivals, bpmn_path, json_path, name, "
                                r"references$", given)
 
 
 def test_an_object_of_a_listed_catalogue(tmp_path):
-    def misspelled(data):
-        customers = data["organizations"][0]["catalogues"]["customer"]
+    def misspelled(top, shop):
+        customers = shop["catalogues"]["customer"]
         customers[2]["attribute"] = {}
 
-    _config_rejected(tmp_path, r"organizations\[0\].catalogues.customer\[2\]: unknown key 'attribute'; allowed: attributes, id$",
-                     misspelled)
+    _config_rejected(tmp_path, r"shop\.json: catalogues.customer\[2\]: unknown key 'attribute'; allowed: attributes, "
+                               r"id$", misspelled)
 
 
 def test_a_pool(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["catalogues"]["customer"] = {"size": 10, "atributes": []}
+    def misspelled(top, shop):
+        shop["catalogues"]["customer"] = {"size": 10, "atributes": []}
 
-    _config_rejected(tmp_path, r"organizations\[0\].catalogues.customer: unknown key 'atributes'; allowed: attributes, size$",
+    _config_rejected(tmp_path, r"shop\.json: catalogues.customer: unknown key 'atributes'; allowed: attributes, size$",
                      misspelled)
 
 
 def test_count_is_no_key_of_a_pool(tmp_path):
     # size says how many objects a pool has
-    def counted(data):
-        data["organizations"][0]["catalogues"]["customer"] = {"count": 10, "attributes": []}
+    def counted(top, shop):
+        shop["catalogues"]["customer"] = {"count": 10, "attributes": []}
 
-    _config_rejected(tmp_path, r"organizations\[0\].catalogues.customer: unknown key 'count'; allowed: attributes, "
+    _config_rejected(tmp_path, r"shop\.json: catalogues.customer: unknown key 'count'; allowed: attributes, "
                                r"size$", counted)
 
 
 def test_a_catalogue_change(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["catalogue_changes"] = [{"catalogue": "product", "attribute": "price",
+    def misspelled(top, shop):
+        shop["catalogue_changes"] = [{"catalogue": "product", "attribute": "price",
                                                           "every": {"days": 60}, "multiply": 1.03, "rond": 2}]
 
-    _config_rejected(tmp_path, r"organizations\[0\].catalogue_changes\[0\]: unknown key 'rond'; allowed: add, at, "
+    _config_rejected(tmp_path, r"shop\.json: catalogue_changes\[0\]: unknown key 'rond'; allowed: add, at, "
                                r"attribute, catalogue, every, multiply, objects, round, set$", misspelled)
 
 
 def test_the_period_of_a_catalogue_change(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["catalogue_changes"] = [{"catalogue": "product", "attribute": "price",
+    def misspelled(top, shop):
+        shop["catalogue_changes"] = [{"catalogue": "product", "attribute": "price",
                                                           "every": {"day": 60}, "multiply": 1.03}]
 
-    _config_rejected(tmp_path, r"organizations\[0\].catalogue_changes\[0\].every: unknown key 'day'; allowed: days, "
+    _config_rejected(tmp_path, r"shop\.json: catalogue_changes\[0\].every: unknown key 'day'; allowed: days, "
                                r"hours, weeks$", misspelled)
 
 
 def test_a_reference(tmp_path):
-    def misspelled(data):
-        reference = data["organizations"][0]["processes"][0]["references"][1]
+    def misspelled(top, shop):
+        reference = shop["processes"][0]["references"][1]
         reference["quantty"] = reference.pop("quantity")
         reference["wth"] = reference.pop("with")
 
@@ -137,38 +151,38 @@ def test_a_reference(tmp_path):
 
 def test_count_is_no_key_of_a_reference(tmp_path):
     # quantity says how many objects a pick chooses
-    def counted(data):
-        data["organizations"][0]["processes"][0]["references"][0]["count"] = 2
+    def counted(top, shop):
+        shop["processes"][0]["references"][0]["count"] = 2
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'count'; allowed: ", counted)
 
 
 def test_a_pick_object(tmp_path):
-    def misspelled(data):
-        data["organizations"][0]["processes"][0]["references"][0]["pick"] = {"weight": {"c1": 1}}
+    def misspelled(top, shop):
+        shop["processes"][0]["references"][0]["pick"] = {"weight": {"c1": 1}}
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\].pick: unknown key 'weight'; allowed: weights$",
                      misspelled)
 
 
 def test_new_share_is_no_key_of_a_pick(tmp_path):
-    def sharing(data):
-        data["organizations"][0]["processes"][0]["references"][0]["pick"] = {"new_share": 0.3}
+    def sharing(top, shop):
+        shop["processes"][0]["references"][0]["pick"] = {"new_share": 0.3}
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\].pick: unknown key 'new_share'; allowed: weights$",
                      sharing)
 
 
 def test_catalogues_and_references_are_keys_of_a_process_not_of_the_top_level(tmp_path):
-    def at_the_top_level(data):
-        data["references"] = data["organizations"][0]["processes"][0].pop("references")
+    def at_the_top_level(top, shop):
+        top["references"] = shop["processes"][0].pop("references")
 
     _config_rejected(tmp_path, r"simulation.json: top level: unknown key 'references'; allowed: ", at_the_top_level)
 
 
 def test_a_reference_names_no_process_its_entry_is_its_process(tmp_path):
-    def naming_its_process(data):
-        data["organizations"][0]["processes"][0]["references"][0]["process"] = "Sales"
+    def naming_its_process(top, shop):
+        shop["processes"][0]["references"][0]["process"] = "Sales"
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'process'; allowed: ", naming_its_process)
 
@@ -249,23 +263,23 @@ def test_the_top_level_of_a_processs_settings(tmp_path):
 # Prosimos's own names for what the configuration names after objects are no keys of it
 
 def test_total_cases_is_no_key_of_a_process_entry(tmp_path):
-    def prosimos_name(data):
-        data["organizations"][0]["processes"][0]["total_cases"] = data["organizations"][0]["processes"][0].pop("arrivals")
+    def prosimos_name(top, shop):
+        shop["processes"][0]["total_cases"] = shop["processes"][0].pop("arrivals")
 
     _config_rejected(tmp_path, r"processes\[0\]: unknown key 'total_cases'; allowed: arrivals, ", prosimos_name)
 
 
 def test_carry_links_is_no_key_of_a_process_entry(tmp_path):
     # carry is set on the message entry whose links it passes on
-    def on_the_process(data):
-        data["organizations"][0]["processes"][0]["carry_links"] = True
+    def on_the_process(top, shop):
+        shop["processes"][0]["carry_links"] = True
 
     _config_rejected(tmp_path, r"processes\[0\]: unknown key 'carry_links'; allowed: arrivals, ", on_the_process)
 
 
 def test_case_attribute_is_no_key_of_a_reference(tmp_path):
-    def prosimos_name(data):
-        data["organizations"][0]["processes"][0]["references"][0]["case_attribute"] = "customer"
+    def prosimos_name(top, shop):
+        shop["processes"][0]["references"][0]["case_attribute"] = "customer"
 
     _config_rejected(tmp_path, r"processes\[0\].references\[0\]: unknown key 'case_attribute'; allowed: as, ",
                      prosimos_name)
@@ -304,11 +318,9 @@ def test_object_attribute_is_no_key_of_an_object_types_quantity():
 def test_object_attribute_is_no_key_of_a_references_quantity(tmp_path):
     with pytest.raises(ValueError, match=r"processes\[0\].references\[1\].quantity: unknown key 'object_attribute'; "
                                          r"allowed: case_attribute$"):
-        path = management_settings(tmp_path)
-        data = json.loads(path.read_text())
-        data["organizations"][0]["processes"][0]["references"][1]["quantity"] = {"object_attribute": "items"}
-        path.write_text(json.dumps(data))
-        set_up_organizations(SimulationConfig.from_json(path))
+        top, organizations = read_configuration(management_settings(tmp_path))
+        organizations["Shop"]["processes"][0]["references"][1]["quantity"] = {"object_attribute": "items"}
+        set_up_organizations(SimulationConfig.from_json(write_configuration(tmp_path, organizations, **top)))
 
 
 def test_case_id_is_no_reserved_name_of_a_message(bpmn):

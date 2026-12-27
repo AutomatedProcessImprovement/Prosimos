@@ -18,7 +18,8 @@ from prosimos.multiprocess.organization.catalogue.timetable import Timetable
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of, short
+from testing_scripts.multiprocess.orchestrator_settings import (set_up_organizations, settings_of, short,
+                                                                write_configuration)
 
 _REWORK = Path("testing_scripts/assets/quotes/rework_loop.bpmn").resolve()  # Start, then Make; a case an hour
 _WAREHOUSE = Path("testing_scripts/assets/messaging/tartu_warehouse.bpmn").resolve()  # an OrderPlaced starts a case
@@ -40,10 +41,9 @@ def _config(tmp_path, objects, references, *, bpmn=_REWORK, arrivals=2):
     process = {"name": "Warehouse", "bpmn_path": str(bpmn), "json_path": "warehouse.json", "references": references}
     if arrivals is not None:
         process["arrivals"] = arrivals
-    path = tmp_path / "simulation.json"
-    path.write_text(json.dumps({"start_time": "2024-01-01T09:00:00+00:00", "seed": 1, "organizations": [
-        {"name": "Shop", "catalogues": _CATALOGUES, "processes": [process]}]}))
-    return SimulationConfig.from_json(path)
+    return SimulationConfig.from_json(write_configuration(tmp_path, {"Shop": {"catalogues": _CATALOGUES,
+                                                                              "processes": [process]}},
+                                                          start_time="2024-01-01T09:00:00+00:00", seed=1))
 
 
 def _engine(config):

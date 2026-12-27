@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from prosimos.multiprocess.orchestrator.protocol import Message
 from prosimos.multiprocess.organization.settings import ProcessSpec
-from testing_scripts.multiprocess.orchestrator_settings import inline_organizations
+from testing_scripts.multiprocess.orchestrator_settings import read_configuration, write_configuration
 
 _SETTINGS = TemporaryDirectory(prefix="messaging_tests_")
 _FOLDER = Path(_SETTINGS.name)
@@ -37,11 +37,9 @@ def publish_for(sender, when, message_type, engine, case=0, kind="order", **attr
 
 
 def management_settings(tmp_path):
-    """Order Management with absolute paths so the temporary configuration can live elsewhere."""
-    data = inline_organizations("testing_scripts/assets/order_management/simulation.json")
-    path = tmp_path / "simulation.json"
-    path.write_text(json.dumps(data))
-    return path
+    """Order Management, simulation.json and Shop's file, in tmp_path, with absolute model paths."""
+    top, organizations = read_configuration("testing_scripts/assets/order_management/simulation.json")
+    return write_configuration(tmp_path, organizations, **top)
 
 
 def order_cases(report):

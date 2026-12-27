@@ -17,7 +17,8 @@ from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.catalogue.test_pick import CUSTOMER, CUSTOMERS, PRODUCTS_LIST
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG
 from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, processes_of,
-                                                                set_up_organizations, settings_of)
+                                                                read_configuration, set_up_organizations, settings_of,
+                                                                write_configuration)
 
 PRODUCT_PICK = {"catalogue": "product", "pick": "uniform", "as": "products"}
 SALES = r"processes\[0\].references\[1\]"
@@ -38,11 +39,10 @@ def sales_picking(tmp_path, products, orders=100):
     else:
         del sales["objects"]["product"]
     (tmp_path / "sales.json").write_text(json.dumps(sales))
-    data = json.loads(path.read_text())
-    next(process for process in data["organizations"][0]["processes"] if process["name"] == "Sales")["json_path"] = \
+    top, organizations = read_configuration(path)
+    next(process for process in organizations["Shop"]["processes"] if process["name"] == "Sales")["json_path"] = \
         str(tmp_path / "sales.json")
-    path.write_text(json.dumps(data))
-    config = SimulationConfig.from_json(path)
+    config = SimulationConfig.from_json(write_configuration(tmp_path, organizations, **top))
     [sales_spec] = [spec for spec in processes_of(config) if spec.name == "Sales"]
     shop = one_organization([dataclasses.replace(sales_spec, arrivals=orders)], catalogues_of(config))
     return dataclasses.replace(config, organizations=shop, consumer_groups=None)

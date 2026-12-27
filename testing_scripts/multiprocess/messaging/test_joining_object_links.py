@@ -14,7 +14,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_engines
-from testing_scripts.multiprocess.orchestrator_settings import settings_of
+from testing_scripts.multiprocess.orchestrator_settings import settings_of, write_configuration
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ITEM_A = scripted_id("item", "a")
@@ -110,14 +110,13 @@ def test_picked_objects_link_at_the_case_s_start(tmp_path):
     settings = json.loads((QUOTES / "rework_loop_limited.json").read_text())
     settings["objects"] = {"customer": {"single": True},
                            "product": {"single": True, "o2o": {"customer": {"qualifier": "bought by"}}}}
-    (tmp_path / "shop.json").write_text(json.dumps(settings))
-    path = tmp_path / "simulation.json"
+    # the process's settings; shop.json is the organization's file
+    (tmp_path / "shop_process.json").write_text(json.dumps(settings))
     picks = [{"catalogue": "customer", "pick": "uniform"}, {"catalogue": "product", "pick": "uniform"}]
-    process = {"name": "Shop", "bpmn_path": str((QUOTES / "rework_loop.bpmn").resolve()), "json_path": "shop.json",
-               "arrivals": 2, "references": picks}
-    path.write_text(json.dumps({"start_time": "2024-01-01T09:00:00+00:00", "seed": 1, "organizations": [{
-        "name": "Shop", "catalogues": {"customer": [{"id": "c1"}], "product": [{"id": "p1"}]},
-        "processes": [process]}]}))
+    process = {"name": "Shop", "bpmn_path": str((QUOTES / "rework_loop.bpmn").resolve()),
+               "json_path": "shop_process.json", "arrivals": 2, "references": picks}
+    shop = {"catalogues": {"customer": [{"id": "c1"}], "product": [{"id": "p1"}]}, "processes": [process]}
+    path = write_configuration(tmp_path, {"Shop": shop}, start_time="2024-01-01T09:00:00+00:00", seed=1)
     config = SimulationConfig.from_json(path)
     organization = settings_of(config)[0]
     [spec] = organization.processes

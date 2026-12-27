@@ -20,8 +20,9 @@ from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG as MANAGEMENT, order_management_config
-from testing_scripts.multiprocess.orchestrator_settings import (inline_organizations, one_organization, processes_of,
-                                                                set_up_organizations, settings_of, short)
+from testing_scripts.multiprocess.orchestrator_settings import (one_organization, processes_of, read_configuration,
+                                                                set_up_organizations, settings_of, short,
+                                                                write_configuration)
 
 ASSETS = Path("testing_scripts/assets")
 LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
@@ -245,8 +246,8 @@ def test_bringing_attributes_doesnt_change_what_is_picked_or_the_rest_of_the_log
 # load errors
 
 CUSTOMER = {"catalogue": "customer"}
-OM = inline_organizations(MANAGEMENT)
-CUSTOMERS, PRODUCTS_LIST = (OM["organizations"][0]["catalogues"][name] for name in ("customer", "product"))
+CUSTOMERS, PRODUCTS_LIST = (read_configuration(MANAGEMENT)[1]["Shop"]["catalogues"][name]
+                             for name in ("customer", "product"))
 
 
 def test_weights_naming_unknown_ids_are_rejected(tmp_path):
@@ -307,7 +308,7 @@ def test_weights_that_are_negative_or_all_zero_are_rejected(tmp_path):
 
 
 PRODUCTS = {"catalogue": "product", "pick": "uniform"}
-WAREHOUSE = r"organizations\[0\].processes\[1\].references"
+WAREHOUSE = r"processes\[1\].references"
 
 
 def _product_pick(tmp_path, names, *other_references, attributes=None, process="Warehouse"):
@@ -323,13 +324,13 @@ def _product_pick(tmp_path, names, *other_references, attributes=None, process="
     reference = {**PRODUCTS, "with": names}
     path = management(tmp_path, catalogues={"product": products}, references={process: [reference, *other_references]})
     if process == "Packaging":
-        data = json.loads(path.read_text())
-        packaging = data["organizations"][0]["processes"][2]
+        top, organizations = read_configuration(path)
+        packaging = organizations["Shop"]["processes"][2]
         settings = json.loads(Path(packaging["json_path"]).read_text())
         settings["messages"]["consume"][0].update(append={"item_ids": "item"}, aggregate={"weight": {"sum": "mass"}})
         packaging["json_path"] = str(tmp_path / "packaging.json")
         Path(packaging["json_path"]).write_text(json.dumps(settings))
-        path.write_text(json.dumps(data))
+        path = write_configuration(tmp_path, organizations, **top)
     return path
 
 
@@ -382,10 +383,10 @@ def test_bringing_an_attribute_the_process_draws_in_its_object_attributes_is_rej
     warehouse["case_attributes"] = [{"name": "price", "type": "discrete", "values": [{"key": 1, "value": 1}]}]
     (tmp_path / "warehouse.json").write_text(json.dumps(warehouse))
     path = _product_pick(tmp_path, ["weight", "price"])
-    data = json.loads(path.read_text())
-    next(process for process in data["organizations"][0]["processes"] if process["name"] == "Warehouse")["json_path"] = \
+    top, organizations = read_configuration(path)
+    next(process for process in organizations["Shop"]["processes"] if process["name"] == "Warehouse")["json_path"] = \
         str(tmp_path / "warehouse.json")
-    path.write_text(json.dumps(data))
+    path = write_configuration(tmp_path, organizations, **top)
 
     with pytest.raises(ValueError, match=rf"{WAREHOUSE}\[0\] brings price, which process Warehouse also draws in its "
                                          r"case_attributes"):

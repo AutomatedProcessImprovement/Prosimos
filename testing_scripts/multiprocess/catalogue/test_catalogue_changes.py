@@ -6,7 +6,6 @@ created, a received 'with' at the claim. The OCEL file writes a changing attribu
 end of the run.
 """
 import dataclasses
-import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -19,7 +18,8 @@ from testing_scripts.multiprocess.catalogue.test_pick import run
 from testing_scripts.multiprocess.catalogue.test_pick_quantity import PRODUCT_PICK, at_creation, sales_picking
 from testing_scripts.multiprocess.catalogue.test_with import PRICE, created, product_orders
 from testing_scripts.multiprocess.messaging.test_collect import START, at
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of, short
+from testing_scripts.multiprocess.orchestrator_settings import (read_configuration, set_up_organizations, settings_of,
+                                                                short, write_configuration)
 
 DAY = timedelta(days=1)
 
@@ -251,25 +251,26 @@ def test_changes_at_one_moment_give_one_timed_value_and_changes_after_the_run_no
 # load errors
 
 CHANGE = {"catalogue": "product", "attribute": "price", "every": {"days": 60}, "multiply": 1.03}
-WHERE = r"organizations\[0\].catalogue_changes\[0\]"
+WHERE = r"shop\.json: catalogue_changes\[0\]"  # where reading the change fails
+CHECKED = r"shop\.json: Invalid catalogue: catalogue_changes\[0\]"  # where checking it against the catalogues fails
 
 
 def _rejected(tmp_path, change, message, partner=None, catalogues=None, references=None):
     path = management(tmp_path, catalogues=catalogues, references=references)
     if partner is not None:
         path = with_partner(path, "Warehouse", partner)
-    data = json.loads(path.read_text())
-    data["organizations"][0]["catalogue_changes"] = [change]
-    path.write_text(json.dumps(data))
+    top, organizations = read_configuration(path)
+    organizations["Shop"]["catalogue_changes"] = [change]
+    path = write_configuration(tmp_path, organizations, **top)
     with pytest.raises(ValueError, match=message):
         set_up_organizations(SimulationConfig.from_json(path))
 
 
 def test_an_amount_between_two_numbers_is_read_as_a_range(tmp_path):
     path = management(tmp_path)
-    data = json.loads(path.read_text())
-    data["organizations"][0]["catalogue_changes"] = [{**CHANGE, "multiply": {"between": [1.03, 1.07]}, "round": 2}]
-    path.write_text(json.dumps(data))
+    top, organizations = read_configuration(path)
+    organizations["Shop"]["catalogue_changes"] = [{**CHANGE, "multiply": {"between": [1.03, 1.07]}, "round": 2}]
+    path = write_configuration(tmp_path, organizations, **top)
 
     [change] = settings_of(SimulationConfig.from_json(path))[0].catalogue_changes
 
@@ -310,23 +311,23 @@ def test_a_malformed_change_is_rejected(tmp_path, change, message):
 def test_a_change_of_another_organizations_catalogue_names_an_unknown_catalogue(tmp_path):
     # the Warehouse, now a partner's, takes Shop's products with it into Partner; Shop's setup sees only its own
     # catalogues
-    _rejected(tmp_path, CHANGE, rf"{WHERE} changes unknown catalogue 'product'",
+    _rejected(tmp_path, CHANGE, rf"{CHECKED} changes unknown catalogue 'product'",
               partner={"product": [{"id": "Kindle", "attributes": {"price": 129}}]},
               catalogues={"customer": [{"id": "c1"}]}, references={})
 
 
 def test_a_change_of_an_unknown_catalogue_is_rejected(tmp_path):
-    _rejected(tmp_path, {**CHANGE, "catalogue": "products"}, rf"{WHERE} changes unknown catalogue 'products'")
+    _rejected(tmp_path, {**CHANGE, "catalogue": "products"}, rf"{CHECKED} changes unknown catalogue 'products'")
 
 
 def test_a_change_of_an_attribute_the_objects_dont_have_is_rejected(tmp_path):
     _rejected(tmp_path, {**CHANGE, "attribute": "colour"},
-              rf"{WHERE} changes 'colour', which objects \['iPhone X', .*\] of catalogue 'product' don't have")
+              rf"{CHECKED} changes 'colour', which objects \['iPhone X', .*\] of catalogue 'product' don't have")
 
 
 def test_a_change_of_an_attribute_a_pool_doesnt_draw_is_rejected(tmp_path):
     _rejected(tmp_path, {**CHANGE, "catalogue": "customer", "attribute": "colour"},
-              rf"{WHERE} changes 'colour', which catalogue 'customer' doesn't draw in its attributes",
+              rf"{CHECKED} changes 'colour', which catalogue 'customer' doesn't draw in its attributes",
               catalogues={"customer": {"size": 10, "attributes": [
                   {"name": "segment", "type": "discrete", "values": [{"key": "retail", "value": 1}]}]}},
               references={})
@@ -335,7 +336,7 @@ def test_a_change_of_an_attribute_a_pool_doesnt_draw_is_rejected(tmp_path):
 @pytest.mark.parametrize("operation", ["multiply", "add"])
 def test_multiply_or_add_on_an_attribute_that_isnt_a_number_is_rejected(tmp_path, operation):
     change = {"catalogue": "product", "attribute": "name", "at": "2024-06-01T00:00:00+00:00", operation: 2}
-    _rejected(tmp_path, change, rf"{WHERE} {operation} needs a number, and 'name' of objects \['b'\] of catalogue "
+    _rejected(tmp_path, change, rf"{CHECKED} {operation} needs a number, and 'name' of objects \['b'\] of catalogue "
                                 r"'product' isn't one",
               catalogues={"product": [{"id": "a", "attributes": {"name": 1}}, {"id": "b", "attributes": {"name": "B"}}]},
               references={})
@@ -343,7 +344,7 @@ def test_multiply_or_add_on_an_attribute_that_isnt_a_number_is_rejected(tmp_path
 
 def test_multiply_on_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
     _rejected(tmp_path, {**CHANGE, "catalogue": "customer", "attribute": "segment"},
-              rf"{WHERE} multiply needs a number, and catalogue 'customer' doesn't always draw 'segment' as one",
+              rf"{CHECKED} multiply needs a number, and catalogue 'customer' doesn't always draw 'segment' as one",
               catalogues={"customer": {"size": 10, "attributes": [
                   {"name": "segment", "type": "discrete", "values": [{"key": "retail", "value": 1}]}]}},
               references={})
@@ -352,10 +353,10 @@ def test_multiply_on_a_pool_attribute_that_draws_text_is_rejected(tmp_path):
 def test_set_on_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
     path = management(tmp_path, catalogues={"customer": [{"id": "c1", "attributes": {"segment": "retail"}}]},
                        references={})
-    data = json.loads(path.read_text())
-    data["organizations"][0]["catalogue_changes"] = [{"catalogue": "customer", "attribute": "segment",
-                                                      "at": "2024-06-01T00:00:00+00:00", "set": "business"}]
-    path.write_text(json.dumps(data))
+    top, organizations = read_configuration(path)
+    organizations["Shop"]["catalogue_changes"] = [{"catalogue": "customer", "attribute": "segment",
+                                                   "at": "2024-06-01T00:00:00+00:00", "set": "business"}]
+    path = write_configuration(tmp_path, organizations, **top)
 
     [change] = settings_of(SimulationConfig.from_json(path))[0].catalogue_changes
 
@@ -364,4 +365,4 @@ def test_set_on_an_attribute_that_isnt_a_number_is_allowed(tmp_path):
 
 def test_a_change_naming_unknown_objects_is_rejected(tmp_path):
     _rejected(tmp_path, {**CHANGE, "objects": ["Kindle", "Walkman"]},
-              rf"{WHERE} names objects \['Walkman'\], which are no ids of catalogue 'product'")
+              rf"{CHECKED} names objects \['Walkman'\], which are no ids of catalogue 'product'")

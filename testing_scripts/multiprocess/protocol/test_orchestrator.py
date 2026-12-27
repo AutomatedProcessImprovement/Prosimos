@@ -14,7 +14,8 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.orchestrator.protocol import Message, SimulationEngine, Verdict
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.orchestrator_settings import (catalogues_of, one_organization, orchestrator_settings,
-                                                                processes_of, set_up_organizations, settings_of)
+                                                                processes_of, set_up_organizations, settings_of,
+                                                                write_configuration)
 from testing_scripts.test_batching_stats import get_path
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9, 30))
@@ -265,22 +266,16 @@ def test_two_engines_creating_the_same_id_stop_output(tmp_path):
 
 def test_config_loads_from_a_json_file_and_runs(tmp_path):
     assets = get_path().resolve()
-    config_file = tmp_path / "simulation.json"
-    with open(config_file, "w") as f:
-        json.dump({
-            "organizations": [{"name": "Organization", "processes": [
-                {"name": "batch", "bpmn_path": os.path.relpath(assets / "1_task-batch.bpmn", tmp_path),
-                 "json_path": os.path.relpath(orchestrator_settings(assets / "1_task-batch.json"), tmp_path), "arrivals": 10},
-                {"name": "gateway",
-                 "bpmn_path": os.path.relpath(assets / "gateway_conditions/gateway_condition_xor_model.bpmn", tmp_path),
-                 "json_path": os.path.relpath(orchestrator_settings(assets / "gateway_conditions/gateway_one_true_condition.json"),
-                                              tmp_path),
-                 "arrivals": 10},
-            ]}],
-            "seed": SEED,
-            "start_time": "2024-01-01T09:30:00",
-            "consumer_groups": {"batch": ["batch"], "gateway": ["gateway"]},
-        }, f)
+    gateway = assets / "gateway_conditions"
+    # the organization's file is next to simulation.json, so the model paths are relative to tmp_path
+    config_file = write_configuration(tmp_path, {"Organization": {"processes": [
+        {"name": "batch", "bpmn_path": os.path.relpath(assets / "1_task-batch.bpmn", tmp_path),
+         "json_path": os.path.relpath(orchestrator_settings(assets / "1_task-batch.json"), tmp_path), "arrivals": 10},
+        {"name": "gateway",
+         "bpmn_path": os.path.relpath(gateway / "gateway_condition_xor_model.bpmn", tmp_path),
+         "json_path": os.path.relpath(orchestrator_settings(gateway / "gateway_one_true_condition.json"), tmp_path),
+         "arrivals": 10},
+    ]}}, seed=SEED, start_time="2024-01-01T09:30:00", consumer_groups={"batch": ["batch"], "gateway": ["gateway"]})
 
     config = SimulationConfig.from_json(config_file)
     executed = run_multiprocess_simulation(config).executed
@@ -291,12 +286,9 @@ def test_config_loads_from_a_json_file_and_runs(tmp_path):
 
 
 def test_config_file_missing_a_required_field_is_rejected(tmp_path):
-    config_file = tmp_path / "simulation.json"
-    with open(config_file, "w") as f:
-        # arrivals is optional (a process started by messages has none), json_path isn't
-        json.dump({"organizations": [{"name": "Organization",
-                                      "processes": [{"name": "Sales", "bpmn_path": "sales.bpmn", "arrivals": 5}]}],
-                   "start_time": "2024-01-01T09:30:00+00:00"}, f)
+    # arrivals is optional (a process started by messages has none), json_path isn't
+    config_file = write_configuration(tmp_path, {"Organization": {"processes": [
+        {"name": "Sales", "bpmn_path": "sales.bpmn", "arrivals": 5}]}}, start_time="2024-01-01T09:30:00+00:00")
 
     with pytest.raises(ValueError, match=r"Sales is missing \['json_path'\]"):
         set_up_organizations(SimulationConfig.from_json(config_file))

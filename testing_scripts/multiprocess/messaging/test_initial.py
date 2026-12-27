@@ -18,7 +18,8 @@ from testing_scripts.multiprocess.messaging.object_helpers import management_set
 from testing_scripts.multiprocess.messaging.claimed_values import history
 from testing_scripts.multiprocess.messaging.test_aggregate import WEIGHTS, aggregate_items, rejected, settings_with
 from testing_scripts.multiprocess.messaging.test_fan_out_over_list import PACKAGES, START
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations
+from testing_scripts.multiprocess.orchestrator_settings import (read_configuration, set_up_organizations,
+                                                                write_configuration)
 
 # the examples of docs/catalogue.md: initial 5, over the values 476 and 99.99, and over none
 OVER_TWO = {"sum": 580.99, "count": 7, "min": 5, "max": 476}
@@ -57,15 +58,13 @@ def test_without_initial_with_stays_as_before():
 
 
 def _shop(tmp_path, price):
-    path = management_settings(tmp_path)
-    data = json.loads(path.read_text())
-    shop = data["organizations"][0]
+    top, organizations = read_configuration(management_settings(tmp_path))
+    shop = organizations["Shop"]
     del shop["catalogue_changes"]
     sales, _, packaging = shop["processes"]
     sales["arrivals"] = packaging["arrivals"] = 100
     sales["references"][1]["with"] = {"price": price}
-    path.write_text(json.dumps(data))
-    return SimulationConfig.from_json(path)
+    return SimulationConfig.from_json(write_configuration(tmp_path, organizations, **top))
 
 
 def test_every_order_costs_its_products_prices_plus_a_fee(tmp_path):

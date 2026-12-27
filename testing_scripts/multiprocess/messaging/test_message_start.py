@@ -13,7 +13,7 @@ from prosimos.multiprocess.messaging.model import ConditionTerm, ConsumePoint
 from prosimos.multiprocess.organization.prosimos_engine import load_process
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.config import SimulationConfig
-from testing_scripts.multiprocess.orchestrator_settings import processes_of
+from testing_scripts.multiprocess.orchestrator_settings import processes_of, write_configuration
 
 ASSETS = "testing_scripts/assets/messaging"
 WAREHOUSE = f"{ASSETS}/tartu_warehouse.bpmn"  # message start -> Pack order -> throw Shipment -> end
@@ -118,10 +118,9 @@ def test_copy_is_allowed_on_a_catch_event_too(tmp_path):
 
 
 def test_a_configuration_can_leave_out_arrivals(tmp_path):
-    config_file = tmp_path / "simulation.json"
-    config_file.write_text(json.dumps({"organizations": [{"name": "Organization", "processes": [
-        {"name": "TartuWarehouse", "bpmn_path": "warehouse.bpmn", "json_path": "warehouse.json"}]}],
-        "start_time": "2024-01-01T09:00:00+00:00"}))
+    config_file = write_configuration(tmp_path, {"Organization": {"processes": [
+        {"name": "TartuWarehouse", "bpmn_path": "warehouse.bpmn", "json_path": "warehouse.json"}]}},
+        start_time="2024-01-01T09:00:00+00:00")
 
     assert processes_of(SimulationConfig.from_json(config_file))[0].arrivals is None
     assert ProcessSpec("TartuWarehouse", "warehouse.bpmn", "warehouse.json").arrivals is None
