@@ -31,10 +31,10 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     """Simulates the configured processes on one clock (see orchestrate), and writes the merged CSV log and the OCEL
     file to the paths given (docs/orchestrator.md, "Output"). Each organization's setup reads its own settings and
     returns its engines; the process names, the consumer groups, and load_balancing are checked against those
-    engines. During the run only messages leave the engines: the merged log and the OCEL file's task events come from
-    the logs the engines hand over in their final reports, and its catalogue objects are those the engines report
-    their cases held. extra_engines: ready-made engines, keyed by process name, exactly config.extra_processes; their
-    logs are left out."""
+    engines. During the run only messages and the answers to the orchestrator's calls leave the engines: the merged
+    log and the OCEL file's task events come from the logs the engines hand over in their final reports, and its
+    catalogue objects are those the engines report their cases held. extra_engines: ready-made engines, keyed by
+    process name, exactly config.extra_processes; their logs are left out."""
     extra_engines = dict(extra_engines or {})
     if sorted(extra_engines) != sorted(config.extra_processes):
         raise ValueError(f"extra_engines must be exactly the configuration's extra_processes "

@@ -191,8 +191,8 @@ twice the chance of MacBook in the first pick. The second always picks MacBook.
 
 Picks are drawn when the case is created, from a generator of their own, seeded from the seed, the process
 and the reference's place in its process's `references`. The same seed therefore gives the same picks, and adding
-a pick doesn't change any of the process's other draws. Engines stay black boxes: the orchestrator hands a pick to
-an engine when it builds it, and the engine adds the picked objects to the case's objects.
+a pick doesn't change any of the process's other draws. Nobody outside an engine sees its inside: the organization's
+setup hands a pick to an engine when it builds it, and the engine adds the picked objects to the case's objects.
 
 ### Quantity
 
@@ -250,7 +250,8 @@ An object's attribute in the `objects` section can look up a catalogue object to
 The Warehouse of Order Management brings each item's product's `weight` and `price` this way.
 
 The engine gets its organization's catalogue values once, when it is built: its own company's data, given at
-setup. The orchestrator sees nothing of them during the run.
+setup. The orchestrator gets none of them; only values a process sends in a message pass through it,
+unread.
 
 ## Access
 

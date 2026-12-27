@@ -931,7 +931,7 @@ member knows the items it will make and what they are.
 - **Timers** add their delay, and events with a drawn duration their average, in clock time: 2 hours at night is
   still 2 hours.
 - **Message catch events** on the way add the average time items waited there so far in the run, in clock time;
-  0 until measured. The other process is a black box, so history is all there is.
+  0 until measured. Nothing of the other process's inside is visible, so history is all there is.
 - **Races:** the chance of the branch toward the catch event is its share of the wins so far, and its time the
   winners' average wait; with no history yet, it wins at once.
 - **Loops:** a loop back with chance q repeats its elements 1 / (1 - q) times on average, within the model's

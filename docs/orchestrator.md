@@ -1,9 +1,10 @@
 # Multi-process simulation
 
-The orchestrator simulates several processes side by side on one shared clock. Each process is
-simulated by its own engine, usually a Prosimos simulation of a BPMN model. The orchestrator
-repeatedly steps the engine whose next event is earliest, passes the messages engines publish to the
-processes that consume them, and writes one merged event log.
+A multi-process run simulates several processes side by side on one shared clock. Each process is
+simulated by its own engine, usually a Prosimos simulation of a BPMN model. The orchestrator, an app of its own,
+repeatedly steps the engine whose next event is earliest and passes the messages engines publish to the
+processes that consume them; the runner starts the run and writes one merged event log. Who calls whom and what each
+role sees is in [architecture.md](architecture.md).
 
 How a process model publishes and waits for messages is described in [messaging.md](messaging.md).
 There are three examples: the [Order Routing example](order-routing.md), with orders, invoices and shipments, the
@@ -429,7 +430,7 @@ past it the run ended, a lower bound. A portion promised after the end of the ru
 counted. The engines say when each portion moved on in `finish()`; durations are seconds in `to_dict()`.
 
 **Message records.** Each engine keeps its own records of which of its cases and elements published
-and took each message, and hands them over in `finish()`, at the end of the run; the orchestrator joins
+and took each message, and hands them over in `finish()`, at the end of the run; the runner joins
 them on the message id only then. Nothing it decides during the run uses them, so engines stay black
 boxes. A `MessageRecord` has the message's `message_id` and `type`, its `publishers`, and its
 `claimers`, each a `CaseElement` (`process`, `case_id`, `element_id`, and for the OCEL output its event's
@@ -511,9 +512,9 @@ that discarded the copy, one by one, the first claim wins, a PENDING answer pass
 A process can ask a quote instead of throwing a message and hoping someone claims it: "can you deliver an iPhone
 and two iPads within 3 days?" The quote goes to the members of the one group that subscribes to its type; each
 answers when it could have each line ready, and the orchestrator either books the items and replies accepted,
-with the promised date, or books nothing and replies declined. Engines stay black boxes: the requester sees only
-the reply and its date, and a member never sees the limit. How a model asks a quote, and how a Prosimos engine
-answers and holds its items, is in [messaging.md](messaging.md), "Quotes"; the
+with the promised date, or books nothing and replies declined. Nobody outside an engine sees its inside: the
+requester sees only the reply and its date, and a member never sees the limit. How a model asks a quote, and how a
+Prosimos engine answers and holds its items, is in [messaging.md](messaging.md), "Quotes"; the
 [Stock Reservation example](stock-reservation.md) runs it end to end.
 
 **One step.** A message from `step()` that carries a quote (`message.quote`) is stamped as usual, and its lines
@@ -592,7 +593,7 @@ At the end of the run, the runner checks the ids each engine reports as created.
 report creating the same id, the run stops before writing any output files. The error names the id and
 both processes.
 
-Each engine is a black box: no process may read or change another process's cases, queues,
+Nobody outside an engine sees its inside: no process may read or change another process's cases, queues,
 resources, attributes or logs, and the orchestrator doesn't look inside engines either. Anything
 that passes between processes is a message: it leaves an engine as the result of `step()` and enters
 another through `deliver()`. Engines never call the orchestrator.

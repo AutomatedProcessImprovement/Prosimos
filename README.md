@@ -113,6 +113,8 @@ its original id.
 
 See:
 
+- [docs/architecture.md](docs/architecture.md): the orchestrator, the runner, and each organization's side: who
+  calls whom and what each sees;
 - [docs/orchestrator.md](docs/orchestrator.md): configuration, output, how messages are routed, and
   the engine interface;
 - [docs/messaging.md](docs/messaging.md): how to model message events and the `messages` section;
