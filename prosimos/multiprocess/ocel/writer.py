@@ -3,11 +3,12 @@ Writes a multi-process run as an OCEL 2.0 JSON file (docs/orchestrator.md, "Outp
 task is two events, its start and its completion, paired by an instance id; a message end is one event. Objects
 created with created_by keep their IDs and timed values even without an event.
 """
+import heapq
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import chain
+from itertools import chain, groupby
 from typing import Dict, List, Optional, Tuple
 
 import pytz
@@ -120,12 +121,15 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
                        "attributes": [{"name": "message", "value": event.message},
                                       {"name": "message_type", "value": ",".join(dict.fromkeys(event.message_types))},
                                       {"name": "message_id", "value": ",".join(event.message_ids)}],
+                       "message": event.message, "message_ids": event.message_ids,
                        "links": held(event.process, event.case_id, event.element_id, event.at, event.order)})
 
     # events are listed in time order; the sort keeps a task's start, listed first, before its completion when both
     # have the same time and pass (a task that takes no time at an element its engine doesn't watch)
+    by_time = sorted(logged, key=lambda e: (e["time"], e["process"], e["pass"]))
+    ordered = [event for _, moment in groupby(by_time, key=lambda e: e["time"]) for event in _sent_first(list(moment))]
     events = []
-    for number, event in enumerate(sorted(logged, key=lambda e: (e["time"], e["process"], e["pass"])), start=1):
+    for number, event in enumerate(ordered, start=1):
         relationships = [{"objectId": object_id, "qualifier": qualifier}
                          for object_id, qualifier in dict.fromkeys(event["links"])]
         events.append({
@@ -152,6 +156,44 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
     }
     with open(path, "w", encoding="utf-8") as ocel_file:
         json.dump(ocel, ocel_file, indent=1, ensure_ascii=False)
+
+
+def _sent_first(moment):
+    """The events of one moment, in their sorted order, except that a message's sent event comes before the events
+    that received it: each event follows its process's previous event and the sent events of the messages it
+    received, and of the events that may come next, the first in the sorted order does. A chain at one moment, where
+    a process sends what it received, follows the messages."""
+    sent = defaultdict(list)  # message id -> its sent events at this moment, several with fan_in
+    for number, event in enumerate(moment):
+        if event.get("message") == "sent":
+            for message_id in event["message_ids"]:
+                sent[message_id].append(number)
+    after = defaultdict(list)  # event number -> the numbers of the events that wait for it
+    waiting = [0] * len(moment)  # per event, how many events it waits for
+    previous = {}  # process -> its last event so far
+    for number, event in enumerate(moment):
+        before = {previous[event["process"]]} if event["process"] in previous else set()
+        if event.get("message") == "received":
+            before |= {sender for message_id in event["message_ids"] for sender in sent.get(message_id, ())}
+        for earlier in before:
+            after[earlier].append(number)
+        waiting[number] = len(before)
+        previous[event["process"]] = number
+    ready = [number for number in range(len(moment)) if not waiting[number]]
+    heapq.heapify(ready)
+    result = []
+    while ready:
+        number = heapq.heappop(ready)
+        result.append(moment[number])
+        for later in after[number]:
+            waiting[later] -= 1
+            if not waiting[later]:
+                heapq.heappush(ready, later)
+    if len(result) < len(moment):
+        stuck = sorted({event["process"] for number, event in enumerate(moment) if waiting[number]})
+        raise ValueError(f"The events of {', '.join(stuck)} at {_time(moment[0]['time'])} can't be ordered: a message "
+                         f"is received before it is sent in the engines' own orders of their events")
+    return result
 
 
 def _json_value(value):

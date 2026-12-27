@@ -348,7 +348,10 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   objects a case held are written too, with all their attributes, as the engines that held them report them (see
   [catalogue.md](catalogue.md)); one no case held isn't.
 - **Events:** two per task, i.e. per row of the merged log, and one per case, element and moment a message end sent
-  or took messages (see below). Event ids (`e1`, `e2`, ...) follow time order.
+  or took messages (see below). Events are listed in time order, and their ids (`e1`, `e2`, ...) follow it. At one
+  moment, a message's sent event comes before the events that received it, also along a chain where a process sends
+  on at once what it received; each process's own events keep their order; and otherwise the events are listed by
+  process name.
 - **A task's start and complete events.** OCEL events are atomic: one time each, in OCEL 2.0 and in the 2.1
   pre-release. A simulated task takes time, so it is written as two ordinary events with the activity as event type:
   one at its start and one at its completion. Both have three attributes: `lifecycle` (`start` or `complete`),
@@ -359,7 +362,7 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   Management, the packer's create package:
 
   ```
-  {"id": "e15", "type": "create package", "time": "2023-04-03T09:03:05.235343Z",
+  {"id": "e17", "type": "create package", "time": "2023-04-03T09:03:05.235343Z",
    "attributes": [{"name": "lifecycle", "value": "start"}, {"name": "instance_id", "value": "Packaging-0-1"},
                   {"name": "resource", "value": "Packer"}],
    "relationships": [{"objectId": "Warehouse-item-7ba38564", "qualifier": "item"}]}

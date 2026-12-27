@@ -188,6 +188,5 @@ def test_both_ends_of_a_message_carry_its_id(tmp_path):
                                                ("Shipment", "Shipped", "Shipment received")):
         taken = [record.message_id for record in report.message_records
                  if record.type == message_type and record.claimers]
-        # at the same time, the file lists events by process name: a receipt may come before its sending
-        assert taken and all(sorted(ends[message_id], key=lambda end: end[1] != "sent") == [
-            (sent_at, "sent", message_type), (received_at, "received", message_type)] for message_id in taken)
+        assert taken and all(ends[message_id] == [(sent_at, "sent", message_type),
+                                                  (received_at, "received", message_type)] for message_id in taken)
