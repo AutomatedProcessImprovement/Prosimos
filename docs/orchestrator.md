@@ -726,7 +726,8 @@ event. It returns an `EngineReport` with the engine's stalled cases, the warning
 run (including while it was built), its message records (`published` and `claimed`, each a list of `MessageSide`:
 the message id, case id, element id, and the end's `activity`, `at`, and `enabled`),
 the objects it created (`created_objects`), the objects of its organization's catalogues its cases held, each
-attribute with its values from the start of the run to the engine's last event (`catalogue_objects`), the element id
+attribute with its values from the start of the run to the engine's last event, and without values for a catalogue
+its process may not use (`catalogue_access`) (`catalogue_objects`), the element id
 of each log row
 (`logged_elements`), with an `objects` section every object joining one of its cases (`joined_objects`), the place
 of each log row's completion among the events at its time (`logged_orders`) and of its start

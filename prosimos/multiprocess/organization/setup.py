@@ -28,12 +28,17 @@ def set_up(source: Union[OrganizationFile, Organization], start_datetime: dateti
     checked_catalogue(organization, source.path if isinstance(source, OrganizationFile) else None)
     catalogues = drawn_catalogues(organization, seed)
     timetable = Timetable(organization.catalogue_changes, start_datetime, seed)
-    picks = {spec.name: picks_of(spec, seed, catalogues, timetable, organization.name)
+    # each process gets the objects and changes of only the catalogues it may use, and the names of the others
+    seen = {spec.name: organization.seen_by(spec.name) for spec in organization.processes}
+    usable = {name: {catalogue: catalogues[catalogue] for catalogue in seen[name].catalogues} for name in seen}
+    usable_timetables = {name: timetable.only(seen[name].catalogues) for name in seen}
+    picks = {spec.name: picks_of(spec, seed, usable[spec.name], usable_timetables[spec.name], organization.name)
              for spec in organization.processes}
     if process_log_folder is not None:
         Path(process_log_folder).mkdir(parents=True, exist_ok=True)
     engines = {spec.name: ProsimosEngine(spec, start_datetime, seed, tuple(picks[spec.name]),
-                                         organization=organization, catalogues=catalogues, timetable=timetable,
+                                         organization=seen[spec.name], catalogues=usable[spec.name],
+                                         timetable=usable_timetables[spec.name],
                                          log_path=None if process_log_folder is None
                                          else Path(process_log_folder) / f"{spec.name}.csv")
                for spec in sorted(organization.processes, key=lambda spec: spec.name)}

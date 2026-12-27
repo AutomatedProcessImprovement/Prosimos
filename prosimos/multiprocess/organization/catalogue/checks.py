@@ -92,7 +92,7 @@ def object_reference_names(objects, process, organization, references):
     case names references give: those their with brings, and their as names."""
     picked = {ref.catalogue for ref in references}
     for obj in objects:
-        if organization and obj.name in organization.catalogues and obj.created_by is not None:
+        if organization and obj.name in organization.catalogue_names and obj.created_by is not None:
             fail(f"process {process!r}, objects[{obj.name!r}].created_by: {obj.name!r} is a catalogue of "
                  f"{organization.name}; its objects are picked or received, not created", section="objects")
     single = {obj.name for obj in objects if obj.single}
@@ -107,6 +107,7 @@ def object_reference_names(objects, process, organization, references):
 def check_object_catalogues(objects, process, organization):
     """Checks the catalogues used by a process's parsed object attribute sources."""
     catalogues = organization.catalogues if organization else {}
+    names = organization.catalogue_names if organization else ()
     access = organization.catalogue_access if organization else {}
     for object_type in objects:
         for name, source in object_type.attributes:
@@ -117,7 +118,7 @@ def check_object_catalogues(objects, process, organization):
             else:
                 continue
             where = f"process {process!r}, objects[{object_type.name!r}].attributes[{name!r}]"
-            if catalogue not in catalogues:
+            if catalogue not in names:
                 fail(f"{where}.{key} names unknown catalogue {catalogue!r}", section="objects")
             if catalogue in access and process not in access[catalogue]:
                 fail(f"{where}.{key}: {process} can't use catalogue {catalogue!r}", section="objects")

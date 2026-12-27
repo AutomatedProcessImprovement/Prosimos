@@ -67,7 +67,8 @@ def held_catalogue_objects(reports: List[List[EngineReport]]):
     """The catalogue objects to write, as (catalogue name, id, [(attribute, value, time)]): those the engines report
     their cases held, given each organization's engines' reports in a list of their own. They are in the
     organizations' order, and in each organization's in the order its engines' reports, in the list, first name them;
-    an object several engines held has the values of the one that reports them up to the latest time."""
+    an object several engines held has the values of the one that reports the most of them: up to the latest time,
+    and none from an engine whose process may not use the object's catalogue, whatever the order of the reports."""
     written = {}  # (catalogue name, id) -> its values, in the order of their first report
     for organization_reports in reports:
         for engine_report in organization_reports:

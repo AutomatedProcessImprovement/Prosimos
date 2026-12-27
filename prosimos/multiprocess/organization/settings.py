@@ -35,3 +35,22 @@ class Organization:
     catalogue_changes: Tuple[CatalogueChange, ...] = ()
     # catalogue name -> the only processes whose references may name it; a catalogue not listed is open to all
     catalogue_access: Dict[str, List[str]] = field(default_factory=dict)
+    # the names of its catalogues whose objects and changes are left out, as one process sees it (see seen_by)
+    hidden_catalogues: Tuple[str, ...] = ()
+
+    @property
+    def catalogue_names(self):
+        """The names of all its catalogues, also those whose contents are hidden."""
+        return (*self.catalogues, *self.hidden_catalogues)
+
+    def may_use(self, process: str, catalogue: str) -> bool:
+        return catalogue not in self.catalogue_access or process in self.catalogue_access[catalogue]
+
+    def seen_by(self, process: str) -> "Organization":
+        """The organization as the engine of one of its processes gets it: the objects and changes of the catalogues
+        the process may use, and only the names of the others, so that it recognizes their ids."""
+        hidden = tuple(name for name in self.catalogues if not self.may_use(process, name))
+        return dataclasses.replace(
+            self, catalogues={name: entry for name, entry in self.catalogues.items() if name not in hidden},
+            catalogue_changes=tuple(change for change in self.catalogue_changes if change.catalogue not in hidden),
+            hidden_catalogues=(*self.hidden_catalogues, *hidden))

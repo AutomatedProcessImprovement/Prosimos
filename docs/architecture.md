@@ -125,10 +125,11 @@ Its setup (`setup.py`) reads the organization's own file (`settings_file.py`), c
 processes' CSVs there. The message parts of a Prosimos process are in
 `prosimos/multiprocess/messaging/`, which the simulator itself uses.
 
-It sees its own file, its models, and its catalogues. During the run, each engine sees the messages offered to it
-and the quotes it is asked about, each with its id and source. It never sees another organization's settings or
-catalogues, only what arrives in messages, nor another engine or the orchestrator's pool. It reaches the
-orchestrator only through `protocol.py`.
+It sees its own file, its models, and its catalogues. Each engine gets the objects and changes of only the
+catalogues its process may use (`catalogue_access`), and the names of the others, to recognize their ids. During the
+run, each engine sees the messages offered to it and the quotes it is asked about, each with its id and source. It
+never sees another organization's settings or catalogues, only what arrives in messages, nor another engine or the
+orchestrator's pool. It reaches the orchestrator only through `protocol.py`.
 
 ## Conveniences of the prototype
 

@@ -70,7 +70,7 @@ def load_process(bpmn_path, json_path, arrivals, start_datetime, picks=(), *, pr
     # catalogues are the types whose lists keep every unit
     setup.reference_picks = tuple((reference.picked_into, reference.catalogue, reference.as_name)
                                   for reference in references)
-    setup.catalogue_types = frozenset(organization.catalogues if organization else ())
+    setup.catalogue_types = frozenset(organization.catalogue_names if organization else ())
     return setup
 
 
@@ -120,6 +120,8 @@ class ProsimosEngine(SimulationEngine):
         # its organization's catalogues as the run starts, and the timetable that changes them, for its final report
         self._catalogues, self._timetable = catalogues or {}, timetable
         self._organization = organization.name if organization else None
+        # the catalogues it knows only by name: those its process may not use
+        self._hidden_catalogues = organization.hidden_catalogues if organization else ()
         self._warnings: List[str] = []
         # (message, case id, element id, publish entry, when); the orchestrator stamps the message's id later
         self._published: List[Tuple[Message, int, str, PublishPoint, datetime]] = []
@@ -259,16 +261,22 @@ class ProsimosEngine(SimulationEngine):
                             catalogue_objects=catalogue_objects, **self._object_links())
 
     def _held_catalogue_objects(self):
-        """The objects of its organization's catalogues that its cases held, in the catalogues' order, by their ids
-        outside the organization, with their values from the start of the run to its last event."""
+        """The objects of its organization's catalogues that its cases held, by their ids outside the organization:
+        those of the catalogues it was given, in the catalogues' order, with their values from the start of the run to
+        its last event; then those of the catalogues it knows only by name, recognized by their ids, in the order they
+        first joined a case, without values."""
         held = {(join.object_type, join.id) for join in self._env.object_joins}
         end = max((completed for _, _, _, completed in self._env.logged_rows), default=self._start)
-        return [CreatedObject(name, outside_id(self._organization, name, obj.id),
-                              self._timetable.values_over(name, obj.id, obj.attributes, self._start, end)
-                              if self._timetable is not None else
-                              [(attribute, value, self._start) for attribute, value in obj.attributes])
-                for name, objects in self._catalogues.items() for obj in objects
-                if (name, outside_id(self._organization, name, obj.id)) in held]
+        given = [CreatedObject(name, outside_id(self._organization, name, obj.id),
+                               self._timetable.values_over(name, obj.id, obj.attributes, self._start, end)
+                               if self._timetable is not None else
+                               [(attribute, value, self._start) for attribute, value in obj.attributes])
+                 for name, objects in self._catalogues.items() for obj in objects
+                 if (name, outside_id(self._organization, name, obj.id)) in held]
+        named = dict.fromkeys((join.object_type, join.id) for join in self._env.object_joins
+                              if join.object_type in self._hidden_catalogues
+                              and join.id.startswith(outside_id(self._organization, join.object_type, "")))
+        return given + [CreatedObject(name, object_id, []) for name, object_id in named]
 
     def _object_links(self):
         """What the OCEL output needs to link each event to the objects its case holds then."""

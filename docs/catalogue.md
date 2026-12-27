@@ -258,7 +258,10 @@ unread.
 Every process of an organization may use each of its catalogues, unless `catalogue_access`, next to the
 catalogues, restricts one to the processes it names; a catalogue not listed stays open to every process of the
 organization. Restrictions apply to references and catalogue lookups in object attributes. They do not
-prevent processes from exchanging object ids and values in messages.
+prevent processes from exchanging object ids and values in messages. The setup gives each engine the objects and
+changes of only the catalogues its process may use, and the names of the others, to recognize their ids. So an
+engine's final report gives values only for the catalogue objects of catalogues its process may use, and lists any
+other object of its organization's catalogues its cases held by its id and type, without values.
 
 ## Changes
 
@@ -315,7 +318,8 @@ costs 84.99 in May 2023, 87.39 in June and 97.73 in February 2024, and keeps tha
 
 **In the OCEL output**, a changed attribute is written with its value at the start of the run, and again at every
 change through the last event of the engines whose cases held the object. Changes at the same moment give one
-value.
+value. The values come from an engine whose process may use the object's catalogue (see "Access"); an object that
+only processes without access held is written with its id and type, without values.
 
 - An organization changes only its own catalogues: what another knows of them reaches it only in messages.
 

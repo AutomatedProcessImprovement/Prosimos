@@ -27,6 +27,13 @@ class Timetable:
         # (catalogue, attribute, object id) -> [[moment of each change so far], [the value from then on], read up to]
         self._series = {}
 
+    def only(self, catalogues) -> "Timetable":
+        """The same timetable for the given catalogues alone: their changes keep their places in the list and the
+        seed, so their values stay the same."""
+        kept = Timetable((), self._start, self._seed)
+        kept._changes.update({key: changes for key, changes in self._changes.items() if key[0] in catalogues})
+        return kept
+
     def value(self, catalogue: str, attribute: str, object_id: str, value, when: datetime):
         """What the attribute of one catalogue object is at the moment 'when', given value, what it was before any
         change: e.g. a Kindle's price of 129, read 61 days into the run with a 3% rise every 60 days, is 132.87."""
