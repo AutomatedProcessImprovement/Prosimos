@@ -35,8 +35,9 @@ flowchart TB
     Orchestrator -->|"3#46; protocol.py"| PartnerEngines
 ```
 
-1. The runner reads simulation.json and calls each organization's setup with the organization's name and file. The
-   setup reads its file and its models and returns its engines, keyed by process name.
+1. The runner reads simulation.json and calls each organization's setup with the organization's name and file, and
+   the folder for the process logs if one is given. The setup reads its file and its models and returns its
+   engines, keyed by process name.
 2. The runner calls the orchestrator with all the engines, the consumer groups, the seed, and the load balancing
    policies. When the run is over, the orchestrator returns its run report, with the engines' final reports, and the
    runner writes the merged CSV, the combined OCEL file (through `ocel/`), and the report.
@@ -62,8 +63,9 @@ only to members whose filter it passes; each engine still checks its full condit
 
 A Prosimos engine keeps its own log rows during the run and hands them over in its final report, with its records
 of which cases sent and took each message, the objects its cases created and held, and its stalled cases and
-warnings ([orchestrator.md](orchestrator.md), "Engine interface"). An organization may also give its own engine a
-writer of its own for its rows (`log_writer`); those rows stay on the organization's side.
+warnings ([orchestrator.md](orchestrator.md), "Engine interface"). Given a folder, each engine writes its own log
+there as one CSV per process, `<process>.csv`, from its own rows; the runner only passes the folder's path to the
+setups and never opens these files.
 
 Two consequences follow:
 
@@ -107,6 +109,7 @@ It sees:
 
 - each organization's name and the path of its file; it checks that the file exists and never opens it;
 - the configuration's top level: the start time, the seed, the consumer groups, and the load balancing policies;
+- the path of the folder for the process logs, which it passes on to the setups;
 - the engines the setups return, which it hands to the orchestrator;
 - the orchestrator's run report, messages included;
 - the engines' final reports.
@@ -118,7 +121,8 @@ organization's settings, or a catalogue, and it never imports the organizations'
 ### Each organization's side: `prosimos/multiprocess/organization/`
 
 Its setup (`setup.py`) reads the organization's own file (`settings_file.py`), checks it, and builds its engines
-(`prosimos_engine.py`), with its catalogues and picks (`catalogue/`). The message parts of a Prosimos process are in
+(`prosimos_engine.py`), with its catalogues and picks (`catalogue/`). Given a folder, its engines write their
+processes' CSVs there. The message parts of a Prosimos process are in
 `prosimos/multiprocess/messaging/`, which the simulator itself uses.
 
 It sees its own file, its models, and its catalogues. During the run, each engine sees the messages offered to it

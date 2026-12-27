@@ -27,14 +27,17 @@ def run_engines(engines: Dict[str, SimulationEngine], consumer_groups: Optional[
 
 def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional[str] = None,
                                 extra_engines: Optional[Dict[str, SimulationEngine]] = None,
-                                ocel_out_path: Optional[str] = None) -> SimulationReport:
+                                ocel_out_path: Optional[str] = None,
+                                process_log_folder: Optional[str] = None) -> SimulationReport:
     """Simulates the configured processes on one clock (see orchestrate), and writes the merged CSV log and the OCEL
     file to the paths given (docs/orchestrator.md, "Output"). Each organization's setup reads its own settings and
     returns its engines; the process names, the consumer groups, and load_balancing are checked against those
     engines. During the run only messages and the answers to the orchestrator's calls leave the engines: the merged
     log and the OCEL file's task events come from the logs the engines hand over in their final reports, and its
     catalogue objects are those the engines report their cases held. extra_engines: ready-made engines, keyed by
-    process name, exactly config.extra_processes; their logs are left out."""
+    process name, exactly config.extra_processes; their logs are left out. process_log_folder: where each
+    organization's side writes a CSV per process from its engine's own log; the runner only passes the path on to
+    the setups."""
     extra_engines = dict(extra_engines or {})
     if sorted(extra_engines) != sorted(config.extra_processes):
         raise ValueError(f"extra_engines must be exactly the configuration's extra_processes "
@@ -42,7 +45,8 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
 
     # each organization builds its own engines from its own settings (set_up), and the runner gets back only the
     # engines; starting them all here is the prototype's convenience
-    built = [set_up(organization, config.start_datetime, config.seed) for organization in config.organizations]
+    built = [set_up(organization, config.start_datetime, config.seed, process_log_folder)
+             for organization in config.organizations]
     # the organizations' processes, in the organizations' order, each organization's in its own
     processes = [name for engines in built for name in engines]
     names = processes + list(extra_engines)

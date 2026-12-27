@@ -13,6 +13,7 @@ from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine, load_process
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import order_cases
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
@@ -29,16 +30,7 @@ def at(hh_mm):
     return START.replace(hour=hours, minute=minutes)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        self.header = header
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
-
+class _Log(EngineLog):
     def loaded(self):
         """case -> when it was loaded on a truck."""
         return {row[0]: _time(row[2]) for row in self.rows if row[1] == "Load"}
@@ -58,8 +50,8 @@ def settings_with(tmp_path, change):
 
 
 def order_messages(cases, json_path=ORDERS_JSON):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Orders", ORDERS, json_path, cases), START, log, seed=1), log
+    engine = ProsimosEngine(ProcessSpec("Orders", ORDERS, json_path, cases), START, seed=1)
+    return engine, _Log(engine)
 
 
 def run_until_idle(engine):

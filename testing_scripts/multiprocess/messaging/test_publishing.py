@@ -14,6 +14,7 @@ import pytz
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.simulation_engine import run_simulation
+from testing_scripts.multiprocess.engine_log import EngineLog
 
 ASSETS = "testing_scripts/assets/messaging"
 SALES = f"{ASSETS}/sales.bpmn"  # start -> Take order -> throw OrderPlaced -> catch Shipment -> end
@@ -22,17 +23,12 @@ SALES_JSON = f"{ASSETS}/sales.json"
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
-class _Log:
-    """Stands in for the csv writer the engine writes its log to."""
+class _Log(EngineLog):
+    """The engine's own log, each value as text."""
 
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        self.header = header
-
-    def writerows(self, rows):
-        self.rows.extend([str(value) for value in row] for row in rows)
+    @property
+    def rows(self):
+        return [[str(value) for value in row] for row in super().rows]
 
 
 def _time(logged):
@@ -44,8 +40,8 @@ def _step_by_hand(name, bpmn, json_path, cases, seed=1, reports=None):
     The engine's finish() report is appended to reports, if given."""
     random.seed(seed)
     np.random.seed(seed)
-    log = _Log()
-    engine = ProsimosEngine(ProcessSpec(name, bpmn, json_path, cases), START, log)
+    engine = ProsimosEngine(ProcessSpec(name, bpmn, json_path, cases), START)
+    log = _Log(engine)
     steps = []
     while (now := engine.next_event_time()) is not None:
         written = len(log.rows)

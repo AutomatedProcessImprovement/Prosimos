@@ -15,6 +15,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine, l
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
 from prosimos.simulation_engine import run_simulation
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -29,16 +30,7 @@ DEADLINE = timedelta(hours=6)
 AFTER_TIES = timedelta(microseconds=1)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        pass
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
-
+class _Log(EngineLog):
     def times(self, activity):
         """case -> enable time of the given activity."""
         return {row[0]: _time(row[2]) for row in self.rows if row[1] == activity}
@@ -49,8 +41,8 @@ def _time(logged):
 
 
 def _sales(cases=1, json_path=SALES_JSON):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Sales", SALES, json_path, cases), START, log, seed=1), log
+    engine = ProsimosEngine(ProcessSpec("Sales", SALES, json_path, cases), START, seed=1)
+    return engine, _Log(engine)
 
 
 def _run_until_idle(engine):
@@ -150,9 +142,9 @@ def test_a_race_timer_of_a_case_ended_by_a_terminate_end_event_is_skipped(tmp_pa
         settings["task_resource_distribution"].append({"task_id": "Withdraw_Order", "resources": [
             {"resource_id": "Clerk", "distribution_name": "fix", "distribution_params": [{"value": 7200}]}]})
 
-    log = _Log()
     spec = ProcessSpec("Sales", f"{ASSETS}/sales_race_terminated.bpmn", settings_with(tmp_path, withdrawal), 1)
-    sales = ProsimosEngine(spec, START, log, seed=1)
+    sales = ProsimosEngine(spec, START, seed=1)
+    log = _Log(sales)
     _run_until_idle(sales)
 
     split = _reached_gateway(log, 0)
@@ -243,8 +235,8 @@ ELEVEN = START.replace(hour=11)
 
 
 def quote_message(cases=1, json_path=QUOTE_JSON, bpmn_path=QUOTE):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Quote", bpmn_path, json_path, cases), START, log, seed=1), log
+    engine = ProsimosEngine(ProcessSpec("Quote", bpmn_path, json_path, cases), START, seed=1)
+    return engine, _Log(engine)
 
 
 def run_until(engine, time):
@@ -362,8 +354,8 @@ ITEMS_RACE_JSON = f"{ASSETS}/orders_and_items_race.json"
 
 
 def race_orders(bpmn_path, json_path, cases):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Orders", bpmn_path, json_path, cases), START, log, seed=1), log
+    engine = ProsimosEngine(ProcessSpec("Orders", bpmn_path, json_path, cases), START, seed=1)
+    return engine, _Log(engine)
 
 
 def _message_types(report):
@@ -448,8 +440,8 @@ def test_of_several_branches_with_nothing_to_collect_the_one_listed_first_wins_f
 
     json_path = settings_with(tmp_path, nothing_to_collect, base=QUOTE_JSON)
     for seed in range(1, 21):  # the branches come off the queue in a random order, which the seed decides
-        log = _Log()
-        quote = ProsimosEngine(ProcessSpec("Quote", QUOTE, json_path, 2), START, log, seed=seed)
+        quote = ProsimosEngine(ProcessSpec("Quote", QUOTE, json_path, 2), START, seed=seed)
+        log = _Log(quote)
         _run_until_idle(quote)
 
         assert log.times(taken) == {0: START.replace(hour=9, minute=10), 1: START.replace(hour=10, minute=10)}

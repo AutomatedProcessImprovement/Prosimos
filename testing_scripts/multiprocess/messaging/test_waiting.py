@@ -14,6 +14,7 @@ from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import held, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -28,16 +29,7 @@ def at(hh_mm):
     return START.replace(hour=hours, minute=minutes)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        pass
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
-
+class _Log(EngineLog):
     def times(self, activity):
         """case -> enable time of the given activity."""
         return {row[0]: _time(row[2]) for row in self.rows if row[1] == activity}
@@ -50,8 +42,8 @@ def _time(logged):
 def _sales(cases, bpmn=SALES, json_path=SALES_JSON, seed=1):
     random.seed(seed)
     np.random.seed(seed)
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Sales", bpmn, json_path, cases), START, log), log
+    engine = ProsimosEngine(ProcessSpec("Sales", bpmn, json_path, cases), START)
+    return engine, _Log(engine)
 
 
 def _run_until_idle(engine):
@@ -405,7 +397,7 @@ def _delivered_to(json_path):
     """The one order waits for its Shipment, copying the shipment and its source, then for its Delivered. The two
     warehouses both make shipments, so each has its own shipment-0: Tartu's is the order's, and Tallinn's
     Delivered{shipment-0} comes first. Who sent the Delivered the order took, and when."""
-    sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales_delivered.bpmn", json_path, 1), START, None, seed=1)
+    sales = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales_delivered.bpmn", json_path, 1), START, seed=1)
     tartu, tallinn = ScriptedEngine("TartuWarehouse"), ScriptedEngine("TallinnWarehouse")
     tartu.at(at("12:00"), lambda now: [Message("Shipment", {"order_id": held(sales), "shipment": "shipment-0"})])
     tallinn.publish_at(at("13:00"), "Delivered", shipment="shipment-0")

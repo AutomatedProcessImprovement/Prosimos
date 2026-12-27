@@ -1,5 +1,6 @@
 """One organization's setup: its engines, built from its own settings only (docs/orchestrator.md)."""
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, Optional, Union
 
 from prosimos.multiprocess.organization.catalogue.checks import checked_catalogue
@@ -11,11 +12,13 @@ from prosimos.multiprocess.organization.settings_file import OrganizationFile, r
 
 
 def set_up(source: Union[OrganizationFile, Organization], start_datetime: datetime,
-           seed: Optional[int] = None) -> Dict[str, ProsimosEngine]:
+           seed: Optional[int] = None, process_log_folder: Optional[Union[str, Path]] = None
+           ) -> Dict[str, ProsimosEngine]:
     """Reads and checks the organization's settings from where source says they are, and builds its engines from
     them alone: its processes see its catalogues and no other organization's. Returns its engines, keyed by process
     name, in the order its settings list the processes; they are built in process name order. Each engine keeps its
-    own log and hands it over in its final report. Without a seed, the catalogues, then the picks, then the engines
+    own log and hands it over in its final report; with process_log_folder, each engine also writes its own log to
+    <process>.csv in that folder, created if missing. Without a seed, the catalogues, then the picks, then the engines
     are seeded from the global generators, in that order."""
     organization = read_settings(source)
     names = [spec.name for spec in organization.processes]
@@ -27,7 +30,11 @@ def set_up(source: Union[OrganizationFile, Organization], start_datetime: dateti
     timetable = Timetable(organization.catalogue_changes, start_datetime, seed)
     picks = {spec.name: picks_of(spec, seed, catalogues, timetable, organization.name)
              for spec in organization.processes}
-    engines = {spec.name: ProsimosEngine(spec, start_datetime, None, seed, tuple(picks[spec.name]),
-                                         organization=organization, catalogues=catalogues, timetable=timetable)
+    if process_log_folder is not None:
+        Path(process_log_folder).mkdir(parents=True, exist_ok=True)
+    engines = {spec.name: ProsimosEngine(spec, start_datetime, seed, tuple(picks[spec.name]),
+                                         organization=organization, catalogues=catalogues, timetable=timetable,
+                                         log_path=None if process_log_folder is None
+                                         else Path(process_log_folder) / f"{spec.name}.csv")
                for spec in sorted(organization.processes, key=lambda spec: spec.name)}
     return {name: engines[name] for name in names}

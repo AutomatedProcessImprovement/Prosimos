@@ -11,6 +11,7 @@ from prosimos.multiprocess.orchestrator.protocol import Message, Verdict
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -22,16 +23,7 @@ def at(hh_mm):
     return START.replace(hour=hours, minute=minutes)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        self.header = header
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
-
+class _Log(EngineLog):
     def cases(self, activity):
         """case -> enable time of the given activity."""
         return {row[0]: _time(row[2]) for row in self.rows if row[1] == activity}
@@ -43,16 +35,16 @@ def _time(logged):
 
 def _warehouse():
     # started by every OrderPlaced for Tartu or Tapa; packs it (1 h) and announces the shipment
-    log = _Log()
     spec = ProcessSpec("TartuWarehouse", f"{ASSETS}/tartu_warehouse.bpmn", f"{ASSETS}/tartu_warehouse.json")
-    return ProsimosEngine(spec, START, log), log
+    engine = ProsimosEngine(spec, START)
+    return engine, _Log(engine)
 
 
 def _updates():
     # started by an Update; after Handle (10 min) it waits for the next Update, then Close (5 min)
-    log = _Log()
     spec = ProcessSpec("Updates", f"{ASSETS}/started_and_waiting.bpmn", f"{ASSETS}/started_and_waiting.json")
-    return ProsimosEngine(spec, START, log), log
+    engine = ProsimosEngine(spec, START)
+    return engine, _Log(engine)
 
 
 def _run_until_idle(engine):
@@ -136,8 +128,8 @@ def _updates_correlated(tmp_path):
          "condition": [[{"attribute": "for_case", "comparison": "=", "case_attribute": "request"}]]}]
     path = tmp_path / "updates.json"
     path.write_text(json.dumps(settings))
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Updates", f"{ASSETS}/started_and_waiting.bpmn", str(path)), START, log), log
+    engine = ProsimosEngine(ProcessSpec("Updates", f"{ASSETS}/started_and_waiting.bpmn", str(path)), START)
+    return engine, _Log(engine)
 
 
 def test_a_message_for_a_case_a_start_message_will_create_is_claimed_once_the_case_exists(tmp_path):

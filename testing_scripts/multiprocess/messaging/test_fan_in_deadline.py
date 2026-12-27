@@ -144,11 +144,11 @@ def released(tmp_path, fan_in, deadline, releases, needed=None):
                          "attributes": ["order_id", {"item_ids": "item"}, {"picked": {"count": "item"}}]}]}}))
     sales, _, _ = _specs(tmp_path, orders=1)
     spec = ProcessSpec("Warehouse", str(tmp_path / "released_items.bpmn"), str(tmp_path / "released_items.json"))
-    warehouse = ProsimosEngine(spec, START, None, seed=1)
+    warehouse = ProsimosEngine(spec, START, seed=1)
     dispatch = ScriptedEngine("Dispatch")
     for number, hh_mm in enumerate(releases):
         dispatch.at(at(hh_mm), lambda now, case=number: [Message("Released", {"item": held(warehouse, case, "item")})])
-    return run_engines({"Sales": ProsimosEngine(sales, START, None, seed=1), "Warehouse": warehouse,
+    return run_engines({"Sales": ProsimosEngine(sales, START, seed=1), "Warehouse": warehouse,
                         "Dispatch": dispatch}, None, 1)
 
 
@@ -182,4 +182,4 @@ def _noted(announced, time):
 
 
 def _engines(tmp_path, change):
-    return {spec.name: ProsimosEngine(spec, START, None, seed=1) for spec in _specs(tmp_path, change)}
+    return {spec.name: ProsimosEngine(spec, START, seed=1) for spec in _specs(tmp_path, change)}

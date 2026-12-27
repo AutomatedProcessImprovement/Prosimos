@@ -328,6 +328,14 @@ processes' log columns (`case_id`, the case's number within that process, `activ
 doesn't produce. Each engine keeps its log during the run and hands it over in its final report, so the merged
 log is built when the run is over; extra engines' logs are left out.
 
+**Process logs.** With `process_log_folder`, a parameter of `run_multiprocess_simulation` and of each
+organization's setup (`set_up`), each organization's side writes one CSV per process, `<process>.csv`, from its
+engine's own log, as Prosimos writes a single process's log: only that process's columns and rows, without a
+process column, in the order the engine logged them. The folder is created if missing. Each engine writes its rows
+during the run and the last ones in `finish()`, so a row logged after the last step is in the file too. The runner
+only passes the folder on to the setups and never opens these files. Together, the files hold exactly the merged
+log's rows. Without a folder, nothing is written.
+
 **OCEL 2.0 output.** With `ocel_out_path` (`--ocel_out_path` on the command line), the run is also
 written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readable with
 `pm4py.read_ocel2_json`:

@@ -1,4 +1,5 @@
 """Prosimos as an engine: a Prosimos simulation behind the engine interface (docs/orchestrator.md)."""
+import csv
 import json
 import tempfile
 from contextlib import contextmanager
@@ -84,7 +85,7 @@ def _quote(asked):
 
 class _KeptLog:
     """Stands in for the csv writer Prosimos writes a process's log to: keeps the header and the rows, for the
-    engine's final report, and hands them to writer too, if one was given on the organization's side."""
+    engine's final report, and hands them to writer too, if one was given: the csv writer of its own log file."""
 
     def __init__(self, writer=None):
         self.writer = writer
@@ -108,12 +109,12 @@ class ProsimosEngine(SimulationEngine):
     and the global generators between engines, so each call hands it this engine's own: their warnings never mix,
     and one engine's draws don't depend on the others. With a seed, its generators are seeded from the seed and its
     name; without one, from the global generators. The engine keeps its own log and hands it over in its final
-    report; log_writer: where its rows are written as well during the run, on the organization's side; None: nowhere
-    else."""
+    report; log_path: the CSV file it writes its own log to as Prosimos writes a log, during the run and complete by
+    the end of finish(); None: no file."""
 
-    def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
+    def __init__(self, spec: ProcessSpec, start_datetime: datetime, seed: Optional[int] = None,
                  picks: Tuple["Pick", ...] = (), *, organization=None,
-                 catalogues=None, timetable=None):
+                 catalogues=None, timetable=None, log_path: Optional[Path] = None):
         self._spec = spec
         self._start = start_datetime
         # its organization's catalogues as the run starts, and the timetable that changes them, for its final report
@@ -133,7 +134,12 @@ class ProsimosEngine(SimulationEngine):
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
                                               if attribute.name == pick.quantity.case_attribute))
-            self._log = _KeptLog(log_writer)
+            self._log_file, file_writer = None, None
+            if log_path is not None:
+                # the csv settings Prosimos writes a single process's log with
+                self._log_file = open(log_path, mode="w", newline="", encoding="utf-8")
+                file_writer = csv.writer(self._log_file, delimiter=",", quotechar='"', quoting=csv.QUOTE_MINIMAL)
+            self._log = _KeptLog(file_writer)
             self._env = SimBPMEnv(sim_setup, None, self._log, process=spec.name, seed=seed)
             # its organization's catalogue values, for the 'with' of its references (see Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
@@ -187,7 +193,7 @@ class ProsimosEngine(SimulationEngine):
         with self._own_globals():
             now = self._env.next_event_time()  # the time the orchestrator stamps on what this step publishes
             self._env.step()
-            # keep the buffered log rows now, so a log_writer has them after each step
+            # keep the buffered log rows now, so the kept log and the log file have them after each step
             self._env.log_writer.force_write()
             released = []
             for message_type, attributes, publishers, element_id, point, asked, objects in self._env.outbox:
@@ -228,6 +234,10 @@ class ProsimosEngine(SimulationEngine):
 
     def finish(self) -> EngineReport:
         with self._own_globals():
+            # keep the rows still buffered, so that none written after the last step is lost
+            self._env.log_writer.force_write()
+            if self._log_file is not None:
+                self._log_file.close()
             self._env.warn_unsent_fan_ins()
             stalled = [StalledCase(parked_event.p_case, place, message_types, parked_event.enabled_datetime,
                                    *self._env.collected(parked_event))

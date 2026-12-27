@@ -13,6 +13,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import held, orders
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 from testing_scripts.multiprocess.scripted_engine import scripted_id
@@ -22,20 +23,13 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 NOON = START.replace(hour=12)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        self.header = header
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
+class _Log(EngineLog):
+    pass
 
 
 def _engine(name, bpmn, json_path, cases=None):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec(name, f"{ASSETS}/{bpmn}", f"{ASSETS}/{json_path}", cases), START, log), log
+    engine = ProsimosEngine(ProcessSpec(name, f"{ASSETS}/{bpmn}", f"{ASSETS}/{json_path}", cases), START)
+    return engine, _Log(engine)
 
 
 def _run_until_idle(engine):
@@ -123,9 +117,9 @@ def test_a_copied_name_gets_a_log_column_that_stays_empty_until_the_value_is_cop
         settings = json.load(file)
     settings["case_attributes"] = [a for a in settings["case_attributes"] if a["name"] != "tracking_no"]
     (tmp_path / "sales_closing.json").write_text(json.dumps(settings))
-    log = _Log()
     spec = ProcessSpec("Sales", f"{ASSETS}/sales_closing.bpmn", str(tmp_path / "sales_closing.json"), 1)
-    sales = ProsimosEngine(spec, START, log)
+    sales = ProsimosEngine(spec, START)
+    log = _Log(sales)
     _run_until_idle(sales)
     sales.deliver(Message("Shipment", {"order_id": held(sales), "tracking_no": "TRK-1"}, source="Warehouse"), NOON)
     _run_until_idle(sales)

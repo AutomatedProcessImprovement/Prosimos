@@ -11,6 +11,7 @@ import pytz
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import orders
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -27,15 +28,8 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 DEADLINE = START.replace(day=3, minute=10) + timedelta(microseconds=1)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        pass
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
+class _Log(EngineLog):
+    pass
 
 
 def _time(logged):
@@ -54,9 +48,9 @@ def picking_in(tmp_path, hours, base=PICKING_JSON):
 
 def _run(orders=1, picking_json=None):
     picking_json = picking_json or PICKING_JSON
-    sales = ProsimosEngine(ProcessSpec("Sales", SALES, SALES_JSON, orders), START, _Log(), seed=1)
-    picking_log = _Log()
-    picking = ProsimosEngine(ProcessSpec("Picking", PICKING, picking_json, None), START, picking_log, seed=1)
+    sales = ProsimosEngine(ProcessSpec("Sales", SALES, SALES_JSON, orders), START, seed=1)
+    picking = ProsimosEngine(ProcessSpec("Picking", PICKING, picking_json, None), START, seed=1)
+    picking_log = _Log(picking)
     report = run_engines({"Sales": sales, "Picking": picking}, None, 1)
     return report, picking, picking_log
 

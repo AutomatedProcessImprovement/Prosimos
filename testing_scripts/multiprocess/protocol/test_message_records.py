@@ -19,7 +19,7 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
 
 def _engine(name, model, settings, cases=None):
-    return ProsimosEngine(ProcessSpec(name, f"{ASSETS}/{model}.bpmn", settings, cases), START, None, seed=1)
+    return ProsimosEngine(ProcessSpec(name, f"{ASSETS}/{model}.bpmn", settings, cases), START, seed=1)
 
 
 def _records(report, message_type):
@@ -119,7 +119,7 @@ def test_a_discarded_and_an_unclaimed_message_have_no_claimer():
     # the Order Routing example's Sales: each order publishes OrderPlaced; a scripted archive discards order 0's and
     # keeps answering PENDING to order 1's, which stays in the pool until the end
     sales = ProsimosEngine(ProcessSpec("Sales", "testing_scripts/assets/order_routing/sales.bpmn",
-                                       "testing_scripts/assets/order_routing/sales.json", 2), START, None, seed=1)
+                                       "testing_scripts/assets/order_routing/sales.json", 2), START, seed=1)
     archive = ScriptedEngine("Archive")
     first = []  # the id of the first message offered, order 0's
 

@@ -15,6 +15,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
 from prosimos.warning_logger import warning_logger
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -23,15 +24,8 @@ DURATION_IGNORED = "duration of Catch_Shipment is ignored: it waits for a messag
 WEIGHT_MISSING = "Attribute weight has no value when case 0 passes Throw_First; its First message carries None"
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        pass
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
+class _Log(EngineLog):
+    pass
 
 
 def _time(logged):
@@ -51,8 +45,8 @@ def _sales_settings(tmp_path, change=lambda settings: None):
 
 
 def _sales(cases, json_path):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales.bpmn", json_path, cases), START, log), log
+    engine = ProsimosEngine(ProcessSpec("Sales", f"{ASSETS}/sales.bpmn", json_path, cases), START)
+    return engine, _Log(engine)
 
 
 def _sales_with_a_duration(tmp_path):

@@ -12,6 +12,7 @@ from prosimos.exceptions import InvalidSimScenarioException
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine, load_process
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import orders
 
 ASSETS = "testing_scripts/assets/messaging"
@@ -26,15 +27,8 @@ START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 TEN_PAST_NINE = START.replace(minute=10)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        pass
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
+class _Log(EngineLog):
+    pass
 
 
 def _settings(tmp_path, change, base=SALES_JSON):
@@ -53,9 +47,9 @@ def _items(value):
 
 
 def _run(sales_json=SALES_JSON, orders=1):
-    sales = ProsimosEngine(ProcessSpec("Sales", SALES, sales_json, orders), START, _Log(), seed=1)
-    picking_log = _Log()
-    picking = ProsimosEngine(ProcessSpec("Picking", PICKING, PICKING_JSON, None), START, picking_log, seed=1)
+    sales = ProsimosEngine(ProcessSpec("Sales", SALES, sales_json, orders), START, seed=1)
+    picking = ProsimosEngine(ProcessSpec("Picking", PICKING, PICKING_JSON, None), START, seed=1)
+    picking_log = _Log(picking)
     report = run_engines({"Sales": sales, "Picking": picking}, None, 1)
     return report, picking, picking_log
 

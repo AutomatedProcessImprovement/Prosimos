@@ -16,6 +16,7 @@ from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine, l
 from prosimos.multiprocess.organization.settings import ProcessSpec
 from prosimos.multiprocess.runner.run import run_engines
 from prosimos.simulation_engine import run_simulation
+from testing_scripts.multiprocess.engine_log import EngineLog
 from testing_scripts.multiprocess.messaging.object_helpers import held, order_cases, publish_for
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
@@ -32,16 +33,7 @@ def at(hh_mm):
     return START.replace(hour=hours, minute=minutes)
 
 
-class _Log:
-    def __init__(self):
-        self.rows = []
-
-    def writerow(self, header):
-        self.header = header
-
-    def writerows(self, rows):
-        self.rows.extend(rows)
-
+class _Log(EngineLog):
     def packed(self):
         """case -> when Pack was enabled, i.e. when the case continued after collecting."""
         return {row[0]: _time(row[2]) for row in self.rows if row[1] == "Pack"}
@@ -65,8 +57,8 @@ def _items(value):
 
 
 def order_messages(cases=1, json_path=ORDERS_JSON):
-    log = _Log()
-    return ProsimosEngine(ProcessSpec("Orders", ORDERS, json_path, cases), START, log, seed=1), log
+    engine = ProsimosEngine(ProcessSpec("Orders", ORDERS, json_path, cases), START, seed=1)
+    return engine, _Log(engine)
 
 
 def run_until_idle(engine):
