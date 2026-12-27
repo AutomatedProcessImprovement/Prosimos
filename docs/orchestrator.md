@@ -125,9 +125,9 @@ An organization's file holds its settings, and nothing about any other organizat
 ```
 
 The runner keeps only each organization's `name` and `file`: it hands the file to the organization's setup, which
-reads and checks it and builds its engines, and gets back only the engines. An organization may also still be
-written inline, with the fields of its file in its entry next to its `name`; its setup reads that entry the same
-way. The two forms can be mixed in one configuration.
+reads and checks it and builds its engines, and gets back only the engines. An organization's settings belong in
+its file: an entry without a `file`, e.g. one holding its `processes` next to its `name`, is a load error naming
+the form `{"name": ..., "file": ...}`.
 
 Each process has a unique `name`, a `bpmn_path`, a `json_path`, and `arrivals` unless messages start its cases.
 Its OCEL objects are those of its `objects` section (see "Output" below).

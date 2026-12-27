@@ -1,14 +1,13 @@
 """
 Reads one organization's settings, its processes, catalogues, catalogue changes, and catalogue access, from its own
-file or from its entry in a configuration that lists it inline (docs/orchestrator.md, "Configuration"). Paths are
-relative to the folder of the file they are in. Whoever runs the organization knows only where its settings are
-(OrganizationFile, InlineOrganization); its setup reads them.
+file (docs/orchestrator.md, "Configuration"). Paths are relative to the folder of the file they are in. Whoever runs
+the organization knows only where its settings are (OrganizationFile); its setup reads them.
 """
 import json
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Union
 
 import pytz
 
@@ -37,36 +36,11 @@ class OrganizationFile:
     path: Path
 
 
-@dataclass(frozen=True)
-class InlineOrganization:
-    """Where an organization's settings are: data, its entry at where in the configuration file at path, as read."""
-
-    name: str
-    path: Path
-    where: str
-    data: Dict[str, Any]
-
-
-def read_settings(source: Union[OrganizationFile, InlineOrganization, Organization]) -> Organization:
-    """The organization's settings, from where source says they are; settings built in code are taken as they are."""
+def read_settings(source: Union[OrganizationFile, Organization]) -> Organization:
+    """The organization's settings, from its file; settings built in code are taken as they are."""
     if isinstance(source, OrganizationFile):
         return read_organization(source.name, source.path)
-    if isinstance(source, InlineOrganization):
-        _check_keys(source.path, source.where, source.data, {"name", *ORGANIZATION_FILE_KEYS})
-        if "processes" not in source.data:
-            raise ValueError(f"{source.path}: {source.where} is missing ['processes']")
-        return organization_from(source.path, source.where, source.name, source.data)
     return source
-
-
-def place_of(source) -> Dict[str, Optional[Union[str, Path]]]:
-    """Where source's settings are, as checked_catalogue names it: the file, and the place in it."""
-    if isinstance(source, OrganizationFile):
-        return {"where": None, "path": source.path}
-    if isinstance(source, InlineOrganization):
-        # an inline organization's problems are named as they always were, by their place in the configuration
-        return {"where": source.where, "path": None}
-    return {"where": None, "path": None}
 
 
 def read_organization(name, path) -> Organization:
@@ -79,20 +53,15 @@ def read_organization(name, path) -> Organization:
     _check_keys(path, "top level", data, ORGANIZATION_FILE_KEYS)
     if "processes" not in data:
         raise ValueError(f"{path}: missing ['processes']")
-    return organization_from(path, None, name, data)
+    return _organization(path, name, data)
 
 
-def organization_from(path, where, name, data) -> Organization:
-    """The organization called name from data, its settings as read from the file at path; where is the place of
-    data in that file, None for the whole file."""
+def _organization(path, name, data) -> Organization:
+    """The organization called name from data, the settings its file at path holds."""
     folder = path.parent
-
-    def at(key):
-        return key if where is None else f"{where}.{key}"
-
     processes = []
     for number, entry in enumerate(data["processes"]):
-        in_process = at(f"processes[{number}]")
+        in_process = f"processes[{number}]"
         _check_keys(path, in_process, entry, PROCESS_KEYS)
         missing = [key for key in ("name", "bpmn_path", "json_path") if key not in entry]
         if missing:
@@ -101,14 +70,13 @@ def organization_from(path, where, name, data) -> Organization:
                       for index, reference in enumerate(entry.get("references", []))]
         processes.append(ProcessSpec(entry["name"], str(folder / entry["bpmn_path"]), str(folder / entry["json_path"]),
                                      entry.get("arrivals"), references=tuple(references)))
-    catalogues = {catalogue: _catalogue(path, at(f"catalogues.{catalogue}"), entries)
+    catalogues = {catalogue: _catalogue(path, f"catalogues.{catalogue}", entries)
                   for catalogue, entries in data.get("catalogues", {}).items()}
-    changes = tuple(_catalogue_change(path, at(f"catalogue_changes[{index}]"), change)
+    changes = tuple(_catalogue_change(path, f"catalogue_changes[{index}]", change)
                     for index, change in enumerate(data.get("catalogue_changes", [])))
     access = data.get("catalogue_access", {})
     if not isinstance(access, dict):
-        place = path if where is None else f"{path}: {where}"
-        raise ValueError(f"{place}: 'catalogue_access' must be an object, catalogue name -> process names, got "
+        raise ValueError(f"{path}: 'catalogue_access' must be an object, catalogue name -> process names, got "
                          f"{access!r}")
     return Organization(name, processes, catalogues, changes, access)
 

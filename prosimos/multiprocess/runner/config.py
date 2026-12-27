@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple, Union
 
 from prosimos.multiprocess.messaging.parser.common import unknown_keys
 from prosimos.multiprocess.organization.settings import Organization
-from prosimos.multiprocess.organization.settings_file import InlineOrganization, OrganizationFile, utc_if_naive
+from prosimos.multiprocess.organization.settings_file import OrganizationFile, utc_if_naive
 from prosimos.simulation_properties_parser import parse_datetime
 
 
@@ -19,12 +19,12 @@ ORGANIZATION_FILE_ENTRY_KEYS = {"name", "file"}
 @dataclass(frozen=True)
 class SimulationConfig:
     """Everything one multi-process run needs (docs/orchestrator.md, "Configuration"). Of each organization, it
-    holds only its name and where its settings are, which its setup reads (OrganizationFile, InlineOrganization);
+    holds only its name and its file, which its setup reads (OrganizationFile);
     settings built in code (Organization) are handed to the setup as they are. Process names, the consumer groups,
     and load_balancing are checked against the engines the setups build, when the run starts. extra_processes names
     ready-made engines, e.g. scripted test engines, so that consumer groups can name them."""
 
-    organizations: List[Union[OrganizationFile, InlineOrganization, Organization]]
+    organizations: List[Union[OrganizationFile, Organization]]
     start_datetime: datetime
     seed: Optional[int] = None
     consumer_groups: Optional[Dict[str, List[str]]] = None
@@ -41,9 +41,9 @@ class SimulationConfig:
 
     @classmethod
     def from_json(cls, path) -> "SimulationConfig":
-        """Loads a configuration file (docs/orchestrator.md, "Configuration"), with each organization read from its
-        own file or written inline. A file's paths are relative to its folder, and a start time without a time zone
-        is taken as UTC."""
+        """Loads a configuration file (docs/orchestrator.md, "Configuration"), which lists each organization by its
+        name and its own file. A file's paths are relative to its folder, and a start time without a time zone is
+        taken as UTC."""
         path = Path(path)
         with open(path) as f:
             data = json.load(f)
@@ -53,16 +53,8 @@ class SimulationConfig:
         if missing:
             raise ValueError(f"{path}: missing {missing}")
 
-        organizations = []
-        for organization_number, organization in enumerate(data["organizations"]):
-            in_organization = f"organizations[{organization_number}]"
-            if isinstance(organization, dict) and "file" in organization:
-                organizations.append(_organization_in_file(path, in_organization, organization))
-                continue
-            if not isinstance(organization, dict) or "name" not in organization:
-                raise ValueError(f"{path}: {in_organization} is missing ['name']")
-            # its setup reads and checks the rest
-            organizations.append(InlineOrganization(organization["name"], path, in_organization, organization))
+        organizations = [_organization_in_file(path, f"organizations[{number}]", entry)
+                         for number, entry in enumerate(data["organizations"])]
 
         start = utc_if_naive(parse_datetime(data["start_time"], True))
 
@@ -71,7 +63,12 @@ class SimulationConfig:
 
 
 def _organization_in_file(path, where, entry):
-    """The organization the entry at where in the configuration file at path lists by its own file."""
+    """The organization the entry at where in the configuration file at path lists by its own file. An entry
+    without a file, e.g. one holding the organization's settings, is rejected: they belong in that file."""
+    if not isinstance(entry, dict) or "file" not in entry:
+        got = f"keys {sorted(entry)}" if isinstance(entry, dict) else repr(entry)
+        raise ValueError(f"{path}: {where}: an organization is listed by its name and its own file, "
+                         f'{{"name": ..., "file": ...}}, which holds its settings; got {got}')
     _check_keys(path, where, entry, ORGANIZATION_FILE_ENTRY_KEYS)
     if "name" not in entry:
         raise ValueError(f"{path}: {where} is missing ['name']")

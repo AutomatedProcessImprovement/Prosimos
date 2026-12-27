@@ -1,8 +1,8 @@
 """
-simulation.json may list each organization by its own file, {"name": ..., "file": ...}, which holds its catalogues,
+simulation.json lists each organization by its own file, {"name": ..., "file": ...}, which holds its catalogues,
 catalogue changes, catalogue access, and processes, with paths relative to that file's folder. The organization's
 setup reads that file and nothing else. The runner holds only each organization's name and file, and gets back only
-engines. The inline form still loads, and reads the same.
+engines. An organization's settings written in simulation.json itself are a load error.
 """
 import dataclasses
 import json
@@ -32,44 +32,11 @@ def _copy(example, folder, changes=None):
     return path
 
 
-def _inline(example, folder):
-    """The example's assets copied into folder, with a configuration next to its simulation.json, inline.json, in
-    which each organization's file is written inline in its entry. Returns inline.json."""
-    shutil.copytree(ASSETS / example, folder, dirs_exist_ok=True)
-    data = json.loads((folder / "simulation.json").read_text())
-    data["organizations"] = [{"name": entry["name"], **json.loads((folder / entry["file"]).read_text())}
-                             for entry in data["organizations"]]
-    path = folder / "inline.json"
-    path.write_text(json.dumps(data))
-    return path
-
-
 def _config(tmp_path, organizations):
     """A simulation.json in tmp_path listing organizations, with the start time every configuration needs."""
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps({"organizations": organizations, "start_time": "2024-01-01T09:00:00+00:00"}))
     return path
-
-
-@pytest.mark.parametrize("example", ["order_management", "order_routing", "stock_reservation"])
-def test_organizations_read_from_their_files_are_those_written_inline(tmp_path, example):
-    # both from the same folder, so that their paths are the same
-    inline = SimulationConfig.from_json(_inline(example, tmp_path))
-    from_files = SimulationConfig.from_json(tmp_path / "simulation.json")
-
-    assert settings_of(from_files) == settings_of(inline)
-    assert dataclasses.replace(from_files, organizations=[]) == dataclasses.replace(inline, organizations=[])
-
-
-def test_a_run_with_organizations_in_files_writes_what_the_inline_form_writes(tmp_path):
-    inline, from_files = tmp_path / "inline", tmp_path / "files"
-    for folder, path in ((inline, _inline("order_routing", tmp_path / "joined")),
-                         (from_files, ASSETS / "order_routing" / "simulation.json")):
-        folder.mkdir()
-        run.run_multiprocess_simulation(SimulationConfig.from_json(path), str(folder / "log.csv"),
-                                        ocel_out_path=str(folder / "ocel.json"))
-    for name in ("log.csv", "ocel.json"):
-        assert (from_files / name).read_bytes() == (inline / name).read_bytes()
 
 
 def test_an_organizations_file_gives_its_catalogues_their_changes_and_their_access(tmp_path):
@@ -161,18 +128,16 @@ def test_paths_are_relative_to_the_file_they_are_in(monkeypatch, tmp_path):
     assert list(set_up(config.organizations[0], config.start_datetime, 1)) == ["Sales", "Billing", "TartuWarehouse"]
 
 
-def test_organizations_in_files_and_inline_load_side_by_side(tmp_path):
-    inline = SimulationConfig.from_json(_inline("order_routing", tmp_path))
-    path = tmp_path / "simulation.json"
-    data = json.loads(path.read_text())
-    partner = json.loads((tmp_path / "tallinn_partner.json").read_text())
-    data["organizations"][1] = {"name": "Tallinn partner", **partner}
-    path.write_text(json.dumps(data))
-    config = SimulationConfig.from_json(path)
+def test_an_organization_written_in_simulation_json_is_a_load_error_naming_the_file_form(tmp_path):
+    # its settings in its entry, as configurations used to hold them
+    shop = json.loads((ASSETS / "order_routing" / "shop.json").read_text())
+    path = _config(tmp_path, [{"name": "Shop", **shop}])
 
-    assert [type(organization).__name__ for organization in config.organizations] == ["OrganizationFile",
-                                                                                       "InlineOrganization"]
-    assert settings_of(config) == settings_of(inline)
+    with pytest.raises(ValueError) as error:
+        SimulationConfig.from_json(path)
+    assert str(error.value) == (f"{path}: organizations[0]: an organization is listed by its name and its own file, "
+                                '{"name": ..., "file": ...}, which holds its settings; got keys [\'name\', '
+                                "'processes']")
 
 
 @pytest.mark.parametrize("entry, message", [

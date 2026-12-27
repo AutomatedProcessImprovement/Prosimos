@@ -32,14 +32,11 @@ def _access_problems(where, organization):
     return problems
 
 
-def checked_catalogue(organization, where=None, path=None):
+def checked_catalogue(organization, path=None):
     """Raises one ValueError listing every problem of the organization's catalogues, references and changes, each
-    named by its place: in the file at path (None: settings built in code), under where (None: the whole file)."""
-    def at(key):
-        return key if where is None else f"{where}.{key}"
-
+    named by its place in the organization's file at path (None: settings built in code)."""
     # (where it is in the settings, process)
-    placed = [(at(f"processes[{index}]"), spec) for index, spec in enumerate(organization.processes)]
+    placed = [(f"processes[{index}]", spec) for index, spec in enumerate(organization.processes)]
     processes = [spec for _, spec in placed]
     problems = []
     catalogue = organization.catalogues
@@ -61,7 +58,7 @@ def checked_catalogue(organization, where=None, path=None):
         repeated = sorted(object_id for object_id, times in Counter(catalogue_ids(name, entry)).items() if times > 1)
         if repeated:
             problems.append(f"catalogue {name!r}: ids are repeated: {repeated}")
-    problems.extend(_access_problems(at("catalogue_access"), organization))
+    problems.extend(_access_problems("catalogue_access", organization))
     # catalogue name -> the processes that may name it
     allowed = {name: processes_allowed for name, processes_allowed in organization.catalogue_access.items()
                if isinstance(processes_allowed, list)}
@@ -84,8 +81,7 @@ def checked_catalogue(organization, where=None, path=None):
             problems.extend(f"{place} {problem}" for problem in _with_problems(
                 reference, catalogue[reference.catalogue], specs, brought))
     for index, change in enumerate(organization.catalogue_changes):
-        problems.extend(f"{at(f'catalogue_changes[{index}]')} {problem}"
-                        for problem in _change_problems(change, catalogue))
+        problems.extend(f"catalogue_changes[{index}] {problem}" for problem in _change_problems(change, catalogue))
     if problems:
         problem = "Invalid catalogue: " + "; ".join(problems)
         raise ValueError(problem if path is None else f"{path}: {problem}")

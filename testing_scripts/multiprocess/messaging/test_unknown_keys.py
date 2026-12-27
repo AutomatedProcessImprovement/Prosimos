@@ -40,16 +40,6 @@ def _config_rejected(tmp_path, message, change):
         set_up_organizations(SimulationConfig.from_json(path))
 
 
-def _inline_rejected(tmp_path, message, change):
-    """As _config_rejected, with Shop written inline in simulation.json."""
-    top, organizations = read_configuration(management_settings(tmp_path))
-    change(top, organizations["Shop"])
-    path = tmp_path / "simulation.json"
-    path.write_text(json.dumps({"organizations": [{"name": "Shop", **organizations["Shop"]}], **top}))
-    with pytest.raises(ValueError, match=message):
-        set_up_organizations(SimulationConfig.from_json(path))
-
-
 # simulation.json
 
 def test_the_top_level(tmp_path):
@@ -66,16 +56,6 @@ def test_processes_belong_to_an_organization_not_to_the_top_level(tmp_path):
 
     _config_rejected(tmp_path, r"simulation.json: top level: unknown key 'processes'; allowed: consumer_groups, "
                                r"load_balancing, organizations, seed, start_time$", at_the_top_level)
-
-
-def test_an_organization_entry(tmp_path):
-    # an organization written inline in simulation.json; in its own file, the file's top level (see
-    # test_organization_files.py)
-    def misspelled(top, shop):
-        shop["proceses"] = shop.pop("processes")
-
-    _inline_rejected(tmp_path, r"simulation.json: organizations\[0\]: unknown key 'proceses'; allowed: "
-                               r"catalogue_access, catalogue_changes, catalogues, name, processes$", misspelled)
 
 
 def test_a_process_entry(tmp_path):

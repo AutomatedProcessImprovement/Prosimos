@@ -421,10 +421,10 @@ process and case number recorded for the object's join in the engine, never the 
 
 ## Errors and warnings
 
-Each organization's setup checks its own catalogues, and its errors identify the process and reference by their
-positions in its file (or in its inline entry of the configuration). Check that ids are unique within each catalogue,
-pool sizes are positive integers and access lists name the organization's own processes. Weights must
-name known ids and be nonnegative with a positive total.
+Each organization's setup checks its own catalogues, and its errors name its file and identify the process and
+reference by their positions in it. Check that ids are unique within each catalogue, pool sizes are positive
+integers and access lists name the organization's own processes. Weights must name known ids and be nonnegative
+with a positive total.
 A variable quantity must read a declared case attribute. Names supplied by `with` must not conflict with a case
 attribute, a message copy target or another reference's values.
 

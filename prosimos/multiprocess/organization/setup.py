@@ -7,11 +7,10 @@ from prosimos.multiprocess.organization.catalogue.picks import drawn_catalogues,
 from prosimos.multiprocess.organization.catalogue.timetable import Timetable
 from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings import Organization
-from prosimos.multiprocess.organization.settings_file import (InlineOrganization, OrganizationFile, place_of,
-                                                              read_settings)
+from prosimos.multiprocess.organization.settings_file import OrganizationFile, read_settings
 
 
-def set_up(source: Union[OrganizationFile, InlineOrganization, Organization], start_datetime: datetime,
+def set_up(source: Union[OrganizationFile, Organization], start_datetime: datetime,
            seed: Optional[int] = None, log_writer_for: Optional[Callable[[str], Any]] = None
            ) -> Dict[str, ProsimosEngine]:
     """Reads and checks the organization's settings from where source says they are, and builds its engines from
@@ -24,7 +23,7 @@ def set_up(source: Union[OrganizationFile, InlineOrganization, Organization], st
     repeated = sorted({name for name in names if names.count(name) > 1})
     if repeated:
         raise ValueError(f"Process names must be unique, repeated: {repeated}")
-    checked_catalogue(organization, **place_of(source))
+    checked_catalogue(organization, source.path if isinstance(source, OrganizationFile) else None)
     catalogues = drawn_catalogues(organization, seed)
     timetable = Timetable(organization.catalogue_changes, start_datetime, seed)
     picks = {spec.name: picks_of(spec, seed, catalogues, timetable, organization.name)
