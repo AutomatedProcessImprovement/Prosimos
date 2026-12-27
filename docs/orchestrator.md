@@ -457,7 +457,8 @@ A `Message` has a `type`, `attributes`, and `objects`, set by the publishing pro
 values of the objects the message is about, object id -> {attribute: value}, and is empty by default
 ([messaging.md](messaging.md), "Objects in messages"). The orchestrator stamps it with an `id` (`m1`, `m2`, ...),
 its `source` process and the `time` of the step that published it. Of its content, it reads only the attributes
-the filters of its group's members name ("Filters" below); it never reads or changes `objects`.
+the filters of its group's members name ("Filters" below), and of a quote's lines, those the filters name ("Quotes");
+it never reads or changes `objects`.
 
 - **Consumer groups.** Each process belongs to exactly one group. Every group whose members
   subscribe to a message type gets its own copy of each such message, and only one member of the
@@ -491,8 +492,8 @@ the filters of its group's members name ("Filters" below); it never reads or cha
   from Pärnu to neither warehouse. The orchestrator checks a filter with its own copy of the comparisons of branch
   rules (`orchestrator/filters.py`): `source` is the message's publisher, even when the message has an attribute
   of that name, and a term on an attribute the message lacks fails. A comparison branch rules can't make, e.g. of a
-  text with a number, lets the message through: its engine, which still checks its full condition, decides. A quote
-  is asked of every subscribed member, whatever its filter.
+  text with a number, lets the message through: its engine, which still checks its full condition, decides. For
+  quotes, see "Quotes".
 - **Randomness.** The member order comes from the orchestrator's own random generator, seeded from
   the simulation seed, so choosing a member never changes the engines' own random draws.
 
@@ -532,8 +533,11 @@ Prosimos engine answers and holds its items, is in [messaging.md](messaging.md),
 **One step.** A message from `step()` that carries a quote (`message.quote`) is stamped as usual, and its lines
 get ids of their own (`l1`, `l2`, ...), but it isn't put in the pool. In the same step, the orchestrator:
 
-1. asks each member of the group that subscribes to the quote type, other than the requester, for its slots:
-   `estimate()` answers, per line, when its first, second, ... matching item not promised yet would be ready;
+1. asks each member of the group that subscribes to the quote type, other than the requester, whose filter for the
+   quote type passes for at least one of its lines, for its slots: `estimate()` answers, per line, when its first,
+   second, ... matching item not promised yet would be ready. A line is checked as an engine estimates it: its
+   attributes, with `source` the requester. A member asked gets the whole quote, and its estimate still decides
+   line by line; a member not asked has no item that could match any line, and isn't reserved at;
 2. plans the lines by the slot rule: each line takes the earliest unused slot across the members, and identical
    lines share one slot list, so they take its first, second, ... slot; a line with no slot makes the plan
    impossible. The plan's `ready_by` is when its latest line would be ready, and never before the quote's own time;
@@ -542,7 +546,8 @@ get ids of their own (`l1`, `l2`, ...), but it isn't put in the pool. In the sam
 4. within the limit, books each line at its member (`reserve()`) and publishes the accepted reply; otherwise
    books nothing and publishes the declined one.
 
-Asking, comparing, and booking happen at one moment, so no answer is stale. `load_balancing` plays no part: it
+Asking, comparing, and booking happen at one moment, so no answer is stale. If no member passes, no member is asked
+and the quote is declined, as when no member can serve it. `load_balancing` plays no part: it
 orders the offers of ordinary messages only.
 
 | Reply | Attributes |
@@ -570,11 +575,13 @@ and the quote is locked; every portion, and it is complete.
   replaces the first.
 - **A modify** (a message of the quote's modify type, with its new list) is declined once some portion has moved
   on. Otherwise the lines in both lists, matched by their attributes, stay where they are, at the same member and
-  in the same place of its queue; the added lines get slots by the slot rule; and `ready_by` is the latest of the
+  in the same place of its queue; the added lines get slots by the slot rule, from the members whose filter passes
+  for at least one of them; and `ready_by` is the latest of the
   kept and added lines, checked against the original limit date. Within it, the dropped lines are released, the
   added ones reserved, and the reply is accepted, with the new `ready_by` and `portions`; otherwise nothing
   changes and it is declined, with `earliest`. After a declined quote, a modify is a fresh quote of its list
-  against the original limit date. A modify without a previous quote is declined with a warning.
+  against the original limit date. A modify without a previous quote is declined with a warning. The members
+  holding lines are asked whether their portion moved on, and release dropped lines, whatever their filter.
 - **A cancel** (a message of the cancel type) releases every line at its member (`release()`), unless some
   portion has moved on: then it is too late, and nothing is released. A cancel of a declined, complete, or
   unknown quote does nothing. A cancel gets no reply. A case that ends with an open quote cancels it

@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
-from prosimos.multiprocess.orchestrator.protocol import Line, Message, SimulationEngine, Slots
+from prosimos.multiprocess.orchestrator.filters import line_passes
+from prosimos.multiprocess.orchestrator.protocol import Filter, Line, Message, SimulationEngine, Slots
 
 
 @dataclass
@@ -71,10 +72,12 @@ class QuoteBook:
         # (book key, quote) of each quote a fresh quote of the same requester and type replaced: its promise stands
         self.replaced: List[Tuple[Tuple[str, str, str], TrackedQuote]] = []
 
-    def answer(self, message: Message, members: List[str], engine: Callable[[str], SimulationEngine],
+    def answer(self, message: Message, members: Dict[str, Filter], engine: Callable[[str], SimulationEngine],
                now: datetime, warn: Callable[[str], None]) -> Message:
-        """Asks the members, and if their plan is ready by the limit, the quote's time plus within (or there is no
-        limit), reserves its lines at each member and returns the accepted reply; else the declined reply. A quote
+        """Asks the members (member -> its filter for the quote type, in the order they are asked) whose filter
+        passes for at least one of the quote's lines, and if their plan is ready by the limit, the quote's time plus
+        within (or there is no limit), reserves its lines at each member and returns the accepted reply; else the
+        declined reply. A quote
         without lines is accepted at once, and a second one while the requester's quote of its type is open is
         declined at once, each with a warning; once some of the first has moved on, the second replaces it."""
         quote, key = _replied(message), _key(message)
@@ -87,9 +90,11 @@ class QuoteBook:
         self.outcomes[quote.quote_type]["accepted" if reply.type == quote.accepted else "declined"] += 1
         return reply
 
-    def modify(self, message: Message, members: List[str], engine: Callable[[str], SimulationEngine],
+    def modify(self, message: Message, members: Dict[str, Filter], engine: Callable[[str], SimulationEngine],
                now: datetime, warn: Callable[[str], None]) -> Message:
-        """Changes the requester's open quote to the modify's lines (see _modify), and counts the reply."""
+        """Changes the requester's open quote to the modify's lines (see _modify), and counts the reply. members:
+        as in answer; of them, only those whose filter passes for at least one line asked about are asked, and
+        reserved at."""
         reply = self._modify(message, members, engine, now, warn)
         quote = message.quote
         self.outcomes[quote.quote_type]["modified_" + ("accepted" if reply.type == quote.accepted else "declined")] += 1
@@ -113,7 +118,9 @@ class QuoteBook:
         if tracked.state is not QuoteState.OPEN:
             return _declined(quote, None)
         kept, added = _matched(tracked, quote.lines)
-        plan = plan_lines(added, ask_members(message, members, engine, now)) if added else Plan()
+        # only the added lines are asked about; the members holding kept or dropped lines are reached through them
+        asked = _asked(members, added, message)
+        plan = plan_lines(added, ask_members(message, asked, engine, now)) if added else Plan()
         if plan is None:
             return _declined(quote, None)
         ready_by = _ready_by([*(tracked.lines[line_id].ready for line_id in kept),
@@ -126,7 +133,7 @@ class QuoteBook:
             self.released_at.append(member)
         for line_id in dropped:
             del tracked.lines[line_id]
-        _reserve(tracked, message, added, plan, members, engine, now)
+        _reserve(tracked, message, added, plan, asked, engine, now)
         return _accepted(quote, tracked, ready_by)
 
     def cancel(self, message: Message, engine: Callable[[str], SimulationEngine], now: datetime):
@@ -159,13 +166,14 @@ class QuoteBook:
             warn(f"{message.type} {message.id} from {message.source} has no lines")
             self.quotes[_key(message)] = TrackedQuote(QuoteState.OPEN, limit)
             return _accepted(quote, self.quotes[_key(message)], message.time)
-        plan = plan_lines(lines, ask_members(message, members, engine, now))
+        asked = _asked(members, lines, message)
+        plan = plan_lines(lines, ask_members(message, asked, engine, now))
         ready_by = None if plan is None else _ready_by([time for _, time in plan.lines.values()], message)
         if plan is None or limit is not None and ready_by > limit:
             self.quotes[_key(message)] = TrackedQuote(QuoteState.DECLINED, limit)
             return _declined(quote, ready_by)
         tracked = self.quotes[_key(message)] = TrackedQuote(QuoteState.OPEN, limit)
-        _reserve(tracked, message, lines, plan, members, engine, now)
+        _reserve(tracked, message, lines, plan, asked, engine, now)
         return _accepted(quote, tracked, ready_by)
 
     @staticmethod
@@ -183,6 +191,13 @@ def _moved_state(tracked, engine, now):
     if moved and all(moved):
         return QuoteState.COMPLETE
     return QuoteState.LOCKED if any(moved) else QuoteState.OPEN
+
+
+def _asked(members, lines, message):
+    """The members to ask about lines, in order: those whose filter passes for at least one of them. A member whose
+    filter fails for every line has no item that could match one, so it would answer no slot."""
+    return [member for member, member_filter in members.items()
+            if any(line_passes(member_filter, line, message.source) for line in lines)]
 
 
 def _key(message):

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from prosimos.multiprocess.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
+from prosimos.multiprocess.orchestrator.protocol import Filter, Line, Message, Quote, QuoteKind, Verdict
 from prosimos.multiprocess.orchestrator.quotes import HeldLine, QuoteBook, QuoteState, TrackedQuote
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
@@ -119,7 +119,7 @@ def _book_answers(*shelves):
     for number, line in enumerate(message.quote.lines, 1):
         line.id = f"l{number}"
     book = QuoteBook()
-    book.answer(message, list(engines), engines.get, START, lambda warning: None)
+    book.answer(message, dict.fromkeys(engines, Filter()), engines.get, START, lambda warning: None)
     return book, message
 
 
@@ -144,7 +144,7 @@ def test_each_member_holding_lines_is_asked_with_the_message_that_reserved_them(
     second = _quote(scripted_id("order", 7), "iPhone")
     second.id, second.source, second.time = "m2", "Sales", LATER
 
-    book.answer(second, [], engines.get, LATER, lambda warning: None)
+    book.answer(second, {}, engines.get, LATER, lambda warning: None)
 
     assert [(message.id, now) for message, now in engines["Tartu"].moved_checks] == [("m1", LATER)]
     assert [(message.id, now) for message, now in engines["Tallinn"].moved_checks] == [("m1", LATER)]

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 import pytz
 
-from prosimos.multiprocess.orchestrator.protocol import Line, Message, Quote, QuoteKind, Verdict
+from prosimos.multiprocess.orchestrator.protocol import Filter, Line, Message, Quote, QuoteKind, Verdict
 from prosimos.multiprocess.orchestrator.quotes import QuoteBook, QuoteState
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
@@ -92,7 +92,7 @@ def test_a_cancel_of_a_quote_without_lines_removes_it_with_nothing_to_release():
     asked, canceled = _quote(), _cancel()
     for number, (message, time) in enumerate(((asked, START), (canceled, START + HOUR)), 1):
         message.id, message.source, message.time = f"m{number}", "Sales", time
-    book.answer(asked, ["Tartu"], {"Tartu": tartu}.get, START, lambda warning: None)
+    book.answer(asked, {"Tartu": Filter()}, {"Tartu": tartu}.get, START, lambda warning: None)
 
     book.cancel(canceled, {"Tartu": tartu}.get, START + HOUR)
 
@@ -128,7 +128,7 @@ def _book_with_portions(tartu_moved, tallinn_moved):
     for number, line in enumerate(asked.quote.lines, 1):
         line.id = f"l{number}"
     book = QuoteBook()
-    book.answer(asked, list(engines), engines.get, START, lambda warning: None)
+    book.answer(asked, dict.fromkeys(engines, Filter()), engines.get, START, lambda warning: None)
     return book, engines, canceled
 
 
@@ -153,7 +153,7 @@ def test_a_modify_after_full_delivery_is_declined_and_the_quote_stays_complete()
     changed = modify_message("iPhone")
     changed.id, changed.source, changed.time = "m3", "Sales", START + 2 * HOUR
 
-    reply = book.modify(changed, list(engines), engines.get, START + 2 * HOUR, lambda warning: None)
+    reply = book.modify(changed, dict.fromkeys(engines, Filter()), engines.get, START + 2 * HOUR, lambda warning: None)
 
     assert (reply.type, reply.attributes["earliest"]) == ("QuoteDeclined", None)
     assert book.quotes[("Sales", scripted_id("order", 7), "ItemQuote")].state is QuoteState.COMPLETE
@@ -166,7 +166,7 @@ def test_a_modify_right_after_a_portion_moved_is_declined_and_marks_the_quote(ta
     changed = modify_message("iPhone")
     changed.id, changed.source, changed.time = "m3", "Sales", START + HOUR
 
-    reply = book.modify(changed, list(engines), engines.get, START + HOUR, lambda warning: None)
+    reply = book.modify(changed, dict.fromkeys(engines, Filter()), engines.get, START + HOUR, lambda warning: None)
 
     assert (reply.type, reply.attributes["earliest"]) == ("QuoteDeclined", None)
     assert book.quotes[("Sales", scripted_id("order", 7), "ItemQuote")].state is state

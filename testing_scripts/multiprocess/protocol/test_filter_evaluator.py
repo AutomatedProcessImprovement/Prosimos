@@ -12,8 +12,8 @@ import pytest
 
 from prosimos.branch_condition_rules import BranchConditionRule
 from prosimos.multiprocess.messaging.model import COMPARISONS as PROSIMOS_COMPARISONS
-from prosimos.multiprocess.orchestrator.filters import COMPARISONS, checked_filters, passes
-from prosimos.multiprocess.orchestrator.protocol import Filter, FixedTerm, Message
+from prosimos.multiprocess.orchestrator.filters import COMPARISONS, checked_filters, line_passes, passes
+from prosimos.multiprocess.orchestrator.protocol import Filter, FixedTerm, Line, Message
 
 MISSING = object()
 # 1e19 is above the bound branch rules give "inf" (sys.maxsize)
@@ -77,6 +77,15 @@ def test_source_is_the_publisher_even_when_the_message_has_an_attribute_of_that_
         term = FixedTerm("source", comparison, fixed)
         assert _orchestrator(attributes, "TartuWarehouse", term) == _prosimos(attributes, "TartuWarehouse", term)
     assert _orchestrator(attributes, "TartuWarehouse", FixedTerm("source", "=", "TartuWarehouse"))
+
+
+@pytest.mark.parametrize("attributes", [{"product": "iPad"}, {"product": "iPad", "source": "Billing"}])
+def test_a_quote_line_is_read_as_engines_estimate_it_its_attributes_with_source_the_requester(attributes):
+    # a Prosimos engine matches a line against dict(attributes, source=requester) (messaging/engine/estimate.py)
+    for term in [FixedTerm("product", "=", "iPad"), FixedTerm("product", "!=", "iPad"),
+                 FixedTerm("source", "=", "Sales"), FixedTerm("source", "=", "Billing"), FixedTerm("weight", ">", 1)]:
+        assert line_passes(Filter(((term,),)), Line(attributes), "Sales") == _prosimos(attributes, "Sales", term)
+    assert line_passes(Filter(((FixedTerm("source", "=", "Sales"),),)), Line(attributes), "Sales")
 
 
 def test_a_message_passes_when_it_meets_every_term_of_one_alternative():

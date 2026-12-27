@@ -90,8 +90,9 @@ Of a message it reads its type and its source, for routing, and the attributes n
 it could offer the message to, to check those filters; nothing else of its content. It stamps the message's id,
 source, and time.
 Of a quote it also reads the quote envelope: its kind (quote, modify, or cancel), its quote type, the id of its
-request, its limit, its reply types, and its lines. It stamps each line's id and compares lines with each other only
-to tell identical ones apart. A message's other attributes and its objects pass through unread. The replies it
+request, its limit, its reply types, and its lines. It stamps each line's id, compares lines with each other only
+to tell identical ones apart, and reads the line attributes named in the filters of the members it could ask, to
+check those filters. A message's other attributes and its objects pass through unread. The replies it
 publishes to quotes carry only values of its own: the request, `ready_by`, `portions`, and `earliest`.
 
 It never receives a model, an organization's file or settings, or a catalogue, and it imports nothing outside its

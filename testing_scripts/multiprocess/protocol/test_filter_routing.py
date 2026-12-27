@@ -2,8 +2,7 @@
 A member whose filter a message fails is never offered it (docs/orchestrator.md, "Message routing"). The group's
 policy orders every member first, as without filters, so the random draws stay the same; a member whose filter fails
 is then skipped, as if it had discarded the copy unasked, and no discard is recorded. If no member passes, the copy
-is dropped at once, with the usual warning. Engines still check their full condition, and a quote is asked of every
-subscribed member, whatever its filter.
+is dropped at once, with the usual warning. Engines still check their full condition.
 """
 import random
 from datetime import datetime, timedelta
@@ -13,7 +12,7 @@ import pytz
 
 from prosimos.multiprocess.messaging.model import ConditionTerm, ConsumePoint, MessagingModel
 from prosimos.multiprocess.orchestrator.filters import passes
-from prosimos.multiprocess.orchestrator.protocol import Filter, FixedTerm, Line, Message, Quote, QuoteKind, Verdict
+from prosimos.multiprocess.orchestrator.protocol import Filter, FixedTerm, Message, Verdict
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine, scripted_id
 
@@ -127,19 +126,3 @@ def test_the_orchestrator_reads_only_the_attributes_its_filters_name_and_the_sou
     assert passes(Filter(((FixedTerm("city", "=", "Narva"), FixedTerm("source", "=", "Shop")),)), message)
     assert attributes.read == {"city"}
 
-
-def test_a_quote_is_still_asked_of_a_member_whose_filter_it_fails():
-    sales = ScriptedEngine("Sales")
-    sales.consume("QuoteAccepted", lambda message, now: Verdict.CLAIMED)
-    sales.consume("QuoteDeclined", lambda message, now: Verdict.CLAIMED)
-    sales.at(START, lambda now: [Message("ItemQuote", {"order": scripted_id("order", 7), "city": "Pärnu"},
-                                         quote=Quote(QuoteKind.QUOTE, "ItemQuote", scripted_id("order", 7),
-                                                     [Line({"product": "iPad"})], timedelta(days=3),
-                                                     "QuoteAccepted", "QuoteDeclined"))])
-    tartu = ScriptedEngine("Tartu")
-    tartu.slots("ItemQuote", lambda line, now: [now])
-    tartu.filters["ItemQuote"] = _city_filter("Tartu")
-
-    orchestrate({"Sales": sales, "Tartu": tartu}, {"Sales": ["Sales"], "Warehouses": ["Tartu"]}, 1)
-
-    assert [(message.id, now) for message, now in tartu.estimated] == [("m1", START)]

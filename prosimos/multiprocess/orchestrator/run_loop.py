@@ -125,9 +125,11 @@ def orchestrate(
                 if quote_type not in checked_quote_types:
                     _check_one_group(message, groups)
                     checked_quote_types.add(quote_type)
-                # a quote isn't pooled: the members of its one group are asked at once, never the requester
-                members = [member for group in groups for member in consumer_groups[group]
-                           if quote_type in subscriptions[member] and member != name]
+                # a quote isn't pooled: the members of its one group are asked at once, never the requester; each comes
+                # with its filter, which the quote book checks against the lines it asks about
+                members = {member: subscriptions[member][quote_type] for group in groups
+                           for member in consumer_groups[group]
+                           if quote_type in subscriptions[member] and member != name}
                 if message.quote.kind is QuoteKind.QUOTE:
                     outgoing.append((quote_book.answer(message, members, engines.__getitem__, now, warn), ORCHESTRATOR))
                 elif message.quote.kind is QuoteKind.MODIFY:
