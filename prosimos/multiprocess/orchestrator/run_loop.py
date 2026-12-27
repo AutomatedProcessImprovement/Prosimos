@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from prosimos.multiprocess.orchestrator.consumer_groups import check_no_orchestrator, checked_consumer_groups
+from prosimos.multiprocess.orchestrator.filters import checked_filters, passes
 from prosimos.multiprocess.orchestrator.load_balancing import checked_load_balancing, offer_order
 from prosimos.multiprocess.orchestrator.protocol import (ORCHESTRATOR, EngineReport, Message, QuoteKind,
                                                          SimulationEngine, Verdict)
@@ -71,8 +72,8 @@ def orchestrate(
     consumer_groups = checked_consumer_groups(names, consumer_groups)
     load_balancing = checked_load_balancing(consumer_groups, load_balancing)
     group_of = {member: group for group, members in consumer_groups.items() for member in members}
-    # the types each engine consumes; their filters aren't checked
-    subscriptions = {name: set(engines[name].subscriptions()) for name in names}
+    # process -> message type -> the filter its engine subscribed with
+    subscriptions = {name: checked_filters(name, engines[name].subscriptions()) for name in names}
     routing = {}
     for group in sorted(consumer_groups):
         for message_type in sorted({t for member in consumer_groups[group] for t in subscriptions[member]}):
@@ -158,7 +159,13 @@ def orchestrate(
             message = pooled.message
             recipients = recipients_of(pooled.group, message)
             candidates = [m for m in recipients if m not in pooled.discarded_by]
+            # the policy orders every candidate, so its draws are those of a run without filters; a member whose
+            # filter the message fails is then skipped, as if it had discarded it unasked: no case of its could take
+            # the message, and the copy is never offered to it again
             for member in offer_order(load_balancing.get(pooled.group), candidates, rng):
+                if not passes(subscriptions[member][message.type], message):
+                    pooled.discarded_by.add(member)
+                    continue
                 verdict = engines[member].deliver(message, now)
                 if not isinstance(verdict, Verdict):
                     raise TypeError(f"{member}.deliver() must return a Verdict, got {verdict!r}")

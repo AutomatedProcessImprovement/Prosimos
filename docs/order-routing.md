@@ -67,7 +67,8 @@ flowchart LR
 Billing is a group of its own, so it gets its own copy of every order. The two warehouses share one
 group: each order is offered to both, and the first that accepts it takes it. A Tapa order suits
 both, so which one packs it is a random choice of the orchestrator, fixed by the seed. A Pärnu order
-suits neither: both discard it, and its Sales case waits for a shipment that never comes.
+suits neither: it fails both warehouses' filters, so neither is offered it ([orchestrator.md](orchestrator.md),
+"Message routing"), and its Sales case waits for a shipment that never comes.
 
 The processes belong to two organizations ([orchestrator.md](orchestrator.md), "Organizations"): Shop
 runs Sales, Billing and TartuWarehouse, and Tallinn partner runs TallinnWarehouse. The Warehouses group spans

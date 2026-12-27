@@ -39,6 +39,7 @@ class ScriptedEngine(SimulationEngine):
         self.reserved = []  # (quote message, line ids, time) every reserve() call
         self.released = []  # (quote message, line ids, time) every release() call
         self.report = EngineReport()  # what finish() returns; tests may fill it in
+        self.filters = {}  # message type -> the Filter it subscribes with; Filter() without one
 
     def create(self, kind, label):
         object_id = scripted_id(kind, label)
@@ -62,7 +63,8 @@ class ScriptedEngine(SimulationEngine):
         self._slots[quote_type] = decide
 
     def subscriptions(self):
-        return {message_type: Filter() for message_type in sorted({*self._consumers, *self._slots})}
+        return {message_type: self.filters.get(message_type, Filter())
+                for message_type in sorted({*self._consumers, *self._slots})}
 
     def next_event_time(self):
         return self._agenda[0][0] if self._agenda else None

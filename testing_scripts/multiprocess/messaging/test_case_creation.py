@@ -116,10 +116,12 @@ def test_a_process_with_no_arrivals_runs_only_the_cases_its_messages_start():
 
     report = run_engines({"Sales": sales, "TartuWarehouse": warehouse}, None, 1)
 
-    # one case per Tartu or Tapa order, started when the order was published; the Tallinn order is discarded
+    # one case per Tartu or Tapa order, started when the order was published; the Tallinn order fails the
+    # warehouse's filter, so it is dropped without being offered
     assert log.cases("Pack order") == {0: at("09:10"), 1: at("09:40")}
     assert [message.time for message in report.published if message.type == "Shipment"] == [at("10:10"), at("10:40")]
-    assert [process for _, process, _ in report.discards] == ["TartuWarehouse"]
+    assert report.discards == []
+    assert "OrderPlaced m2 from Sales was discarded by every recipient" in report.warnings
 
 
 def _updates_correlated(tmp_path):

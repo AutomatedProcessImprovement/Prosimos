@@ -57,8 +57,8 @@ protocol asks of it and nothing more: the message types it subscribes to, each w
 event, whether it claims a message offered to it, when it could have each line of a quote ready, and whether a
 portion it reserved has moved on. None of these answers carries case data, log rows, or catalogue values. A filter
 holds only the terms of its process's conditions that compare a message attribute, or the message's source, with a
-fixed value from the process's model; terms about the case stay in the process. The orchestrator doesn't use the
-filters.
+fixed value from the process's model; terms about the case stay in the process. The orchestrator offers a message
+only to members whose filter it passes; each engine still checks its full condition.
 
 A Prosimos engine keeps its own log rows during the run and hands them over in its final report, with its records
 of which cases sent and took each message, the objects its cases created and held, and its stalled cases and
@@ -77,7 +77,8 @@ Two consequences follow:
 ### The orchestrator: `prosimos/multiprocess/orchestrator/`
 
 The orchestrator app: `protocol.py` (the engine interface and the records engines hand over), `run_loop.py` (the
-clock and the routing), `consumer_groups.py`, `load_balancing.py`, and `quotes.py`.
+clock and the routing), `filters.py` (its check of the filters engines subscribe with), `consumer_groups.py`,
+`load_balancing.py`, and `quotes.py`.
 
 It sees:
 
@@ -85,11 +86,13 @@ It sees:
   seed;
 - from each engine: the answers listed above, the messages each step returns, and its final report.
 
-Of a message it reads only its type and its source, for routing; it stamps the message's id, source, and time.
+Of a message it reads its type and its source, for routing, and the attributes named in the filters of the members
+it could offer the message to, to check those filters; nothing else of its content. It stamps the message's id,
+source, and time.
 Of a quote it also reads the quote envelope: its kind (quote, modify, or cancel), its quote type, the id of its
 request, its limit, its reply types, and its lines. It stamps each line's id and compares lines with each other only
-to tell identical ones apart. A message's attributes and objects pass through unread. The replies it publishes to
-quotes carry only values of its own: the request, `ready_by`, `portions`, and `earliest`.
+to tell identical ones apart. A message's other attributes and its objects pass through unread. The replies it
+publishes to quotes carry only values of its own: the request, `ready_by`, `portions`, and `earliest`.
 
 It never receives a model, an organization's file or settings, or a catalogue, and it imports nothing outside its
 own package.

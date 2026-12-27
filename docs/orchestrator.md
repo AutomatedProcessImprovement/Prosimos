@@ -69,7 +69,7 @@ poetry run prosimos start-orchestration --config testing_scripts/assets/order_ro
 the configuration's seed. The command prints a short summary:
 
 ```
-Messages: 37 published, 54 claims, 9 discards, 0 unclaimed
+Messages: 37 published, 54 claims, 0 discards, 0 unclaimed
 Stalled cases:
   Sales: 3 (Sales-2, Sales-6, Sales-7)
 Warnings: none
@@ -401,7 +401,7 @@ strings, which is what `--report_out_path` saves:
 | `published` | every message, as stamped by the orchestrator; its `objects` only when it isn't empty |
 | `copies` | (message id, group) for every copy put in the pool |
 | `claims` | (message id, process, time) for every claim |
-| `discards` | (message id, process, time) for every discard |
+| `discards` | (message id, process, time) for every `DISCARDED` answer; a member its filter skipped gave none |
 | `unclaimed` | (group, message) for the copies still in the pool at the end |
 | `warnings` | Messages with no other subscribers or discarded by all recipients |
 | `stalled` | (process, `StalledCase`) for every case still waiting for a message at the end |
@@ -456,7 +456,8 @@ messages and appears in no `claimers`.
 A `Message` has a `type`, `attributes`, and `objects`, set by the publishing process: `objects` holds the
 values of the objects the message is about, object id -> {attribute: value}, and is empty by default
 ([messaging.md](messaging.md), "Objects in messages"). The orchestrator stamps it with an `id` (`m1`, `m2`, ...),
-its `source` process and the `time` of the step that published it; it never reads or changes `objects`.
+its `source` process and the `time` of the step that published it. Of its content, it reads only the attributes
+the filters of its group's members name ("Filters" below); it never reads or changes `objects`.
 
 - **Consumer groups.** Each process belongs to exactly one group. Every group whose members
   subscribe to a message type gets its own copy of each such message, and only one member of the
@@ -481,6 +482,17 @@ its `source` process and the `time` of the step that published it; it never read
   balancing"), at the step's time, until one claims it. A member is offered copies only of the types it
   subscribes to, and never a copy it discarded before. An engine is offered new copies even when it has no next
   event of its own.
+- **Filters.** Each member subscribes to a type with a filter ("Engine interface"). The group's policy orders all
+  the members a copy could go to, as without filters, so its random draws stay the same; then a member whose filter
+  the message fails is skipped, as if it had discarded the copy unasked: no case of its could take the message, so
+  it is never offered it, nor offered it again, and no discard is recorded. When every member is skipped or
+  discards it, the copy is dropped at once, with the "discarded by every recipient" warning if no other copy of the
+  message was claimed. In Order Routing, an order from Tallinn is offered to TallinnWarehouse only, and an order
+  from Pärnu to neither warehouse. The orchestrator checks a filter with its own copy of the comparisons of branch
+  rules (`orchestrator/filters.py`): `source` is the message's publisher, even when the message has an attribute
+  of that name, and a term on an attribute the message lacks fails. A comparison branch rules can't make, e.g. of a
+  text with a number, lets the message through: its engine, which still checks its full condition, decides. A quote
+  is asked of every subscribed member, whatever its filter.
 - **Randomness.** The member order comes from the orchestrator's own random generator, seeded from
   the simulation seed, so choosing a member never changes the engines' own random draws.
 
@@ -623,7 +635,7 @@ A Prosimos engine builds it from all its `consume` entries of the type, each con
 fixed value: a term against a case attribute, object types included, stays in the process, so an entry without a
 condition, or an alternative without a fixed term, lets every message through (`Filter()`). In Order Routing,
 TartuWarehouse's filter for OrderPlaced is `city = Tartu` or `city = Tapa`, and Sales's for Shipment lets every
-message through. The orchestrator doesn't use the filters.
+message through. The orchestrator offers a message only to members whose filter it passes ("Message routing").
 
 **`next_event_time()`**: the date and time of what the engine will do on its next `step()`, or `None`
 when it has nothing to do right now. `None` doesn't mean finished: cases waiting for a message don't
