@@ -168,7 +168,8 @@ class EngineReport:
     log_rows: List[List[Any]] = field(default_factory=list)
     created_objects: List[CreatedObject] = field(default_factory=list)
     # every object of its organization's catalogues one of its cases held, with each attribute value and the time it
-    # was set, from the start of the run to the engine's last event
+    # was set, from the start of the run to the engine's last event; an object of a catalogue its process may not use
+    # (catalogue_access) has no values
     catalogue_objects: List[CreatedObject] = field(default_factory=list)
     # every object joining one of its cases, in order, the order of each log row's completion and of its start (see
     # JoinedObject), and each object type's link_events (None: every event); link_events is None for an engine that

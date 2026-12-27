@@ -364,6 +364,46 @@ Packaging's file has only the weight, timed at its items received event, which t
  "relationships": []}
 ```
 
+**Joining the process OCEL files.** Each file has only its own process's ends of a message, and both ends carry the
+same `message_id`, so the files join on it. The split and the join are the reader's own step: OCEL tools such as
+pm4py know nothing about messages, and read `message_id` as a plain text attribute. An event with several messages
+lists their ids in one text, so the ids are split first, one row per message. With pandas, in the folder of the
+files:
+
+```python
+import json
+from pathlib import Path
+
+import pandas as pd
+
+ends = pd.DataFrame({"process": path.name.removesuffix(".ocel.json"), "activity": event["type"],
+                     "time": event["time"], **{a["name"]: a["value"] for a in event["attributes"]}}
+                    for path in Path(".").glob("*.ocel.json") for event in json.loads(path.read_text())["events"])
+ends = ends[ends["message"].notna()]  # message events only
+ends = ends.assign(message_id=ends["message_id"].str.split(",")).explode("message_id")
+sent, received = ends[ends["message"] == "sent"], ends[ends["message"] == "received"]
+pairs = sent.merge(received, on="message_id", suffixes=("_sent", "_received"))
+```
+
+Each row of `pairs` is one message from a sending end to a receiving one; a message taken by several cases gives
+one row per receiver. In Order Management, every sent message has its receiver. One of them is the Warehouse's
+ItemPicked `m10`, which Packaging takes hours later, in one items received event with `m11`, `m12`, and `m13`, the
+same customer's other items (`pairs[pairs["message_id"] == "m10"]`, some columns):
+
+```
+message_id                                   m10
+message_type_sent                     ItemPicked
+process_sent                           Warehouse
+activity_sent                        item picked
+time_sent            2023-04-03T09:08:15.458194Z
+process_received                       Packaging
+activity_received                 items received
+time_received        2023-04-03T16:31:36.873550Z
+```
+
+A message with one end only joins nothing: a reply the orchestrator sends to a quote has no sending end in any file,
+and a message no case takes has no receiving end.
+
 **OCEL 2.0 output.** With `ocel_out_path` (`--ocel_out_path` on the command line), the run is also
 written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readable with
 `pm4py.read_ocel2_json`:
