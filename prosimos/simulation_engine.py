@@ -462,6 +462,8 @@ class SimBPMEnv(EngineMessaging):
                 key = (full_event.p_case, full_event.task_id, full_event.completed_datetime)
                 self._rows_at_passes[key] = len(self.row_orders)
             self.row_orders.append(next(self._pass_order))
+            # the row is logged in the step that decides when the task starts: its start's place among the events
+            self.row_start_orders.append(self.row_orders[-1])
 
     def get_csv_row_data(self, full_event: TaskEvent):
         """

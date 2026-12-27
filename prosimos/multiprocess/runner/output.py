@@ -55,7 +55,7 @@ def message_events(records: List[MessageRecord], processes: Dict[str, OcelProces
         for end in [*record.publishers, *record.claimers]:
             if end.at is not None and end.process in processes:
                 events.setdefault((end.process, end.case_id, end.element_id, end.at), MessageEvent(
-                    end.process, end.case_id, end.element_id, end.activity, end.at, end.enabled, end.order))
+                    end.process, end.case_id, end.element_id, end.activity, end.at, end.order))
     return list(events.values())
 
 

@@ -170,10 +170,12 @@ class EngineReport:
     # every object of its organization's catalogues one of its cases held, with each attribute value and the time it
     # was set, from the start of the run to the engine's last event
     catalogue_objects: List[CreatedObject] = field(default_factory=list)
-    # every object joining one of its cases, in order, the order of each log row's event (see JoinedObject), and each
-    # object type's link_events (None: every event); link_events is None for an engine that writes no events
+    # every object joining one of its cases, in order, the order of each log row's completion and of its start (see
+    # JoinedObject), and each object type's link_events (None: every event); link_events is None for an engine that
+    # writes no events
     joined_objects: List[JoinedObject] = field(default_factory=list)
     logged_orders: List[int] = field(default_factory=list)
+    logged_start_orders: List[int] = field(default_factory=list)
     link_events: Optional[Dict[str, Optional[Tuple[str, ...]]]] = None
     # each object type's qualifiers of its event links: (default, element id -> qualifier)
     link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)

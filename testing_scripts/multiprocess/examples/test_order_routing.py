@@ -134,9 +134,11 @@ def test_the_ocel_output_links_each_invoice_and_shipment_to_its_order(tmp_path):
             assert order_of[links["shipment"]] == [(links["packed order"], "ships")]
         elif "received shipment" in links:
             assert order_of[links["received shipment"]] == [(links["order"], "ships")]
+    # a task's start and complete events both count; Place order creates the order, so its start links nothing
     assert linked == {
-        ("Place order", ("order",)): 20, ("Order placed", ("order",)): 20,  # Sales, before its shipment
-        ("Order placed", ("billed order", "invoice")): 20, ("Create invoice", ("billed order", "invoice")): 20,
-        ("Order placed", ("packed order", "shipment")): 17, ("Pack order", ("packed order", "shipment")): 17,
+        ("Place order", ()): 20, ("Place order", ("order",)): 20,  # Sales, before its shipment
+        ("Order placed", ("order",)): 20,
+        ("Order placed", ("billed order", "invoice")): 20, ("Create invoice", ("billed order", "invoice")): 40,
+        ("Order placed", ("packed order", "shipment")): 17, ("Pack order", ("packed order", "shipment")): 34,
         ("Shipped", ("packed order", "shipment")): 17,
-        ("Shipment received", ("order", "received shipment")): 17, ("Close order", ("order", "received shipment")): 17}
+        ("Shipment received", ("order", "received shipment")): 17, ("Close order", ("order", "received shipment")): 34}

@@ -64,8 +64,9 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     if ocel_out_path is not None:
         ocel_processes = {}
         for name in processes:
-            joined, orders, link_events, qualifiers = report.object_links[name]
-            ocel_processes[name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers)
+            joined, orders, link_events, qualifiers, start_orders = report.object_links[name]
+            ocel_processes[name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers,
+                                               tuple(start_orders))
         # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both
         # made is written once
         object_links = {}

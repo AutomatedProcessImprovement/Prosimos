@@ -3,7 +3,7 @@ OCEL 2.0 output (docs/orchestrator.md).
 """
 import json
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -17,7 +17,6 @@ from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.orchestrator_settings import one_organization
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
-ONE_MICROSECOND = timedelta(microseconds=1)
 
 
 def _sales_settings(assets):
@@ -247,7 +246,8 @@ def test_empty_objects_section_writes_the_task_without_relationships(tmp_path):
     ocel_path = tmp_path / "ocel.json"
     run_multiprocess_simulation(SimulationConfig(one_organization([spec]), START, seed=1), ocel_out_path=ocel_path)
     events = json.loads(ocel_path.read_text())["events"]
-    assert [(event["type"], event["relationships"]) for event in events] == [("Take order", []), ("Order placed", [])]
+    assert [(event["type"], event["relationships"]) for event in events] == [
+        ("Take order", []), ("Take order", []), ("Order placed", [])]
 
 
 def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path):
@@ -264,13 +264,15 @@ def test_each_case_links_its_own_order_and_its_repeated_pool_pick_once(tmp_path)
     report = run_multiprocess_simulation(config, ocel_out_path=path)
     ocel = json.loads(path.read_text())
     [customer] = [obj["id"] for obj in ocel["objects"] if obj["type"] == "customer"]
-    for activity in ("Take order", "Order placed"):
+    assert len(report.published) == 2
+    assert all(message.attributes["customer"] == [customer, customer] for message in report.published)
+    links = [[{"objectId": customer, "qualifier": "customer"},
+              {"objectId": message.attributes["order"], "qualifier": "order"}] for message in report.published]
+    # Take order's start and complete events both link what the case holds from its start on
+    for activity, events_per_case in (("Take order", 2), ("Order placed", 1)):
         events = [event for event in ocel["events"] if event["type"] == activity]
-        assert len(report.published) == len(events) == 2
-        for event, message in zip(events, report.published):
-            assert message.attributes["customer"] == [customer, customer]
-            assert event["relationships"] == [{"objectId": customer, "qualifier": "customer"},
-                                              {"objectId": message.attributes["order"], "qualifier": "order"}]
+        assert sorted(json.dumps(event["relationships"]) for event in events) == sorted(
+            json.dumps(case_links) for case_links in links * events_per_case)
 
 
 def test_ocel_declares_created_object_attributes_and_writes_the_creators_timed_values(created_objects_ocel):
@@ -298,9 +300,13 @@ def test_orders_items_and_packages_are_objects_one_per_case(management_run):
     assert not any(obj["id"].startswith("Customer-") for obj in ocel["objects"])
 
 
+def _attributes(event):
+    return {attribute["name"]: attribute["value"] for attribute in event["attributes"]}
+
+
 def _task_events(ocel):
-    """The events of tasks: those performed by a resource."""
-    return [event for event in ocel["events"] if event["attributes"][0]["name"] == "resource"]
+    """The events of tasks: those with a lifecycle."""
+    return [event for event in ocel["events"] if "lifecycle" in _attributes(event)]
 
 
 _TYPES = {"Sales": "order", "Warehouse": "item", "Packaging": "package"}
@@ -314,25 +320,73 @@ def _task_objects(report):
 
 
 def _task_owners(log, ocel):
-    # The activities of the three processes have distinct names. Packaging tasks link items as well as a package.
+    # The activities of the three processes have distinct names. Packaging tasks link items as well as a package,
+    # which "create package" creates: its start doesn't link it yet, so a pair's owner comes from its completion.
     owner_type = {row.activity: _TYPES[row.process] for row in log.itertuples()}
     kinds = {obj["id"]: obj["type"] for obj in ocel["objects"]}
+    owners = {}
     for event in _task_events(ocel):
-        [owner] = [link["objectId"] for link in event["relationships"]
-                   if kinds[link["objectId"]] == owner_type[event["type"]]]
-        yield event, owner
+        if _attributes(event)["lifecycle"] == "complete":
+            [owners[_attributes(event)["instance_id"]]] = [link["objectId"] for link in event["relationships"]
+                                                          if kinds[link["objectId"]] == owner_type[event["type"]]]
+    for event in _task_events(ocel):
+        yield event, owners[_attributes(event)["instance_id"]]
 
 
-def test_there_is_one_event_per_task_linked_to_its_case(management_run):
+def _utc(column):
+    return pd.to_datetime(column, format="ISO8601").dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def test_each_task_writes_a_start_and_a_complete_event_at_its_log_row_s_times_linked_to_its_case(management_run):
     report, log, ocel, _ = management_run
     by_case = _task_objects(report)
-    events = Counter((event["type"], event["time"], event["attributes"][0]["value"], owner)
-                     for event, owner in _task_owners(log, ocel))
-    rows = Counter((row.activity, row.end_time.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"), row.resource,
-                    by_case[row.process, row.case_id]) for row in log.itertuples())
+    owners = [by_case[row.process, row.case_id] for row in log.itertuples()]
+    events = Counter((event["type"], _attributes(event)["lifecycle"], event["time"], _attributes(event)["resource"],
+                      owner) for event, owner in _task_owners(log, ocel))
+    rows = Counter((activity, lifecycle, time, resource, owner)
+                   for lifecycle, column in (("start", "start_time"), ("complete", "end_time"))
+                   for activity, time, resource, owner in zip(log["activity"], _utc(log[column]), log["resource"],
+                                                              owners))
     assert events == rows
     assert [event["id"] for event in ocel["events"]] == [f"e{n}" for n in range(1, len(ocel["events"]) + 1)]
     assert [event["time"] for event in ocel["events"]] == sorted(event["time"] for event in ocel["events"])
+
+
+def test_a_task_s_two_events_share_an_instance_id_of_its_process_case_and_run_and_the_start_comes_first(
+        management_run):
+    report, log, ocel, _ = management_run
+    pairs = {}
+    for number, event in enumerate(_task_events(ocel)):
+        attributes = _attributes(event)
+        assert [attribute["name"] for attribute in event["attributes"]] == ["lifecycle", "instance_id", "resource"]
+        pairs.setdefault(attributes["instance_id"], []).append((attributes["lifecycle"], number, event))
+    assert len(pairs) == len(log)
+    for instance_id, pair in pairs.items():
+        assert [lifecycle for lifecycle, _, _ in pair] == ["start", "complete"]
+        (_, _, start), (_, _, complete) = pair
+        assert (start["type"], _attributes(start)["resource"]) == (complete["type"], _attributes(complete)["resource"])
+    # the runs of a case are numbered from 1 in the order they start
+    case_of = {(process, case_id): f"{process}-{case_id}" for process, case_id in zip(log["process"], log["case_id"])}
+    for prefix in case_of.values():
+        runs = [instance_id for instance_id in pairs if instance_id.rsplit("-", 1)[0] == prefix]
+        assert sorted(int(instance_id.rsplit("-", 1)[1]) for instance_id in runs) == list(range(1, len(runs) + 1))
+        starts = [pairs[f"{prefix}-{run}"][0][2]["time"] for run in range(1, len(runs) + 1)]
+        assert starts == sorted(starts)
+    assert len(case_of) == sum(1 for instance_id in pairs if instance_id.endswith("-1"))
+
+
+def test_an_instant_task_writes_both_events_at_the_same_time_its_start_first(management_run):
+    _, _, ocel, _ = management_run
+
+    # recording a delivery takes no time, and System is there around the clock
+    pairs = {}
+    for number, event in enumerate(ocel["events"]):
+        if event["type"] in ("failed delivery", "package delivered"):
+            pairs.setdefault(_attributes(event)["instance_id"], []).append(
+                (number, event["time"], _attributes(event)["lifecycle"]))
+    assert pairs
+    for (first, start_time, start), (second, complete_time, complete) in pairs.values():
+        assert (start, complete) == ("start", "complete") and first < second and start_time == complete_time
 
 
 def test_object_and_event_types_are_listed_with_their_attributes(management_run):
@@ -347,13 +401,13 @@ def test_object_and_event_types_are_listed_with_their_attributes(management_run)
         "customer": [],
         "product": [{"name": "price", "type": "float"}, {"name": "weight", "type": "float"}],
     }
-    times = [{"name": "start_time", "type": "time"}, {"name": "enable_time", "type": "time"}]
     tasks = {"confirm order", "payment reminder", "pay order", "item out of stock", "reorder item", "pick item",
              "create package", "send package", "failed delivery", "package delivered"}
-    # Message events have times and no resource.
+    # Message events have no attributes.
     assert {t["name"]: t["attributes"] for t in ocel["eventTypes"]} == {
-        **{task: [{"name": "resource", "type": "string"}, *times] for task in tasks},
-        "place order": times, "item ordered": times, "item picked": times, "items received": times}
+        **{task: [{"name": "lifecycle", "type": "string"}, {"name": "instance_id", "type": "string"},
+                  {"name": "resource", "type": "string"}] for task in tasks},
+        "place order": [], "item ordered": [], "item picked": [], "items received": []}
 
 
 def test_pm4py_reads_the_file(management_run):
@@ -362,61 +416,10 @@ def test_pm4py_reads_the_file(management_run):
 
     read = pm4py.read_ocel2_json(str(path))
 
-    assert len(read.events) == len(ocel["events"]) > len(log)
+    assert len(read.events) == len(ocel["events"]) > 2 * len(log)
     assert set(read.objects["ocel:type"]) == {"order", "item", "package", "customer", "product"}
-
-
-# start_time and enable_time: an extension of OCEL, whose events have one time, the completion
-
-def _times(event):
-    """An event's time, start_time and enable_time, as the file writes them."""
-    attributes = {attribute["name"]: attribute["value"] for attribute in event["attributes"]}
-    return event["time"], attributes["start_time"], attributes["enable_time"]
-
-
-def test_every_event_has_the_start_and_enable_time_of_its_log_row(management_run):
-    report, log, ocel, _ = management_run
-
-    def utc(column):
-        return pd.to_datetime(log[column], format="ISO8601").dt.tz_convert("UTC").dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-    by_case = _task_objects(report)
-    owners = [by_case[row.process, row.case_id] for row in log.itertuples()]
-    rows = Counter(zip(log["activity"], log["resource"], owners, utc("end_time"), utc("start_time"), utc("enable_time")))
-    events = Counter((event["type"], event["attributes"][0]["value"], owner, *_times(event))
-                     for event, owner in _task_owners(log, ocel))
-    assert events == rows
-
-
-def test_an_event_is_enabled_before_it_starts_and_starts_before_it_completes(management_run):
-    _, _, ocel, _ = management_run
-
-    times = [tuple(map(datetime.fromisoformat, _times(event))) for event in ocel["events"]]
-    assert all(start <= time for time, start, _ in times)
-    # Prosimos computes a task's start from seconds, so one that starts the moment it is enabled may show an
-    # enable_time 1 µs after its start_time; the file copies the log's values (docs/orchestrator.md, "Output")
-    assert all(enable <= start + ONE_MICROSECOND for _, start, enable in times)
-    assert any(enable < start < time for time, start, enable in times)
-
-
-def test_an_instant_task_has_all_three_times_equal(management_run):
-    _, _, ocel, _ = management_run
-
-    # recording a delivery takes no time, and System is there around the clock
-    instant = [event for event in ocel["events"] if event["type"] in ("failed delivery", "package delivered")]
-    assert instant and all(len(set(_times(event))) == 1 for event in instant)
-
-
-def test_pm4py_reads_start_time_and_enable_time_as_times(management_run):
-    pm4py = pytest.importorskip("pm4py")
-    _, _, ocel, path = management_run
-
-    events = pm4py.read_ocel2_json(str(path)).events
-
-    assert {"start_time", "enable_time"} <= set(events.columns)
-    assert all(str(events[column].dtype) == "datetime64[ns, UTC]" for column in ("start_time", "enable_time"))
-    assert (events["start_time"] <= events["ocel:timestamp"]).all()
-    assert (events["enable_time"] <= events["start_time"] + ONE_MICROSECOND).all()
+    assert {"lifecycle", "instance_id", "resource"} <= set(read.events.columns)
+    assert (read.events["lifecycle"] == "start").sum() == (read.events["lifecycle"] == "complete").sum() == len(log)
 
 
 def test_every_order_management_package_with_items_has_one_weight_the_sum_of_its_items(management_run):

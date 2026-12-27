@@ -339,7 +339,7 @@ def test_each_product_object_appears_once_and_each_pick_item_links_its_item_s_pr
     object_type = {obj["id"]: obj["type"] for obj in ocel["objects"]}
     product_of = {obj["id"]: _attributes(obj)["product"] for obj in ocel["objects"] if obj["type"] == "item"}
     picks = [event for event in ocel["events"] if event["type"] == "pick item"]
-    assert len(picks) == len(product_of)
+    assert len(picks) == 2 * len(product_of)  # each pick's start and complete events
     for event in picks:
         linked = {object_type[link["objectId"]]: link["objectId"] for link in event["relationships"]}
         assert linked == {"item": linked["item"], "product": product_of[linked["item"]]}

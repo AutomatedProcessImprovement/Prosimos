@@ -30,18 +30,15 @@ def _ocel(tmp_path, specs, extra=None):
 
 
 def _of(events, activity, owner=None):
-    """(own object, time, enable_time, linked objects) of each event of the activity."""
-    def attribute(event, name):
-        return next(attribute["value"] for attribute in event["attributes"] if attribute["name"] == name)
-
+    """(own object, time, linked objects) of each event of the activity, which has no attributes."""
     result = []
     for event in events:
         if event["type"] != activity:
             continue
+        assert event["attributes"] == []
         links = event["relationships"]
         own = links[0] if owner is None else next(link for link in links if link["qualifier"] == owner)
-        result.append((own["objectId"], event["time"], attribute(event, "enable_time"),
-                       [link["objectId"] for link in links if link is not own]))
+        result.append((own["objectId"], event["time"], [link["objectId"] for link in links if link is not own]))
     return result
 
 
@@ -66,8 +63,8 @@ def test_a_fan_out_of_3_writes_one_event_with_3_links_and_each_message_start_its
     [order] = [join.object_id for join in report.object_links["Sales"][0] if join.object_type == "order"]
     items = [message.attributes["item"] for message in report.published if message.type == "ItemOrdered"]
     assert len(set(items)) == len(items) == 3
-    assert _of(events, "Items ordered", "order") == [(order, placed, placed, items)]
-    assert _of(events, "Item ordered", "item") == [(item, placed, placed, [order]) for item in items]
+    assert _of(events, "Items ordered", "order") == [(order, placed, items)]
+    assert _of(events, "Item ordered", "item") == [(item, placed, [order]) for item in items]
 
 
 def _verdicts(tmp_path, picking_json=None):
@@ -81,14 +78,12 @@ def _verdicts(tmp_path, picking_json=None):
     return report, order, events
 
 
-def test_a_collect_taking_messages_at_different_moments_writes_one_event_each_enabled_when_the_case_began_waiting(
-        tmp_path):
+def test_a_collect_taking_messages_at_different_moments_writes_one_event_each(tmp_path):
     # the order waits for its 3 items from 09:10; they are picked one after the other, by 10:10, 11:10 and 12:10
     _, order, events = _verdicts(tmp_path)
 
-    waiting = _at(START + timedelta(minutes=10))
     assert _of(events, "All items ready") == [
-        (order, _at(START + timedelta(minutes=10) + number * HOUR), waiting, []) for number in (1, 2, 3)]
+        (order, _at(START + timedelta(minutes=10) + number * HOUR), []) for number in (1, 2, 3)]
 
 
 def test_a_message_taken_on_a_race_branch_that_lost_is_still_written(tmp_path):
@@ -99,10 +94,10 @@ def test_a_message_taken_on_a_race_branch_that_lost_is_still_written(tmp_path):
     ready = [message.time for message in report.published if message.type == "ItemReady"]
     deadline = START + timedelta(days=2, minutes=10)
     assert len(ready) == 3 and ready[1] < deadline < ready[2]
-    assert [(own, time) for own, time, _, _ in _of(events, "All items ready")] == [
+    assert [(own, time) for own, time, _ in _of(events, "All items ready")] == [
         (order, _at(time)) for time in ready[:2]]
     # a race timer's branch goes on 1 µs late
-    assert [(own, time) for own, time, _, _ in _of(events, "Items cancelled")] == [
+    assert [(own, time) for own, time, _ in _of(events, "Items cancelled")] == [
         (order, _at(deadline + timedelta(microseconds=1)))]
     assert not _of(events, "Items shipped")
 
@@ -125,9 +120,8 @@ def test_a_collect_taking_2_waiting_messages_at_once_writes_one_event(tmp_path):
     # Two items arrive before the order waits at 09:10 and a third at 09:30.
     report, events = collected_events(tmp_path, (5, 5, 30))
     [order] = [join.object_id for join in report.object_links["Orders"][0] if join.object_type == "order"]
-    waiting = _at(START.replace(minute=10))
-    assert _of(events, "All items ready") == [(order, waiting, waiting, []),
-                                              (order, _at(START.replace(minute=30)), waiting, [])]
+    assert _of(events, "All items ready") == [(order, _at(START.replace(minute=10)), []),
+                                              (order, _at(START.replace(minute=30)), [])]
 
 
 def test_a_message_end_event_writes_an_event_when_the_case_ends(tmp_path):
@@ -140,9 +134,8 @@ def test_a_message_end_event_writes_an_event_when_the_case_ends(tmp_path):
     shipments = [message for message in report.published if message.type == "Shipment"]
     shipped = _of(events, "Shipped", "shipment")
     assert len(shipped) == len(shipments) > 0
-    assert sorted((time, shipment, order) for shipment, time, _, [order] in shipped) == sorted(
+    assert sorted((time, shipment, order) for shipment, time, [order] in shipped) == sorted(
         (_at(message.time), message.attributes["shipment"], message.attributes["order"]) for message in shipments)
-    assert all(time == enabled for _, time, enabled, _ in shipped)
 
 
 def test_with_capacity_each_resumed_case_writes_its_own_event(tmp_path):
@@ -160,6 +153,6 @@ def test_with_capacity_each_resumed_case_writes_its_own_event(tmp_path):
 
     [truck] = [record for record in report.message_records if record.type == "Truck"]
     orders = {join.case_id: join.object_id for join in report.object_links["Orders"][0] if join.object_type == "order"}
-    assert [(own, time, links) for own, time, _, links in _of(events, "Truck at the dock")] == [
+    assert _of(events, "Truck at the dock") == [
         (orders[claimer.case_id], _at(START.replace(minute=30)), []) for claimer in truck.claimers]
     assert len(truck.claimers) == 2

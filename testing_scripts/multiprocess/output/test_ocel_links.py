@@ -30,16 +30,26 @@ def _linked(event, qualifier):
     return {link["objectId"] for link in event["relationships"][1:] if link["qualifier"] == qualifier}
 
 
+def _attribute(event, name):
+    return next(attribute["value"] for attribute in event["attributes"] if attribute["name"] == name)
+
+
 def test_every_create_package_is_linked_to_exactly_the_items_its_package_collected(management_run, packed_items):
+    # the package is created at the task's completion: its start links only the items
     _, _, ocel, _ = management_run
 
     events = _events(ocel, "create package")
-    assert events
+    pairs = {}
     for event in events:
-        [package] = [link["objectId"] for link in event["relationships"] if link["qualifier"] == "creates"]
-        items = [link["objectId"] for link in event["relationships"] if link["qualifier"] == "item"]
+        pairs.setdefault(_attribute(event, "instance_id"), {})[_attribute(event, "lifecycle")] = event
+    assert pairs and len(events) == 2 * len(pairs)
+    for pair in pairs.values():
+        [package] = [link["objectId"] for link in pair["complete"]["relationships"] if link["qualifier"] == "creates"]
+        items = [link["objectId"] for link in pair["complete"]["relationships"] if link["qualifier"] == "item"]
         assert sorted(items) == sorted(packed_items[package])
-        assert len(event["relationships"]) == 1 + len(items)
+        assert len(pair["complete"]["relationships"]) == 1 + len(items)
+        assert pair["start"]["relationships"] == [link for link in pair["complete"]["relationships"]
+                                                  if link["qualifier"] == "item"]
     assert any(len(event["relationships"]) > 2 for event in events)
 
 
@@ -62,8 +72,7 @@ def test_a_case_still_waiting_at_the_end_writes_an_event_for_the_message_it_took
     assert report.engine_warnings == []
     [claimer] = [claimer for record in report.message_records for claimer in record.claimers]
     assert (claimer.at, claimer.enabled) == (START.replace(minute=20), START.replace(minute=10))
-    assert [event["type"] for event in events if event["attributes"][0]["name"] != "resource"] == [
-        claimer.activity]
+    assert [event["type"] for event in events if event["attributes"] == []] == [claimer.activity]
 
 
 # a process without an objects section: its events are written as with an empty section, linking nothing
@@ -84,8 +93,8 @@ def test_a_process_without_an_objects_section_writes_its_tasks_and_message_event
     report, events = _delivery_ocel(tmp_path, None)
 
     assert [(event["type"], event["time"][5:16], event["relationships"]) for event in events] == [
-        ("Deliver", "01-01T11:00", []), ("Delivered", "01-01T11:00", []),
-        ("Deliver", "01-02T11:00", []), ("Delivered", "01-02T11:00", [])]
+        ("Deliver", "01-01T09:00", []), ("Deliver", "01-01T11:00", []), ("Delivered", "01-01T11:00", []),
+        ("Deliver", "01-02T09:00", []), ("Deliver", "01-02T11:00", []), ("Delivered", "01-02T11:00", [])]
     [publisher] = {publisher for record in report.message_records for publisher in record.publishers
                    if publisher.at == START.replace(hour=11)}
     assert (publisher.activity, publisher.enabled) == ("Delivered", START.replace(hour=11))
@@ -96,3 +105,27 @@ def test_the_events_of_a_process_without_an_objects_section_are_those_of_one_wit
     (tmp_path / "empty").mkdir()
 
     assert _delivery_ocel(tmp_path / "without", None)[1] == _delivery_ocel(tmp_path / "empty", {})[1]
+
+
+# a task's start and complete events each link what the case holds at their own time
+
+def test_an_object_a_task_creates_is_linked_by_its_completion_only_also_when_the_task_takes_no_time(tmp_path):
+    # each case's order is made at its start; Pack (an hour) creates a package, then Stamp (no time) a receipt
+    bpmn, json_path = _model(tmp_path, {"Start": "startEvent", "Pack": "task", "Stamp": "task", "End": "endEvent"},
+                             [("a", "Start", "Pack"), ("b", "Pack", "Stamp"), ("c", "Stamp", "End")],
+                             hours={"Stamp": 0},
+                             objects={"order": {"single": True, "created_by": "Start"},
+                                      "package": {"single": True, "created_by": "Pack"},
+                                      "receipt": {"single": True, "created_by": "Stamp"}})
+    config = SimulationConfig(one_organization([ProcessSpec("Shop", str(bpmn), str(json_path), 1)]), START, 1)
+    report = run_multiprocess_simulation(config, None, ocel_out_path=tmp_path / "log.json")
+    events = json.loads((tmp_path / "log.json").read_text())["events"]
+
+    created = {join.object_type: join.object_id for join in report.object_links["Shop"][0]}
+    assert [(event["type"], _attribute(event, "lifecycle"), event["time"][11:16],
+             [link["objectId"] for link in event["relationships"]]) for event in events] == [
+        ("Pack", "start", "09:00", [created["order"]]),
+        ("Pack", "complete", "10:00", [created["order"], created["package"]]),
+        ("Stamp", "start", "10:00", [created["order"], created["package"]]),
+        ("Stamp", "complete", "10:00", [created["order"], created["package"], created["receipt"]])]
+    assert {_attribute(event, "instance_id") for event in events} == {"Shop-0-1", "Shop-0-2"}

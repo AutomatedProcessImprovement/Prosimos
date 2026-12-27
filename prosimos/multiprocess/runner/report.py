@@ -22,9 +22,10 @@ class SimulationReport(RunReport):
     logged_elements: Dict[str, List[str]] = field(default_factory=dict)
     created_objects: List[CreatedObject] = field(default_factory=list)
     # process -> what its engine reports to link its events to the objects its cases hold, for a Prosimos engine:
-    # (joined objects, the order of each log row's event, each type's link_events, each type's link qualifiers)
+    # (joined objects, the order of each log row's completion, each type's link_events, each type's link qualifiers,
+    # the order of each log row's start)
     object_links: Dict[str, Tuple[List[JoinedObject], List[int], Dict[str, Optional[Tuple[str, ...]]],
-                                  Dict[str, Tuple[str, Dict[str, str]]]]] = field(default_factory=dict)
+                                  Dict[str, Tuple[str, Dict[str, str]]], List[int]]] = field(default_factory=dict)
     # (source object id, target object id, qualifier) of each o2o link the engines' objects made
     o2o_links: List[Tuple[str, str, str]] = field(default_factory=list)
 
@@ -89,7 +90,8 @@ def joined(run: RunReport) -> SimulationReport:
             report.created_objects.append(obj)
         if engine_report.link_events is not None:
             report.object_links[name] = (engine_report.joined_objects, engine_report.logged_orders,
-                                         engine_report.link_events, engine_report.link_qualifiers)
+                                         engine_report.link_events, engine_report.link_qualifiers,
+                                         engine_report.logged_start_orders)
         report.o2o_links.extend(engine_report.o2o_links)
         report.logged_elements[name] = engine_report.logged_elements
         for side in engine_report.published:

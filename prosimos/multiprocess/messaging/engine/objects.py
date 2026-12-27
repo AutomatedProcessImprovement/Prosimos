@@ -76,6 +76,8 @@ class ObjectCreation:
         # an event links the objects joined at its time only if they joined at its pass or before
         self.row_orders = []
         self.pass_orders = {}
+        # the pass order of each log row's start: the order the row took when it was logged, before its completion's
+        self.row_start_orders = []
         self._rows_at_passes = {}  # (case, task, completion) -> its log row, whose order its pass gives
         self._reference_picks = tuple(getattr(self.sim_setup, "reference_picks", ()))
         self._catalogue_types = frozenset(getattr(self.sim_setup, "catalogue_types", ()))

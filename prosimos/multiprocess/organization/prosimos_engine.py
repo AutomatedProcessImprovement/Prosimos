@@ -265,7 +265,8 @@ class ProsimosEngine(SimulationEngine):
         env = self._env
         joined = [JoinedObject(join.case_id, join.object_type, join.id, join.element_id, join.at,
                                join.order) for join in env.object_joins]
-        return {"joined_objects": joined, "logged_orders": list(env.row_orders), "link_events": dict(env.link_events),
+        return {"joined_objects": joined, "logged_orders": list(env.row_orders),
+                "logged_start_orders": list(env.row_start_orders), "link_events": dict(env.link_events),
                 "link_qualifiers": dict(env.link_qualifiers), "o2o_links": list(env.o2o_links)}
 
     def _attached_records(self):

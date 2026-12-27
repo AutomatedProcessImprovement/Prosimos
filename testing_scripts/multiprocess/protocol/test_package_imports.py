@@ -289,13 +289,13 @@ def test_an_ocel_file_is_written_from_records_with_nothing_else_of_prosimos_load
         join = JoinedObject(0, "order", "Shop-order-4f5d0ddc", "Take_Order", at, 0)
         rows = [("Shop", {{"case_id": "0", "activity": "Take order", "resource": "Clerk", "start_time": at,
                            "enable_time": at, "end_time": at}})]
-        write_ocel({str(path)!r}, {{"Shop": OcelProcess(joins=(join,), row_orders=(0,))}}, rows,
+        write_ocel({str(path)!r}, {{"Shop": OcelProcess(joins=(join,), row_orders=(0,), row_start_orders=(0,))}}, rows,
                    created_objects=[("order", "Shop-order-4f5d0ddc", [])])
         with open({str(path)!r}) as f:
             ocel = json.load(f)
         print([relationship["objectId"] for event in ocel["events"] for relationship in event["relationships"]])
     """)
-    assert lines == ["['Shop-order-4f5d0ddc']"]
+    assert lines == ["['Shop-order-4f5d0ddc', 'Shop-order-4f5d0ddc']"]
     assert [name for name in loaded if _outside(name, OCEL)] == []
 
 

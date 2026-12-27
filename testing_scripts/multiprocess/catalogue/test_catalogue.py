@@ -82,7 +82,8 @@ def test_place_and_confirm_order_link_their_customer_and_pay_order_does_not(orde
             linked[event["type"]] += 1
         elif event["type"] == "pay order":
             assert customers_of(event) == []
-    assert linked == {"place order": 100, "confirm order": 100}
+    # place order is a message event; confirm order, a task, writes a start and a complete event
+    assert linked == {"place order": 100, "confirm order": 200}
 
 
 def test_pm4py_reads_the_customers(order_management):
@@ -93,7 +94,7 @@ def test_pm4py_reads_the_customers(order_management):
 
     assert (read.objects["ocel:type"] == "customer").sum() == 15
     assert (read.o2o["ocel:qualifier"] == "places").sum() == 100
-    assert (read.relations["ocel:qualifier"] == "customer").sum() == 200
+    assert (read.relations["ocel:qualifier"] == "customer").sum() == 300
 
 
 # organizations: the processes of one organization share its catalogues
