@@ -180,7 +180,9 @@ Objects are linked to each other when one joins a case (`o2o`): each customer **
 and **is a** product (`"o2o": {"product": {"qualifier": "is a"}, "order": {"qualifier": "part of"}}` on the item),
 and each package **contains** its items (`"o2o": {"item": {"qualifier": "contains"}}` on the package).
 
-The three processes form one organization, Shop, whose two catalogues they share. Customers have no events of
+The three processes form one organization, Shop, whose two catalogues they share. Shop's catalogues, their
+changes, and its processes are in its own file, `shop.json`, which `simulation.json` names next to the seed and the
+start time. Customers have no events of
 their own, so they come from a catalogue: 15 customers, c1 to c15, without attributes. Outside Shop, in the log,
 the messages, and the OCEL file, their ids carry the organization and the catalogue, `Shop-customer-c1` to
 `Shop-customer-c15`, and the products' ids likewise, e.g. `Shop-product-Kindle` ([catalogue.md](catalogue.md),

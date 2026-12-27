@@ -20,8 +20,8 @@ from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.catalogue.test_catalogue import management
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG as MANAGEMENT, order_management_config
-from testing_scripts.multiprocess.orchestrator_settings import (one_organization, processes_of, set_up_organizations,
-                                                                settings_of, short)
+from testing_scripts.multiprocess.orchestrator_settings import (inline_organizations, one_organization, processes_of,
+                                                                set_up_organizations, settings_of, short)
 
 ASSETS = Path("testing_scripts/assets")
 LOANS = (str(ASSETS / "LoanApp_sequential_9-5.bpmn"), str(ASSETS / "LoanApp_arrival_fix_10.json"))  # no case attributes
@@ -245,7 +245,7 @@ def test_bringing_attributes_doesnt_change_what_is_picked_or_the_rest_of_the_log
 # load errors
 
 CUSTOMER = {"catalogue": "customer"}
-OM = json.loads(Path(MANAGEMENT).read_text())
+OM = inline_organizations(MANAGEMENT)
 CUSTOMERS, PRODUCTS_LIST = (OM["organizations"][0]["catalogues"][name] for name in ("customer", "product"))
 
 

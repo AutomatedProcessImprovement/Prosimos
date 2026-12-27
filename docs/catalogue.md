@@ -80,7 +80,7 @@ The catalogue's name (`customer` above) is the objects' OCEL type.
 
 ### List
 
-From `testing_scripts/assets/order_management/simulation.json`
+From `testing_scripts/assets/order_management/shop.json`
 
 ```json
 {
@@ -133,7 +133,7 @@ the same shape: a list, or a plain id for a single type. It must be a non-empty 
 It is for roles, such as an origin and a destination picked from one catalogue, or the product added to the
 others. With these references, a case gets its products and, separately, the one added to them:
 
-From `testing_scripts/assets/stock_reservation/simulation.json`
+From `testing_scripts/assets/stock_reservation/shop.json`
 
 ```json
 [
@@ -212,7 +212,7 @@ A reference's `with` maps case attribute names to values from that reference's p
 a plain attribute name copies one value. A function computes a sum, count, minimum, or maximum over the
 picked objects, including repeated picks.
 
-From `testing_scripts/assets/order_management/simulation.json`
+From `testing_scripts/assets/order_management/shop.json`
 
 ```json
 {
@@ -264,7 +264,7 @@ prevent processes from exchanging object ids and values in messages.
 Catalogue values can change during the run: prices rise, a product goes on sale. An organization's
 `catalogue_changes`, next to its catalogues, change its catalogues' attributes on the clock:
 
-From `testing_scripts/assets/order_management/simulation.json`
+From `testing_scripts/assets/order_management/shop.json`
 
 ```json
 [
@@ -323,74 +323,79 @@ value.
 The Order Management example ([order-management.md](order-management.md)) is one organization, Shop, with 15
 customers and 20 products in its catalogues: Sales picks a customer uniformly for each order and its products, one
 per item, and the Warehouse looks up each item's product, which the order names in its message. The products'
-prices rise by 3% every 60 days. This is its full configuration,
-`testing_scripts/assets/order_management/simulation.json`:
+prices rise by 3% every 60 days. Its configuration, `testing_scripts/assets/order_management/simulation.json`,
+names Shop's file:
 
 ```json
 {
   "organizations": [
-    {
-      "name": "Shop",
-      "catalogues": {
-        "customer": [
-          {"id": "c1"}, {"id": "c2"}, {"id": "c3"}, {"id": "c4"}, {"id": "c5"},
-          {"id": "c6"}, {"id": "c7"}, {"id": "c8"}, {"id": "c9"}, {"id": "c10"},
-          {"id": "c11"}, {"id": "c12"}, {"id": "c13"}, {"id": "c14"}, {"id": "c15"}
-        ],
-        "product": [
-          {"id": "iPhone X", "attributes": {"weight": 0.172, "price": 699}},
-          {"id": "iPhone 8", "attributes": {"weight": 0.21, "price": 529}},
-          {"id": "Fire Stick", "attributes": {"weight": 0.2, "price": 39.99}},
-          {"id": "iPad Air", "attributes": {"weight": 0.44, "price": 476}},
-          {"id": "Fire Stick 4K", "attributes": {"weight": 0.28, "price": 89.99}},
-          {"id": "iPad Pro", "attributes": {"weight": 0.483, "price": 1099}},
-          {"id": "Echo Plus", "attributes": {"weight": 1.28, "price": 149.99}},
-          {"id": "Kindle Paperwhite", "attributes": {"weight": 0.495, "price": 129}},
-          {"id": "Echo Show 8", "attributes": {"weight": 0.98, "price": 129.99}},
-          {"id": "MacBook Pro", "attributes": {"weight": 1.37, "price": 2500}},
-          {"id": "iPad mini", "attributes": {"weight": 0.28, "price": 449}},
-          {"id": "Echo Studio", "attributes": {"weight": 1.48, "price": 199.99}},
-          {"id": "Echo Dot", "attributes": {"weight": 0.38, "price": 29.99}},
-          {"id": "iPhone 11 Pro", "attributes": {"weight": 0.188, "price": 1149}},
-          {"id": "MacBook Air", "attributes": {"weight": 1.25, "price": 2200}},
-          {"id": "Echo Show 5", "attributes": {"weight": 0.88, "price": 89.99}},
-          {"id": "Echo", "attributes": {"weight": 0.78, "price": 99.99}},
-          {"id": "iPad", "attributes": {"weight": 0.483, "price": 495}},
-          {"id": "Kindle", "attributes": {"weight": 0.483, "price": 79.99}},
-          {"id": "iPhone 11", "attributes": {"weight": 0.166, "price": 799}}
-        ]
-      },
-      "catalogue_changes": [
-        {"catalogue": "product", "attribute": "price", "every": {"days": 60}, "multiply": 1.03, "round": 2}
-      ],
-      "processes": [
-        {
-          "name": "Sales",
-          "bpmn_path": "sales.bpmn",
-          "json_path": "sales.json",
-          "arrivals": 2000,
-          "references": [
-            {"catalogue": "customer", "pick": "uniform"},
-            {"catalogue": "product", "pick": "uniform", "quantity": {"case_attribute": "item_count"},
-             "with": {"price": {"sum": "price", "initial": 5.00}}}
-          ]
-        },
-        {
-          "name": "Warehouse",
-          "bpmn_path": "warehouse.bpmn",
-          "json_path": "warehouse.json"
-        },
-        {
-          "name": "Packaging",
-          "bpmn_path": "packaging.bpmn",
-          "json_path": "packaging.json",
-          "arrivals": 1450
-        }
-      ]
-    }
+    {"name": "Shop", "file": "shop.json"}
   ],
   "seed": 1,
   "start_time": "2023-04-03T06:00:00+00:00"
+}
+```
+
+Shop's file, `shop.json`, next to it, holds its catalogues, their changes, and its processes:
+
+```json
+{
+  "catalogues": {
+    "customer": [
+      {"id": "c1"}, {"id": "c2"}, {"id": "c3"}, {"id": "c4"}, {"id": "c5"},
+      {"id": "c6"}, {"id": "c7"}, {"id": "c8"}, {"id": "c9"}, {"id": "c10"},
+      {"id": "c11"}, {"id": "c12"}, {"id": "c13"}, {"id": "c14"}, {"id": "c15"}
+    ],
+    "product": [
+      {"id": "iPhone X", "attributes": {"weight": 0.172, "price": 699}},
+      {"id": "iPhone 8", "attributes": {"weight": 0.21, "price": 529}},
+      {"id": "Fire Stick", "attributes": {"weight": 0.2, "price": 39.99}},
+      {"id": "iPad Air", "attributes": {"weight": 0.44, "price": 476}},
+      {"id": "Fire Stick 4K", "attributes": {"weight": 0.28, "price": 89.99}},
+      {"id": "iPad Pro", "attributes": {"weight": 0.483, "price": 1099}},
+      {"id": "Echo Plus", "attributes": {"weight": 1.28, "price": 149.99}},
+      {"id": "Kindle Paperwhite", "attributes": {"weight": 0.495, "price": 129}},
+      {"id": "Echo Show 8", "attributes": {"weight": 0.98, "price": 129.99}},
+      {"id": "MacBook Pro", "attributes": {"weight": 1.37, "price": 2500}},
+      {"id": "iPad mini", "attributes": {"weight": 0.28, "price": 449}},
+      {"id": "Echo Studio", "attributes": {"weight": 1.48, "price": 199.99}},
+      {"id": "Echo Dot", "attributes": {"weight": 0.38, "price": 29.99}},
+      {"id": "iPhone 11 Pro", "attributes": {"weight": 0.188, "price": 1149}},
+      {"id": "MacBook Air", "attributes": {"weight": 1.25, "price": 2200}},
+      {"id": "Echo Show 5", "attributes": {"weight": 0.88, "price": 89.99}},
+      {"id": "Echo", "attributes": {"weight": 0.78, "price": 99.99}},
+      {"id": "iPad", "attributes": {"weight": 0.483, "price": 495}},
+      {"id": "Kindle", "attributes": {"weight": 0.483, "price": 79.99}},
+      {"id": "iPhone 11", "attributes": {"weight": 0.166, "price": 799}}
+    ]
+  },
+  "catalogue_changes": [
+    {"catalogue": "product", "attribute": "price", "every": {"days": 60}, "multiply": 1.03, "round": 2}
+  ],
+  "processes": [
+    {
+      "name": "Sales",
+      "bpmn_path": "sales.bpmn",
+      "json_path": "sales.json",
+      "arrivals": 2000,
+      "references": [
+        {"catalogue": "customer", "pick": "uniform"},
+        {"catalogue": "product", "pick": "uniform", "quantity": {"case_attribute": "item_count"},
+         "with": {"price": {"sum": "price", "initial": 5.00}}}
+      ]
+    },
+    {
+      "name": "Warehouse",
+      "bpmn_path": "warehouse.bpmn",
+      "json_path": "warehouse.json"
+    },
+    {
+      "name": "Packaging",
+      "bpmn_path": "packaging.bpmn",
+      "json_path": "packaging.json",
+      "arrivals": 1450
+    }
+  ]
 }
 ```
 

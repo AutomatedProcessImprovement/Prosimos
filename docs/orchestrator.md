@@ -12,7 +12,7 @@ There are three examples: the [Order Routing example](order-routing.md), with or
 
 ## Quick start
 
-A configuration file lists the organizations, each with its processes, the shared start time and,
+A configuration file lists the organizations, each by its name and its own file, the shared start time and,
 optionally, a seed and the consumer groups. This is the [Order Routing example](order-routing.md)'s,
 `testing_scripts/assets/order_routing/simulation.json`: Sales's orders are billed by Billing and
 packed by one of two warehouses, which are started by those orders, so they have no `arrivals`:
@@ -20,16 +20,8 @@ packed by one of two warehouses, which are started by those orders, so they have
 ```json
 {
   "organizations": [
-    {"name": "Shop",
-     "processes": [
-       {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 20},
-       {"name": "Billing", "bpmn_path": "billing.bpmn", "json_path": "billing.json"},
-       {"name": "TartuWarehouse", "bpmn_path": "tartu_warehouse.bpmn", "json_path": "tartu_warehouse.json"}
-     ]},
-    {"name": "Tallinn partner",
-     "processes": [
-       {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json"}
-     ]}
+    {"name": "Shop", "file": "shop.json"},
+    {"name": "Tallinn partner", "file": "tallinn_partner.json"}
   ],
   "seed": 1,
   "start_time": "2024-01-01T09:00:00+00:00",
@@ -38,6 +30,29 @@ packed by one of two warehouses, which are started by those orders, so they have
     "Billing": ["Billing"],
     "Warehouses": ["TartuWarehouse", "TallinnWarehouse"]
   }
+}
+```
+
+Each organization's file, next to it, lists its processes, with the model paths relative to that file. Shop's,
+`shop.json`:
+
+```json
+{
+  "processes": [
+    {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 20},
+    {"name": "Billing", "bpmn_path": "billing.bpmn", "json_path": "billing.json"},
+    {"name": "TartuWarehouse", "bpmn_path": "tartu_warehouse.bpmn", "json_path": "tartu_warehouse.json"}
+  ]
+}
+```
+
+and the Tallinn partner's, `tallinn_partner.json`:
+
+```json
+{
+  "processes": [
+    {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json"}
+  ]
 }
 ```
 

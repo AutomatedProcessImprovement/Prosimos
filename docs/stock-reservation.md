@@ -3,7 +3,8 @@
 An example of quotes: Sales asks for the products of each order, and the orchestrator promises them, from items the
 two warehouses have on the shelf or are making, within the order's own patience, or declines. The warehouses hold
 the items they promised and ship each order's portion as one message. The models are in
-`testing_scripts/assets/stock_reservation/`; the test of the base run is
+`testing_scripts/assets/stock_reservation/`, with the configuration, `simulation.json`, and Shop's file,
+`shop.json`, which holds its product catalogue and its three processes; the test of the base run is
 `testing_scripts/multiprocess/examples/test_stock_reservation.py`, and the scenarios and variants, each a few settings
 changed, are in `test_stock_reservation_scenarios.py` and `test_stock_reservation_variants.py` next to it.
 

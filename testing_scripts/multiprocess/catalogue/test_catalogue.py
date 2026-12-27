@@ -16,7 +16,7 @@ from prosimos.multiprocess.organization.setup import set_up
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.examples.test_order_management import CONFIG, order_management_config
-from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
+from testing_scripts.multiprocess.orchestrator_settings import inline_organizations, set_up_organizations, settings_of
 
 START = pytz.utc.localize(datetime(2024, 1, 1, 9))
 
@@ -134,14 +134,12 @@ def test_two_processes_of_one_organization_pick_from_its_one_catalogue(tmp_path)
 
 def management(tmp_path, catalogues=None, references=None, **changes):
     """Order Management with optional replacements for Shop's catalogues and process references."""
-    source = Path(CONFIG).resolve()
-    data = json.loads(source.read_text())
+    data = inline_organizations(CONFIG)
     data.update(changes)
     if catalogues is not None:
         data["organizations"][0]["catalogues"] = catalogues
         data["organizations"][0].pop("catalogue_changes", None)
-    for process in data["organizations"][0]["processes"]:  # the paths are relative to the configuration's folder
-        process["bpmn_path"], process["json_path"] = (str(source.parent / process[key]) for key in ("bpmn_path", "json_path"))
+    for process in data["organizations"][0]["processes"]:
         if references is not None:
             process.pop("references", None)
             if process["name"] in references:

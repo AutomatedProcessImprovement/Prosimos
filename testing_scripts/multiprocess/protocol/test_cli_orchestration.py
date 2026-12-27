@@ -72,10 +72,13 @@ def test_without_output_paths_the_command_only_prints_the_summary(tmp_path):
 
 
 def test_the_quick_start_runs_as_written(tmp_path):
-    # docs/orchestrator.md shows the Order Routing example's configuration, the command that runs it and what it prints
+    # docs/orchestrator.md shows the Order Routing example's configuration and its organizations' files, the command
+    # that runs it and what it prints
     quick_start = Path("docs/orchestrator.md").read_text(encoding="utf-8").split("## Quick start")[1].split("\n## ")[0]
-    config, command, summary = re.findall(r"```(?:json)?\n(.*?)```", quick_start, re.DOTALL)[:3]
+    config, shop, partner, command, summary = re.findall(r"```(?:json)?\n(.*?)```", quick_start, re.DOTALL)[:5]
     assert config == _text(Path(CONFIG))
+    assert (shop, partner) == (_text(Path(CONFIG).with_name("shop.json")),
+                               _text(Path(CONFIG).with_name("tallinn_partner.json")))
 
     words = shlex.split(command.replace("\\\n", ""))
     assert words[:3] == ["poetry", "run", "prosimos"] and words[words.index("--config") + 1] == CONFIG

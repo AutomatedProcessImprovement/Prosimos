@@ -5,13 +5,13 @@ orchestrator raises as the run starts, only.
 """
 import json
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 import pytz
 
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
+from testing_scripts.multiprocess.orchestrator_settings import inline_organizations
 from testing_scripts.multiprocess.scripted_engine import ScriptedEngine
 
 ORDER_ROUTING = "testing_scripts/assets/order_routing/simulation.json"
@@ -21,13 +21,7 @@ WAREHOUSES = ["Tartu", "Riga", "Tallinn"]
 
 def _from_file(tmp_path, load_balancing):
     """The Order Routing example's configuration with load_balancing added, read from a file."""
-    with open(ORDER_ROUTING) as file:
-        data = json.load(file)
-    folder = Path(ORDER_ROUTING).resolve().parent
-    for organization in data["organizations"]:
-        for process in organization["processes"]:
-            process["bpmn_path"], process["json_path"] = (str(folder / process[key]) for key in ("bpmn_path",
-                                                                                               "json_path"))
+    data = inline_organizations(ORDER_ROUTING)
     data["load_balancing"] = load_balancing
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps(data))

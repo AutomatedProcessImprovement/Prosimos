@@ -5,8 +5,8 @@ exchange messages through the orchestrator ([orchestrator.md](orchestrator.md)):
 Sales are billed and routed to two competing warehouses, one of them a partner's; the one that takes an
 order packs and ships it, and Sales closes it. All four processes are real
 Prosimos models in `testing_scripts/assets/order_routing/`, run from one configuration file,
-`simulation.json` (checked by
-`testing_scripts/multiprocess/examples/test_order_routing.py`).
+`simulation.json`, with each organization's processes in its own file, `shop.json` and `tallinn_partner.json`
+(checked by `testing_scripts/multiprocess/examples/test_order_routing.py`).
 
 A larger example, with orders, items and packages, is the [Order Management example](order-management.md).
 

@@ -30,12 +30,12 @@ def at(clock):
 
 def run(tmp_path, change, seed=1, model=None):
     """The report and log rows of the example with its settings changed: change(settings) changes the files'
-    contents, by name (simulation, sales, tartu_warehouse, tallinn_warehouse), after the defaults; model, if given,
-    changes the text of sales.bpmn."""
+    contents, by name (simulation, shop, sales, tartu_warehouse, tallinn_warehouse), after the defaults; model, if
+    given, changes the text of sales.bpmn."""
     folder = tmp_path / "stock_reservation"
     shutil.copytree(EXAMPLE, folder)
     settings = {name: json.loads((folder / f"{name}.json").read_text())
-                for name in ("simulation", "sales", "tartu_warehouse", "tallinn_warehouse")}
+                for name in ("simulation", "shop", "sales", "tartu_warehouse", "tallinn_warehouse")}
     _defaults(settings)
     change(settings)
     settings["simulation"]["seed"] = seed
@@ -59,7 +59,7 @@ def _defaults(settings):
 
 
 def _process(settings, name):
-    return next(spec for spec in settings["simulation"]["organizations"][0]["processes"] if spec["name"] == name)
+    return next(spec for spec in settings["shop"]["processes"] if spec["name"] == name)
 
 
 def orders(settings, count, product, items=1):

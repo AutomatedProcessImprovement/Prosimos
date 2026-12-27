@@ -18,7 +18,8 @@ from cli.diff_res_bpsim import cli
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.run import run_multiprocess_simulation
 from testing_scripts.multiprocess.orchestrator_settings import settings_of, short
-CONFIG = "testing_scripts/assets/order_management/simulation.json"  # 2,000 orders, 1,450 packing rounds; seed 1
+CONFIG = "testing_scripts/assets/order_management/simulation.json"  # seed 1
+SHOP = "testing_scripts/assets/order_management/shop.json"  # 2,000 orders, 1,450 packing rounds
 ORDERS = 100
 # enough rounds to pack every item: restocked items are picked up to a week after the last order
 ROUNDS = 100
@@ -208,9 +209,9 @@ def test_an_item_weighs_what_its_product_weighs_and_a_package_the_sum_of_its_ite
 
 def test_product_weights_are_written_only_in_the_catalogue():
     folder = Path(CONFIG).parent
-    products = [product["id"] for product in json.loads(Path(CONFIG).read_text())["organizations"][0]["catalogues"]["product"]]
+    products = [product["id"] for product in json.loads(Path(SHOP).read_text())["catalogues"]["product"]]
     for settings in folder.glob("*.json"):
-        if settings.name != "simulation.json":
+        if settings.name not in ("simulation.json", "shop.json"):
             assert not any(product in settings.read_text() for product in products), settings.name
 
 
@@ -242,7 +243,7 @@ def test_only_warehouse_events_link_a_product_and_only_place_and_confirm_order_l
 # ProductOrdered; the Warehouse's item copies it, with the product's weight and price from the catalogue
 
 PRODUCT_PRICE = {product["id"]: product["attributes"]["price"]
-                 for product in json.loads(Path(CONFIG).read_text())["organizations"][0]["catalogues"]["product"]}
+                 for product in json.loads(Path(SHOP).read_text())["catalogues"]["product"]}
 START = datetime.fromisoformat(json.loads(Path(CONFIG).read_text())["start_time"])
 # inflation: every product's price rises by 3% every 60 days from the start of the run, rounded to cents
 RISE_EVERY = timedelta(days=60)
@@ -455,17 +456,17 @@ def test_the_same_seed_gives_the_same_run(tmp_path):
 
 
 def test_the_same_seed_gives_the_same_run_through_start_orchestration(tmp_path):
-    # the committed configuration has 2,000 orders; this copy has 100, with the models' absolute paths
-    with open(CONFIG) as file:
-        settings = json.load(file)
-    folder = Path(CONFIG).parent.resolve()
-    for process in settings["organizations"][0]["processes"]:
+    # the committed Shop has 2,000 orders; this copy has 100, with the models' absolute paths
+    shop = json.loads(Path(SHOP).read_text())
+    folder = Path(SHOP).parent.resolve()
+    for process in shop["processes"]:
         process["bpmn_path"] = str(folder / process["bpmn_path"])
         process["json_path"] = str(folder / process["json_path"])
         if process["name"] in ("Sales", "Packaging"):
             process["arrivals"] = ORDERS if process["name"] == "Sales" else ROUNDS
+    (tmp_path / "shop.json").write_text(json.dumps(shop))
     config_path = tmp_path / "simulation.json"
-    config_path.write_text(json.dumps(settings))
+    config_path.write_text(Path(CONFIG).read_text())
 
     for name in ("first", "second"):
         result = CliRunner().invoke(cli, ["start-orchestration", "--config", str(config_path),

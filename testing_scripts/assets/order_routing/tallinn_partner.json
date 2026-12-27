@@ -1,0 +1,5 @@
+{
+  "processes": [
+    {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json"}
+  ]
+}

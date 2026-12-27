@@ -55,3 +55,24 @@ def short(object_id):
     fails if the id doesn't carry an organization and a catalogue."""
     organization, catalogue, short_id = object_id.split("-", 2)
     return short_id
+
+
+def inline_organizations(path):
+    """The contents of the configuration at path with each organization's file put in its entry, the inline form,
+    and the model paths absolute, so tests can change an example's organizations and write the configuration
+    anywhere."""
+    path = Path(path).resolve()
+    data = json.loads(path.read_text())
+    organizations = []
+    for entry in data["organizations"]:
+        if "file" in entry:
+            file = path.parent / entry["file"]
+            entry = {"name": entry["name"], **json.loads(file.read_text())}
+        else:
+            file = path
+        for process in entry.get("processes", []):
+            for key in ("bpmn_path", "json_path"):
+                process[key] = str(file.parent / process[key])
+        organizations.append(entry)
+    data["organizations"] = organizations
+    return data

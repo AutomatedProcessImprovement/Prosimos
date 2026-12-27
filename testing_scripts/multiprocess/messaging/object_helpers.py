@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from prosimos.multiprocess.orchestrator.protocol import Message
 from prosimos.multiprocess.organization.settings import ProcessSpec
+from testing_scripts.multiprocess.orchestrator_settings import inline_organizations
 
 _SETTINGS = TemporaryDirectory(prefix="messaging_tests_")
 _FOLDER = Path(_SETTINGS.name)
@@ -37,11 +38,7 @@ def publish_for(sender, when, message_type, engine, case=0, kind="order", **attr
 
 def management_settings(tmp_path):
     """Order Management with absolute paths so the temporary configuration can live elsewhere."""
-    folder = Path("testing_scripts/assets/order_management").resolve()
-    data = json.loads((folder / "simulation.json").read_text())
-    for spec in data["organizations"][0]["processes"]:
-        for key in ("bpmn_path", "json_path"):
-            spec[key] = str(folder / spec[key])
+    data = inline_organizations("testing_scripts/assets/order_management/simulation.json")
     path = tmp_path / "simulation.json"
     path.write_text(json.dumps(data))
     return path

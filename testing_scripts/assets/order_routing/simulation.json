@@ -1,15 +1,7 @@
 {
   "organizations": [
-    {"name": "Shop",
-     "processes": [
-       {"name": "Sales", "bpmn_path": "sales.bpmn", "json_path": "sales.json", "arrivals": 20},
-       {"name": "Billing", "bpmn_path": "billing.bpmn", "json_path": "billing.json"},
-       {"name": "TartuWarehouse", "bpmn_path": "tartu_warehouse.bpmn", "json_path": "tartu_warehouse.json"}
-     ]},
-    {"name": "Tallinn partner",
-     "processes": [
-       {"name": "TallinnWarehouse", "bpmn_path": "tallinn_warehouse.bpmn", "json_path": "tallinn_warehouse.json"}
-     ]}
+    {"name": "Shop", "file": "shop.json"},
+    {"name": "Tallinn partner", "file": "tallinn_partner.json"}
   ],
   "seed": 1,
   "start_time": "2024-01-01T09:00:00+00:00",

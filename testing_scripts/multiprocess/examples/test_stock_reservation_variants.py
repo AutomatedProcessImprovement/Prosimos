@@ -124,7 +124,7 @@ def _counter(settings, walk_ins):
     """walk_ins customers of the Counter process, one an hour from 09:00, each asking a MacBook without a quote after
     browsing for 90 minutes; the warehouses' shelf takes their ItemAsked too, as a portion of one, receiving the
     purchase, which the Shipment carries back."""
-    settings["simulation"]["organizations"][0]["processes"].append({
+    settings["shop"]["processes"].append({
         "name": "Counter", "bpmn_path": f"{VARIANTS}/counter.bpmn", "json_path": f"{VARIANTS}/counter.json",
         "arrivals": walk_ins, "references": [{"catalogue": "product", "pick": {"weights": {"MacBook": 1}}}]})
     settings["simulation"]["consumer_groups"]["Counter"] = ["Counter"]
