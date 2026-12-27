@@ -82,11 +82,34 @@ def _quote(asked):
                  asked.get("accepted"), asked.get("declined"))
 
 
+class _KeptLog:
+    """Stands in for the csv writer Prosimos writes a process's log to: keeps the header and the rows, for the
+    engine's final report, and hands them to writer too, if one was given on the organization's side."""
+
+    def __init__(self, writer=None):
+        self.writer = writer
+        self.columns: List[str] = []
+        self.rows: List[list] = []
+
+    def writerow(self, header):
+        # Prosimos writes the header first, and only the header, through writerow
+        self.columns = list(header)
+        if self.writer is not None:
+            self.writer.writerow(header)
+
+    def writerows(self, rows):
+        self.rows.extend(rows)
+        if self.writer is not None:
+            self.writer.writerows(rows)
+
+
 class ProsimosEngine(SimulationEngine):
     """A Prosimos simulation (SimBPMEnv) behind the SimulationEngine interface. Prosimos shares one warning list
     and the global generators between engines, so each call hands it this engine's own: their warnings never mix,
     and one engine's draws don't depend on the others. With a seed, its generators are seeded from the seed and its
-    name; without one, from the global generators."""
+    name; without one, from the global generators. The engine keeps its own log and hands it over in its final
+    report; log_writer: where its rows are written as well during the run, on the organization's side; None: nowhere
+    else."""
 
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, log_writer=None, seed: Optional[int] = None,
                  picks: Tuple["Pick", ...] = (), *, organization=None,
@@ -110,7 +133,8 @@ class ProsimosEngine(SimulationEngine):
                 if isinstance(pick, Pick) and isinstance(pick.quantity, QuantityFrom):
                     pick.read_quantity_from(next(attribute for attribute in sim_setup.case_attributes.attributes
                                               if attribute.name == pick.quantity.case_attribute))
-            self._env = SimBPMEnv(sim_setup, None, log_writer, process=spec.name, seed=seed)
+            self._log = _KeptLog(log_writer)
+            self._env = SimBPMEnv(sim_setup, None, self._log, process=spec.name, seed=seed)
             # its organization's catalogue values, for the 'with' of its references (see Brought)
             self._env.receive_catalogue_values([(pick.name, pick.source, pick.values, pick.function, pick.initial,
                                                  pick.catalogue) for pick in picks
@@ -163,7 +187,7 @@ class ProsimosEngine(SimulationEngine):
         with self._own_globals():
             now = self._env.next_event_time()  # the time the orchestrator stamps on what this step publishes
             self._env.step()
-            # hand the buffered log rows over now, so nobody outside the engine reaches into it at the end
+            # keep the buffered log rows now, so a log_writer has them after each step
             self._env.log_writer.force_write()
             released = []
             for message_type, attributes, publishers, element_id, point, asked, objects in self._env.outbox:
@@ -220,7 +244,8 @@ class ProsimosEngine(SimulationEngine):
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
         generators.give_back()  # the run is over for this engine: the caller gets its states back
         return EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
-                            dict(self._env._moved_quotes), created_objects=created_objects,
+                            dict(self._env._moved_quotes), log_columns=list(self._log.columns),
+                            log_rows=list(self._log.rows), created_objects=created_objects,
                             catalogue_objects=catalogue_objects, **self._object_links())
 
     def _held_catalogue_objects(self):

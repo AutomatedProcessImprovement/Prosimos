@@ -141,6 +141,9 @@ class EngineReport:
     logged_elements: List[str] = field(default_factory=list)  # the element id of each row of its log, in order
     # the id of each quote or modify message that reserved lines here -> when the portion holding them moved on
     moved: Dict[str, datetime] = field(default_factory=dict)
+    # its log, kept by the engine during the run and handed over only here: the columns, then the rows in order
+    log_columns: List[str] = field(default_factory=list)
+    log_rows: List[List[Any]] = field(default_factory=list)
     created_objects: List[CreatedObject] = field(default_factory=list)
     # every object of its organization's catalogues one of its cases held, with each attribute value and the time it
     # was set, from the start of the run to the engine's last event

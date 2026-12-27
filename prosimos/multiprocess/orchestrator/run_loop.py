@@ -25,7 +25,7 @@ class RunReport:
     claims: List[Tuple[str, str, datetime]] = field(default_factory=list)  # (message id, process, time)
     discards: List[Tuple[str, str, datetime]] = field(default_factory=list)  # (message id, process, time)
     unclaimed: List[Tuple[str, Message]] = field(default_factory=list)  # (group, message) left in the pool
-    warnings: List[str] = field(default_factory=list)  # the orchestrator's own: routing, and catalogue values
+    warnings: List[str] = field(default_factory=list)  # the orchestrator's own: routing, and quotes
     quotes: Dict[str, Dict[str, int]] = field(default_factory=dict)  # quote type -> how often each of OUTCOMES
     # quote type -> how many portions moved on after their quote's ready_by, and how late on average and at most; and
     # how many hadn't moved on by the end of the run past their ready_by, and the longest overdue then (a lower bound)

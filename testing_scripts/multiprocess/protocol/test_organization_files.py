@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 
 from prosimos.multiprocess.organization import settings_file
+from prosimos.multiprocess.organization.prosimos_engine import ProsimosEngine
 from prosimos.multiprocess.organization.settings_file import OrganizationFile, read_organization
 from prosimos.multiprocess.organization.setup import set_up
 from prosimos.multiprocess.runner import run
 from prosimos.multiprocess.runner.config import SimulationConfig
+from prosimos.multiprocess.runner.output import MergedLog
 from testing_scripts.multiprocess.orchestrator_settings import set_up_organizations, settings_of
 
 ASSETS = Path("testing_scripts/assets")
@@ -87,6 +89,39 @@ def test_each_organizations_setup_gets_only_its_file_and_the_runner_gets_back_on
     assert [{name: sorted(engine._catalogues) for name, engine in engines.items()} for _, engines in setups] == [
         {"Sales": ["customer"], "Billing": ["customer"], "TartuWarehouse": ["customer"]},
         {"TallinnWarehouse": ["shelf"]}]
+
+
+def test_the_runner_receives_no_log_rows_before_the_engines_finish(monkeypatch, tmp_path):
+    path = _copy("order_routing", tmp_path)
+    engines, finished, added = [], [], []
+    original_set_up, original_finish = set_up, ProsimosEngine.finish
+
+    def recording_set_up(*args, **kwargs):
+        built = original_set_up(*args, **kwargs)
+        engines.extend(built.values())
+        return built
+
+    def recording_finish(engine):
+        finished.append(engine)
+        return original_finish(engine)
+
+    class RecordingLog(MergedLog):
+        def add(self, process_name, columns, rows):
+            added.append((process_name, len(finished), len(rows)))
+            super().add(process_name, columns, rows)
+
+    monkeypatch.setattr(run, "set_up", recording_set_up)
+    monkeypatch.setattr(ProsimosEngine, "finish", recording_finish)
+    monkeypatch.setattr(run, "MergedLog", RecordingLog)
+    run.run_multiprocess_simulation(SimulationConfig.from_json(path), str(tmp_path / "log.csv"))
+
+    # no engine writes its rows anywhere outside it during the run
+    assert len(engines) == 4 and all(engine._log.writer is None for engine in engines)
+    # each process's rows reach the runner once, after all four engines finished, and they are the whole log
+    assert [(name, after) for name, after, _ in added] == [("Sales", 4), ("Billing", 4), ("TartuWarehouse", 4),
+                                                           ("TallinnWarehouse", 4)]
+    with open(tmp_path / "log.csv", encoding="utf-8") as log:
+        assert sum(rows for _, _, rows in added) == len(log.readlines()) - 1 > 0
 
 
 def test_consumer_groups_are_checked_against_the_engines_the_setups_return(tmp_path):

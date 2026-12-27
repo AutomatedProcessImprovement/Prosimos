@@ -324,7 +324,8 @@ pass the engines to `run_multiprocess_simulation(config, log_out_path, extra_eng
 sorted by start time. The first column is the process name; the other columns are the union of the
 processes' log columns (`case_id`, the case's number within that process, `activity`, `enable_time`,
 `start_time`, `end_time`, `resource`, plus any attribute and batch columns). A process leaves blank the columns it
-doesn't produce. Extra engines get no log writer, so their events aren't in the merged log.
+doesn't produce. Each engine keeps its log during the run and hands it over in its final report, so the merged
+log is built when the run is over; extra engines' logs are left out.
 
 **OCEL 2.0 output.** With `ocel_out_path` (`--ocel_out_path` on the command line), the run is also
 written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readable with
@@ -678,7 +679,7 @@ of its methods, and two engines' warnings never mix. Prosimos's end-of-run usage
 ## Limitations
 
 - **Outside the interface.** Building an engine (from a BPMN file, a JSON file, a number of cases and
-  the start time) and handing it a log writer happen outside the nine methods.
+  the start time) happens outside the nine methods; its log comes back in its final report (`finish`).
 - **Quotes:** a quote is locked at its first shipment, so a modify or cancel after it is too late even for
   the portions that haven't moved yet; a quote type reaches one group only; a requester has one open quote per
   quote type. The estimate's approximations are in [messaging.md](messaging.md), "Limitations".

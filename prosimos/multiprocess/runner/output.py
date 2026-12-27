@@ -8,28 +8,23 @@ from prosimos.multiprocess.orchestrator.protocol import EngineReport, MessageRec
 
 
 class MergedLog:
-    """Collects every process's rows and writes them to one CSV, sorted by start time, process name first. The
-    header is the union of the processes' columns; a process leaves the others blank."""
+    """Collects every process's log, as its engine reported it when the run was over, and writes them to one CSV,
+    sorted by start time, process name first. The header is the union of the processes' columns; a process leaves the
+    others blank."""
 
     def __init__(self):
         self._process_columns = {}
         self._rows = []
 
-    def writer_for(self, process_name):
-        self._process_columns.setdefault(process_name, [])
-        return _ProcessLogWriter(self, process_name)
-
-    def _register(self, process_name, header):
-        self._process_columns[process_name] = list(header)
+    def add(self, process_name, columns, rows):
+        """The process's log: its columns, and its rows in the order its engine wrote them."""
+        self._process_columns[process_name] = list(columns)
+        self._rows.extend((process_name, dict(zip(columns, row))) for row in rows)
 
     @property
     def rows(self):
-        """(process, {column: value}) for every row handed over, in the order they came."""
+        """(process, {column: value}) for every row, each process's in the order its engine wrote them."""
         return list(self._rows)
-
-    def _add(self, process_name, rows):
-        process_columns = self._process_columns[process_name]
-        self._rows.extend((process_name, dict(zip(process_columns, row))) for row in rows)
 
     def write(self, path):
         # the header's columns follow the processes in name order, whichever asked for its writer first
@@ -37,7 +32,7 @@ class MergedLog:
         for _, process_columns in sorted(self._process_columns.items()):
             columns.extend(c for c in process_columns if c not in columns)
 
-        # rows arrive in execution order, not start-time order; the stable sort keeps the execution order of ties
+        # a process's rows come in execution order, not start-time order; the stable sort keeps that order in ties
         rows = sorted(self._rows, key=lambda row: (_as_datetime(row[1]["start_time"]), row[0]))
 
         with open(path, mode="w", newline="", encoding="utf-8") as log_file:
@@ -50,26 +45,6 @@ class MergedLog:
 def _as_datetime(value):
     # timestamps come as datetimes, or as strings when they have no fractional seconds (see verify_miliseconds)
     return value if isinstance(value, datetime) else datetime.fromisoformat(value)
-
-
-class _ProcessLogWriter:
-    """Handed to an engine in place of a csv.writer, routing its rows into the merged log."""
-
-    def __init__(self, merged_log, process_name):
-        self._merged_log = merged_log
-        self._process_name = process_name
-        self._header_seen = False
-
-    def writerow(self, row):
-        # the engine's FileManager writes its own header row first, as soon as it is created
-        if not self._header_seen:
-            self._header_seen = True
-            self._merged_log._register(self._process_name, row)
-        else:
-            self._merged_log._add(self._process_name, [row])
-
-    def writerows(self, rows):
-        self._merged_log._add(self._process_name, rows)
 
 
 def message_events(records: List[MessageRecord], processes: Dict[str, OcelProcess]) -> List[MessageEvent]:
