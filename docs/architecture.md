@@ -64,8 +64,11 @@ only to members whose filter it passes; each engine still checks its full condit
 A Prosimos engine keeps its own log rows during the run and hands them over in its final report, with its records
 of which cases sent and took each message, the objects its cases created and held, and its stalled cases and
 warnings ([orchestrator.md](orchestrator.md), "Engine interface"). Given a folder, each engine writes its own log
-there as one CSV per process, `<process>.csv`, from its own rows; the runner only passes the folder's path to the
-setups and never opens these files.
+there as one CSV per process, `<process>.csv`, from its own rows, and, once it finishes, its process's own OCEL
+file, `<process>.ocel.json`, through `ocel/` from its own records only; the runner only passes the folder's path to
+the setups and never opens these files. An engine's OCEL file has only what its process knows of each object: in
+Order Management, the item the Warehouse created has its product, weight, and price, as created, in the Warehouse's
+file, and only its weight, timed when Packaging took the item, in Packaging's.
 
 Two consequences follow:
 
@@ -122,7 +125,7 @@ organization's settings, or a catalogue, and it never imports the organizations'
 
 Its setup (`setup.py`) reads the organization's own file (`settings_file.py`), checks it, and builds its engines
 (`prosimos_engine.py`), with its catalogues and picks (`catalogue/`). Given a folder, its engines write their
-processes' CSVs there. The message parts of a Prosimos process are in
+processes' CSVs and OCEL files there. The message parts of a Prosimos process are in
 `prosimos/multiprocess/messaging/`, which the simulator itself uses.
 
 It sees its own file, its models, and its catalogues. Each engine gets the objects and changes of only the
@@ -155,8 +158,8 @@ codebase, which would either go or move along:
   code;
 - `messaging/parser/common.py` (`unknown_keys`) and Prosimos's `simulation_properties_parser.py`
   (`parse_datetime`): helpers for reading the configuration;
-- `ocel/`, which writes the combined OCEL file; it knows of the orchestrator only `protocol.py`, so it can move
-  with them.
+- `ocel/`, which writes the combined OCEL file and, for the organizations' sides, the processes' own; it knows of
+  the orchestrator only `protocol.py`, so it can move with them.
 
 ## Import rules
 

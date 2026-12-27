@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pytz
 
-from prosimos.multiprocess.orchestrator.protocol import JoinedObject
+from prosimos.multiprocess.orchestrator.protocol import EngineReport, JoinedObject
 
 OCEL_TYPES = {bool: "boolean", int: "integer", float: "float", datetime: "time", str: "string"}
 
@@ -32,6 +32,12 @@ class OcelProcess:
     link_qualifiers: Dict[str, Tuple[str, Dict[str, str]]] = field(default_factory=dict)
     row_start_orders: Tuple[int, ...] = ()  # the order of each of its log rows' starts, before their completions'
 
+    @classmethod
+    def of(cls, report: EngineReport) -> "OcelProcess":
+        """The process as its engine's final report describes it."""
+        return cls(report.link_events, tuple(report.joined_objects), tuple(report.logged_orders),
+                   report.link_qualifiers, tuple(report.logged_start_orders))
+
 
 @dataclass
 class MessageEvent:
@@ -48,6 +54,33 @@ class MessageEvent:
     message: str  # "sent" or "received"
     message_types: List[str] = field(default_factory=list)
     message_ids: List[str] = field(default_factory=list)
+
+
+def message_events(ends) -> List[MessageEvent]:
+    """The OCEL events of message ends, given as (process, end, "sent" or "received", message type, message id),
+    where end is the MessageSide or CaseElement of a case and element, in the order the messages were published: one
+    event per process, case, element and moment, e.g. one for all the messages of a fan-out, or for those a collect
+    took at once. An end without a time has no event."""
+    events = {}  # (process, case, element id, moment) -> its event, in the order of their first message
+    for process, end, message, message_type, message_id in ends:
+        # an element either sends (a throw or end event) or receives (a catch or start event), never both
+        if end.at is not None:
+            event = events.setdefault((process, end.case_id, end.element_id, end.at), MessageEvent(
+                process, end.case_id, end.element_id, end.activity, end.at, end.order, message))
+            event.message_types.append(message_type)
+            event.message_ids.append(message_id)
+    return list(events.values())
+
+
+def object_links(o2o_links) -> Dict[str, List[Tuple[str, str]]]:
+    """Object id -> [(target object id, qualifier)] of the (source, target, qualifier) o2o links: an object's links go
+    to its own row, whichever process or catalogue writes it, and a link made twice is written once."""
+    links = {}
+    for source, target, qualifier in o2o_links:
+        made = links.setdefault(source, [])
+        if (target, qualifier) not in made:
+            made.append((target, qualifier))
+    return links
 
 
 def write_ocel(path, processes, rows, logged_elements=None, message_events=None, object_links=None,

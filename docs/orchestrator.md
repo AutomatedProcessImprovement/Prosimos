@@ -336,6 +336,34 @@ during the run and the last ones in `finish()`, so a row logged after the last s
 only passes the folder on to the setups and never opens these files. Together, the files hold exactly the merged
 log's rows. Without a folder, nothing is written.
 
+**Process OCEL files.** In the same folder, each organization's side writes one OCEL file per process,
+`<process>.ocel.json`, once its engine finishes. It is built through the OCEL writer from that engine's own records
+only: its task and message events, written as in the combined file, the objects its cases held, their joins, and
+its own objects' o2o links. Other processes' events and objects its cases never held are absent. An object it
+created has its values as it set them; a received one has only the values the process received, timed at the claim,
+and one it received no values of appears with its id and type alone, so that every link points to an object in the
+same file. A catalogue object has its values if the process may use the catalogue (`catalogue_access`); otherwise
+its id, type, and any values the process received. Together, the files hold exactly the combined file's events,
+apart from their ids. In Order Management, the Warehouse creates an item, looking its weight up in the products, and
+sends it to Packaging with its weight. The Warehouse's file has the item as created:
+
+```
+{"id": "Warehouse-item-7ba38564", "type": "item",
+ "attributes": [{"name": "product", "value": "Shop-product-iPad", "time": "2023-04-03T06:00:00.000000Z"},
+                {"name": "weight", "value": 0.483, "time": "2023-04-03T06:00:00.000000Z"},
+                {"name": "price", "value": 495, "time": "2023-04-03T06:00:00.000000Z"}],
+ "relationships": [{"objectId": "Shop-product-iPad", "qualifier": "is a"},
+                   {"objectId": "Sales-order-a27eb256", "qualifier": "part of"}]}
+```
+
+Packaging's file has only the weight, timed at its items received event, which took the item:
+
+```
+{"id": "Warehouse-item-7ba38564", "type": "item",
+ "attributes": [{"name": "weight", "value": 0.483, "time": "2023-04-03T09:03:05.235343Z"}],
+ "relationships": []}
+```
+
 **OCEL 2.0 output.** With `ocel_out_path` (`--ocel_out_path` on the command line), the run is also
 written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readable with
 `pm4py.read_ocel2_json`:

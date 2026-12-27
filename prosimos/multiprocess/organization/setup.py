@@ -18,8 +18,9 @@ def set_up(source: Union[OrganizationFile, Organization], start_datetime: dateti
     them alone: its processes see its catalogues and no other organization's. Returns its engines, keyed by process
     name, in the order its settings list the processes; they are built in process name order. Each engine keeps its
     own log and hands it over in its final report; with process_log_folder, each engine also writes its own log to
-    <process>.csv in that folder, created if missing. Without a seed, the catalogues, then the picks, then the engines
-    are seeded from the global generators, in that order."""
+    <process>.csv in that folder, created if missing, and its own OCEL file to <process>.ocel.json once it finishes.
+    Without a seed, the catalogues, then the picks, then the engines are seeded from the global generators, in that
+    order."""
     organization = read_settings(source)
     names = [spec.name for spec in organization.processes]
     repeated = sorted({name for name in names if names.count(name) > 1})
@@ -40,6 +41,8 @@ def set_up(source: Union[OrganizationFile, Organization], start_datetime: dateti
                                          organization=seen[spec.name], catalogues=usable[spec.name],
                                          timetable=usable_timetables[spec.name],
                                          log_path=None if process_log_folder is None
-                                         else Path(process_log_folder) / f"{spec.name}.csv")
+                                         else Path(process_log_folder) / f"{spec.name}.csv",
+                                         ocel_path=None if process_log_folder is None
+                                         else Path(process_log_folder) / f"{spec.name}.ocel.json")
                for spec in sorted(organization.processes, key=lambda spec: spec.name)}
     return {name: engines[name] for name in names}

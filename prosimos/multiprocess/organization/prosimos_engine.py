@@ -11,6 +11,7 @@ from prosimos.multiprocess.messaging.model import ConsumePoint, PublishPoint
 from prosimos.multiprocess.messaging.parser.common import fail, unknown_keys
 from prosimos.multiprocess.messaging.parser.objects import (check_held_object_types, check_published_object_attributes,
                                                             parse_objects)
+from prosimos.multiprocess.ocel.process_file import write_process_ocel
 from prosimos.multiprocess.orchestrator.protocol import (CreatedObject, EngineReport, Filter, JoinedObject, Line,
                                                          Message, MessageSide, Quote, QuoteKind, SimulationEngine,
                                                          Slots, StalledCase, Verdict)
@@ -110,11 +111,12 @@ class ProsimosEngine(SimulationEngine):
     and one engine's draws don't depend on the others. With a seed, its generators are seeded from the seed and its
     name; without one, from the global generators. The engine keeps its own log and hands it over in its final
     report; log_path: the CSV file it writes its own log to as Prosimos writes a log, during the run and complete by
-    the end of finish(); None: no file."""
+    the end of finish(); None: no file. ocel_path: the OCEL file it writes its process's own events and objects to
+    in finish(), from its own records; None: no file."""
 
     def __init__(self, spec: ProcessSpec, start_datetime: datetime, seed: Optional[int] = None,
                  picks: Tuple["Pick", ...] = (), *, organization=None,
-                 catalogues=None, timetable=None, log_path: Optional[Path] = None):
+                 catalogues=None, timetable=None, log_path: Optional[Path] = None, ocel_path: Optional[Path] = None):
         self._spec = spec
         self._start = start_datetime
         # its organization's catalogues as the run starts, and the timetable that changes them, for its final report
@@ -127,6 +129,9 @@ class ProsimosEngine(SimulationEngine):
         self._published: List[Tuple[Message, int, str, PublishPoint, datetime]] = []
         # (message id, case id, element id, consume entry, when, since when the case waited there)
         self._claimed: List[Tuple[str, int, str, ConsumePoint, datetime, datetime]] = []
+        # message id -> type, of every message offered to it or reserved in it, for its own OCEL file
+        self._message_types: Dict[str, str] = {}
+        self._ocel_path = ocel_path
         self._states = engine_random_states(seed, spec.name)  # Python's and NumPy's, see generators
         with self._own_globals():
             # picked attributes join the declared ones: a column of the log, and messages may carry them
@@ -208,6 +213,7 @@ class ProsimosEngine(SimulationEngine):
             return released
 
     def deliver(self, message: Message, now: datetime) -> Verdict:
+        self._message_types[message.id] = message.type
         with self._own_globals():
             verdict = Verdict(self._env.deliver(message.type, message.attributes, message.source, now,
                                                 message.objects))
@@ -225,6 +231,7 @@ class ProsimosEngine(SimulationEngine):
         return self._env.has_moved(message.id)
 
     def reserve(self, message: Message, line_ids: List[str], now: datetime) -> None:
+        self._message_types[message.id] = message.type
         with self._own_globals():
             lines = [(line.id, line.attributes) for line in message.quote.lines if line.id in line_ids]
             self._env.open_lines(message.id, message.quote.quote_type, message.source, message.quote.request, lines,
@@ -244,21 +251,37 @@ class ProsimosEngine(SimulationEngine):
             stalled = [StalledCase(parked_event.p_case, place, message_types, parked_event.enabled_datetime,
                                    *self._env.collected(parked_event))
                        for parked_event, place, message_types in self._env.stalled_waits()]
-            created_objects, catalogue_objects = [], []
+            created_objects, catalogue_objects, received_objects = [], [], []
             if self._env.object_type_names:
                 for join in self._env.object_joins:
                     if join.how == "created":
                         obj = self._env.objects[join.id]
                         created_objects.append(CreatedObject(obj.object_type, obj.id, list(obj.attributes)))
                 catalogue_objects = self._held_catalogue_objects()
+                received_objects = self._received_objects(created_objects)
             self._claimed.extend(self._env.line_claims)  # an item that took a line claimed its quote or modify
             published, claimed = self._attached_records()
             logged_elements = [element_id for _, element_id, _, _ in self._env.logged_rows]
         generators.give_back()  # the run is over for this engine: the caller gets its states back
-        return EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
-                            dict(self._env._moved_quotes), log_columns=list(self._log.columns),
-                            log_rows=list(self._log.rows), created_objects=created_objects,
-                            catalogue_objects=catalogue_objects, **self._object_links())
+        report = EngineReport(stalled, list(self._warnings), published, claimed, logged_elements,
+                              dict(self._env._moved_quotes), log_columns=list(self._log.columns),
+                              log_rows=list(self._log.rows), created_objects=created_objects,
+                              catalogue_objects=catalogue_objects, **self._object_links())
+        if self._ocel_path is not None:
+            types = {message.id: message.type for message, *_ in self._published}
+            write_process_ocel(self._ocel_path, self._spec.name, report, {**self._message_types, **types},
+                               received_objects)
+        return report
+
+    def _received_objects(self, created_objects):
+        """The objects its cases received that it neither created nor may look up in one of the catalogues it was
+        given, in the order they first joined a case, each with the values it received, timed at their claims: every
+        other object its cases held, as the objects it picks are of those catalogues."""
+        own = {obj.id for obj in created_objects} | {outside_id(self._organization, name, obj.id)
+                                                     for name, objects in self._catalogues.items() for obj in objects}
+        received = dict.fromkeys(join.id for join in self._env.object_joins if join.id not in own)
+        return [CreatedObject(self._env.objects[object_id].object_type, object_id,
+                              list(self._env.objects[object_id].attributes)) for object_id in received]
 
     def _held_catalogue_objects(self):
         """The objects of its organization's catalogues that its cases held, by their ids outside the organization:

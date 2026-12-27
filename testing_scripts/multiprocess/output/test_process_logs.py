@@ -48,7 +48,8 @@ def test_each_file_holds_its_process_s_own_log_in_the_engine_s_order(routing_run
     report, folder = routing_run
     logs = folder / "logs" / "per process"
 
-    assert sorted(path.name for path in logs.iterdir()) == [f"{name}.csv" for name in PROCESSES]
+    assert sorted(path.name for path in logs.iterdir()) == sorted(f"{name}{ending}" for name in PROCESSES
+                                                                  for ending in (".csv", ".ocel.json"))
     for name in PROCESSES:
         engine_report = report.engine_reports[name]
         expected = io.StringIO()
@@ -80,8 +81,11 @@ def test_only_the_organizations_side_opens_the_files_and_the_runner_never_does(m
 
     process_logs = [(Path(path).name, mode, module) for path, mode, module in opened
                     if Path(path).parent == tmp_path / "logs"]
-    assert sorted(process_logs) == [(f"{name}.csv", "w", "prosimos.multiprocess.organization.prosimos_engine")
-                                    for name in PROCESSES]
+    # an engine opens its CSV, and the OCEL writer it calls its OCEL file
+    assert sorted(process_logs) == sorted([*((f"{name}.csv", "w", "prosimos.multiprocess.organization.prosimos_engine")
+                                             for name in PROCESSES),
+                                           *((f"{name}.ocel.json", "w", "prosimos.multiprocess.ocel.writer")
+                                             for name in PROCESSES)])
     runner = [(path, mode) for path, mode, module in opened if module.startswith("prosimos.multiprocess.runner")]
     assert not [path for path, _ in runner if Path(path).parent == tmp_path / "logs"]
     assert [Path(path).name for path, mode in runner if "w" in mode] == ["merged.csv"]
@@ -105,7 +109,8 @@ def test_a_setup_writes_only_its_own_processes_logs(tmp_path):
     for engine in engines.values():
         engine.finish()
 
-    assert [path.name for path in (tmp_path / "partner").iterdir()] == ["TallinnWarehouse.csv"]
+    assert sorted(path.name for path in (tmp_path / "partner").iterdir()) == ["TallinnWarehouse.csv",
+                                                                              "TallinnWarehouse.ocel.json"]
 
 
 def test_a_row_logged_after_the_last_step_is_in_the_file_and_the_final_report(tmp_path):
@@ -117,6 +122,8 @@ def test_a_row_logged_after_the_last_step_is_in_the_file_and_the_final_report(tm
     late = ["0", "Late", "2024-01-01 09:00:00+00:00", "2024-01-01 09:00:00+00:00", "2024-01-01 09:00:00+00:00",
             "Clerk"]
     engine._env.log_writer.add_csv_row(late)
+    # the row reaches only the log, none of the engine's other records, so its OCEL file couldn't place it
+    engine._ocel_path = None
 
     report = engine.finish()
 

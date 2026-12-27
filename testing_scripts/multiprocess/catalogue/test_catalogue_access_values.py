@@ -11,7 +11,7 @@ import pytest
 import pytz
 
 from prosimos.exceptions import InvalidSimScenarioException
-from prosimos.multiprocess.orchestrator.protocol import CreatedObject, EngineReport
+from prosimos.multiprocess.orchestrator.protocol import CreatedObject, EngineReport, Message
 from prosimos.multiprocess.organization import setup
 from prosimos.multiprocess.runner.config import SimulationConfig
 from prosimos.multiprocess.runner.output import held_catalogue_objects
@@ -156,3 +156,32 @@ def test_a_process_without_access_keeps_every_unit_and_reports_only_its_organiza
     items = [obj for obj in report.engine_reports["Warehouse"].created_objects if obj.object_type == "item"]
     assert [[value for name, value, _ in item.attributes if name == "product"] for item in items] == [[ordered]]
     assert report.engine_reports["Warehouse"].catalogue_objects == [CreatedObject("product", "Shop-product-iPad", [])]
+
+
+@pytest.mark.parametrize("access", [{"product": ["Sales"]}, None])
+def test_a_process_s_own_file_has_a_catalogue_object_s_values_only_if_it_may_use_the_catalogue(tmp_path, access):
+    # a supplier outside the shop orders an iPad from the Warehouse, telling it a weight of its own
+    def takes_the_weight(warehouse):
+        warehouse["messages"]["consume"][0]["object_attributes"] = {"product": ["weight"]}
+
+    supplier = ScriptedEngine("Supplier")
+    order = supplier.create("order", 0)
+    supplier.at(START, lambda now: [Message("ProductOrdered", {"product": "Shop-product-iPad", "order": order,
+                                                               "customer": "Shop-customer-c1"},
+                                            objects={"Shop-product-iPad": {"weight": 9.5}})])
+    shop = SimulationConfig.from_json(str(_shop(tmp_path, access, 0, takes_the_weight)))
+    config = dataclasses.replace(shop, extra_processes=["Supplier"])
+    run_multiprocess_simulation(config, None, {"Supplier": supplier}, process_log_folder=tmp_path / "logs")
+
+    written = _written_products(tmp_path / "logs" / "Warehouse.ocel.json")
+    objects = json.loads((tmp_path / "logs" / "Warehouse.ocel.json").read_text())["objects"]
+    assert [obj["id"] for obj in objects if obj["type"] == "product"] == ["Shop-product-iPad"]
+    if access is None:
+        # the catalogue's, from the start of the run
+        start = "2023-04-03T06:00:00.000000Z"
+        assert written == {"Shop-product-iPad": [{"name": "weight", "value": 0.483, "time": start},
+                                                 {"name": "price", "value": 495, "time": start}]}
+    else:
+        # what it received, at the claim
+        assert written == {"Shop-product-iPad": [{"name": "weight", "value": 9.5,
+                                                  "time": "2023-04-03T06:00:00.000000Z"}]}

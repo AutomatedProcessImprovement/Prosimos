@@ -7,12 +7,12 @@ the orchestrator.
 import random
 from typing import Dict, List, Optional, Union
 
-from prosimos.multiprocess.ocel.writer import OcelProcess, write_ocel
+from prosimos.multiprocess.ocel.writer import OcelProcess, message_events, object_links, write_ocel
 from prosimos.multiprocess.orchestrator.protocol import SimulationEngine
 from prosimos.multiprocess.orchestrator.run_loop import orchestrate
 from prosimos.multiprocess.organization.setup import set_up
 from prosimos.multiprocess.runner.config import SimulationConfig
-from prosimos.multiprocess.runner.output import MergedLog, held_catalogue_objects, message_events
+from prosimos.multiprocess.runner.output import MergedLog, held_catalogue_objects, message_ends
 from prosimos.multiprocess.runner.report import SimulationReport, joined
 
 
@@ -66,20 +66,10 @@ def run_multiprocess_simulation(config: SimulationConfig, log_out_path: Optional
     if log_out_path is not None:
         merged_log.write(log_out_path)
     if ocel_out_path is not None:
-        ocel_processes = {}
-        for name in processes:
-            joined, orders, link_events, qualifiers, start_orders = report.object_links[name]
-            ocel_processes[name] = OcelProcess(link_events, tuple(joined), tuple(orders), qualifiers,
-                                               tuple(start_orders))
-        # an object's o2o links go to its own row, whichever process or catalogue writes it; a link two engines both
-        # made is written once
-        object_links = {}
-        for source, target, qualifier in report.o2o_links:
-            links = object_links.setdefault(source, [])
-            if (target, qualifier) not in links:
-                links.append((target, qualifier))
+        ocel_processes = {name: OcelProcess.of(report.engine_reports[name]) for name in processes}
         write_ocel(ocel_out_path, ocel_processes, merged_log.rows, report.logged_elements,
-                   message_events(report.message_records, ocel_processes), object_links,
+                   message_events(message_ends(report.message_records, ocel_processes)),
+                   object_links(report.o2o_links),
                    held_catalogue_objects([[report.engine_reports[name] for name in sorted(organization_engines)]
                                            for organization_engines in built]),
                    report.created_objects)
