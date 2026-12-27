@@ -30,16 +30,22 @@ def _ocel(tmp_path, specs, extra=None):
 
 
 def _of(events, activity, owner=None):
-    """(own object, time, linked objects) of each event of the activity, which has no attributes."""
+    """(own object, time, linked objects) of each event of the activity, a message event."""
     result = []
     for event in events:
         if event["type"] != activity:
             continue
-        assert event["attributes"] == []
+        assert [attribute["name"] for attribute in event["attributes"]] == ["message", "message_type", "message_id"]
         links = event["relationships"]
         own = links[0] if owner is None else next(link for link in links if link["qualifier"] == owner)
         result.append((own["objectId"], event["time"], [link["objectId"] for link in links if link is not own]))
     return result
+
+
+def _marks(events, activity):
+    """(message, message_type, message_id) of each event of the activity."""
+    return [tuple(attribute["value"] for attribute in event["attributes"]) for event in events
+            if event["type"] == activity]
 
 
 def _at(moment):
@@ -65,6 +71,10 @@ def test_a_fan_out_of_3_writes_one_event_with_3_links_and_each_message_start_its
     assert len(set(items)) == len(items) == 3
     assert _of(events, "Items ordered", "order") == [(order, placed, items)]
     assert _of(events, "Item ordered", "item") == [(item, placed, [order]) for item in items]
+    # the throw's one event lists the 3 ids in the order they were published; each start has its own
+    ids = [message.id for message in report.published if message.type == "ItemOrdered"]
+    assert _marks(events, "Items ordered") == [("sent", "ItemOrdered", ",".join(ids))]
+    assert sorted(_marks(events, "Item ordered")) == sorted(("received", "ItemOrdered", id_) for id_ in ids)
 
 
 def _verdicts(tmp_path, picking_json=None):
@@ -122,6 +132,9 @@ def test_a_collect_taking_2_waiting_messages_at_once_writes_one_event(tmp_path):
     [order] = [join.object_id for join in report.object_links["Orders"][0] if join.object_type == "order"]
     assert _of(events, "All items ready") == [(order, _at(START.replace(minute=10)), []),
                                               (order, _at(START.replace(minute=30)), [])]
+    first, second, third = [message.id for message in report.published]
+    assert _marks(events, "All items ready") == [("received", "ItemReady", f"{first},{second}"),
+                                                 ("received", "ItemReady", third)]
 
 
 def test_a_message_end_event_writes_an_event_when_the_case_ends(tmp_path):
@@ -156,3 +169,25 @@ def test_with_capacity_each_resumed_case_writes_its_own_event(tmp_path):
     assert _of(events, "Truck at the dock") == [
         (orders[claimer.case_id], _at(START.replace(minute=30)), []) for claimer in truck.claimers]
     assert len(truck.claimers) == 2
+
+
+def test_both_ends_of_a_message_carry_its_id(tmp_path):
+    # Order Routing's Sales and TartuWarehouse: OrderPlaced goes from Sales to the warehouse, Shipment back
+    report, events = _ocel(tmp_path, [
+        ProcessSpec("Sales", f"{ROUTING}/sales.bpmn", f"{ROUTING}/sales.json", 20),
+        ProcessSpec("TartuWarehouse", f"{ROUTING}/tartu_warehouse.bpmn",
+                    f"{ROUTING}/tartu_warehouse.json")])
+
+    ends = {}
+    for event in events:
+        attributes = {attribute["name"]: attribute["value"] for attribute in event["attributes"]}
+        if "message" in attributes:
+            ends.setdefault(attributes["message_id"], []).append((event["type"], attributes["message"],
+                                                                  attributes["message_type"]))
+    for message_type, sent_at, received_at in (("OrderPlaced", "Order placed", "Order placed"),
+                                               ("Shipment", "Shipped", "Shipment received")):
+        taken = [record.message_id for record in report.message_records
+                 if record.type == message_type and record.claimers]
+        # at the same time, the file lists events by process name: a receipt may come before its sending
+        assert taken and all(sorted(ends[message_id], key=lambda end: end[1] != "sent") == [
+            (sent_at, "sent", message_type), (received_at, "received", message_type)] for message_id in taken)

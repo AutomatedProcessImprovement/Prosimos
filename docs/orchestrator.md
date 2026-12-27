@@ -373,8 +373,27 @@ written as an OCEL 2.0 JSON file, the format of the OCEL 2.0 sample logs, readab
   The start links the item the packing round took; the package, created at the completion, is linked by the
   complete event only. An object that joins the case at the exact moment a waiting task starts is linked by the
   task's completion only. A task's enable time is only in the CSV log.
-- **Message events.** A message event is one event, at the moment it sent or took its messages, with no attributes,
-  as nobody performs it; only task event types declare attributes.
+- **Message events.** A message event is one event, at the moment it sent or took its messages, with no resource, as
+  nobody performs it. It has three attributes: `message` (`sent` or `received`), `message_type`, and `message_id`, the
+  id the orchestrator stamped on the message, so both ends of a message carry the same id. An event with several
+  messages, such as a fan-out throw or a collect taking several at once, stays one event: its ids are one
+  comma-separated text in the order they were published, and its types are listed once each, comma-separated, in
+  the order of their first message. Task events don't have these attributes, and only message event types declare
+  them. In Order Management, place order sends the order's 5 ProductOrdered messages, and item ordered takes the
+  first one, starting its Warehouse case:
+
+  ```
+  {"id": "e1", "type": "place order", "time": "2023-04-03T06:00:00.000000Z",
+   "attributes": [{"name": "message", "value": "sent"}, {"name": "message_type", "value": "ProductOrdered"},
+                  {"name": "message_id", "value": "m1,m2,m3,m4,m5"}],
+   "relationships": [{"objectId": "Shop-customer-c4", "qualifier": "customer"},
+                     {"objectId": "Sales-order-a27eb256", "qualifier": "order"}]}
+  {"id": "e2", "type": "item ordered", "time": "2023-04-03T06:00:00.000000Z",
+   "attributes": [{"name": "message", "value": "received"}, {"name": "message_type", "value": "ProductOrdered"},
+                  {"name": "message_id", "value": "m1"}],
+   "relationships": [{"objectId": "Shop-product-Fire Stick 4K", "qualifier": "product"},
+                     {"objectId": "Warehouse-item-2606cdcb", "qualifier": "item"}]}
+  ```
 - `objectTypes` and `eventTypes` list each type with its attributes; an attribute's type is inferred
   from its values.
 

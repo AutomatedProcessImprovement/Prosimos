@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import chain
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pytz
 
@@ -35,7 +35,8 @@ class OcelProcess:
 @dataclass
 class MessageEvent:
     """The OCEL event of a message end: its process and case (its number in the process's log), its element and
-    activity, and when it sent or took its messages."""
+    activity, when it sent or took its messages, whether it sent or received them, and their types and ids, in the
+    order they were published."""
 
     process: str
     case_id: int
@@ -43,6 +44,9 @@ class MessageEvent:
     activity: str
     at: datetime
     order: int  # its place among its engine's events at at
+    message: str  # "sent" or "received"
+    message_types: List[str] = field(default_factory=list)
+    message_ids: List[str] = field(default_factory=list)
 
 
 def write_ocel(path, processes, rows, logged_elements=None, message_events=None, object_links=None,
@@ -110,8 +114,12 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
                                           {"name": "resource", "value": task["resource"]}],
                            "links": held(task["process"], task["case_id"], task["element_id"], at, order)})
     for event in message_events:
+        # several messages stay one event: each type once, in the order of its first message, and every id
         logged.append({"time": event.at, "process": event.process, "pass": event.order,
-                       "activity": event.activity, "attributes": [],
+                       "activity": event.activity,
+                       "attributes": [{"name": "message", "value": event.message},
+                                      {"name": "message_type", "value": ",".join(dict.fromkeys(event.message_types))},
+                                      {"name": "message_id", "value": ",".join(event.message_ids)}],
                        "links": held(event.process, event.case_id, event.element_id, event.at, event.order)})
 
     # events are listed in time order; the sort keeps a task's start, listed first, before its completion when both
@@ -129,13 +137,15 @@ def write_ocel(path, processes, rows, logged_elements=None, message_events=None,
         })
 
     performed = {task["activity"] for task in tasks}
+    messaging = {event.activity for event in message_events}
     ocel = {
         "objectTypes": [{"name": object_type, "attributes": [{"name": name, "type": _ocel_type(values)}
                                                              for name, values in sorted(names.items())]}
                         for object_type, names in sorted(attribute_values.items())],
-        "eventTypes": [{"name": activity, "attributes": [{"name": name, "type": "string"}
-                                                         for name in ("lifecycle", "instance_id", "resource")]
-                        if activity in performed else []}
+        "eventTypes": [{"name": activity, "attributes": [
+                           {"name": name, "type": "string"}
+                           for name in [*(("lifecycle", "instance_id", "resource") if activity in performed else ()),
+                                        *(("message", "message_type", "message_id") if activity in messaging else ())]]}
                        for activity in sorted({event["type"] for event in events})],
         "objects": ocel_objects,
         "events": events,

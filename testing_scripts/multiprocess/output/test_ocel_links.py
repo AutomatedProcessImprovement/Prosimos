@@ -72,7 +72,7 @@ def test_a_case_still_waiting_at_the_end_writes_an_event_for_the_message_it_took
     assert report.engine_warnings == []
     [claimer] = [claimer for record in report.message_records for claimer in record.claimers]
     assert (claimer.at, claimer.enabled) == (START.replace(minute=20), START.replace(minute=10))
-    assert [event["type"] for event in events if event["attributes"] == []] == [claimer.activity]
+    assert [event["type"] for event in events if event["attributes"][0]["name"] == "message"] == [claimer.activity]
 
 
 # a process without an objects section: its events are written as with an empty section, linking nothing
@@ -129,3 +129,20 @@ def test_an_object_a_task_creates_is_linked_by_its_completion_only_also_when_the
         ("Stamp", "start", "10:00", [created["order"], created["package"]]),
         ("Stamp", "complete", "10:00", [created["order"], created["package"], created["receipt"]])]
     assert {_attribute(event, "instance_id") for event in events} == {"Shop-0-1", "Shop-0-2"}
+
+
+def test_an_end_event_sending_several_types_lists_each_type_once_and_every_id(tmp_path):
+    # Delivered publishes one message per entry: Delivered, Billed, then Delivered again
+    entries = [{"event_id": "Delivered", "type": message_type} for message_type in ("Delivered", "Billed", "Delivered")]
+    bpmn, json_path = _model(tmp_path, {"Start": "startEvent", "Deliver": "task", "Delivered": "endEvent:message"},
+                             [("start", "Start", "Deliver"), ("delivered", "Deliver", "Delivered")],
+                             messages={"publish": entries})
+    config = SimulationConfig(one_organization([ProcessSpec("Orders", str(bpmn), str(json_path), 1)]), START, 1)
+    report = run_multiprocess_simulation(config, None, ocel_out_path=tmp_path / "log.json")
+    events = json.loads((tmp_path / "log.json").read_text())["events"]
+
+    assert [message.type for message in report.published] == ["Delivered", "Billed", "Delivered"]
+    [delivered] = _events({"events": events}, "Delivered")
+    assert delivered["attributes"] == [
+        {"name": "message", "value": "sent"}, {"name": "message_type", "value": "Delivered,Billed"},
+        {"name": "message_id", "value": ",".join(message.id for message in report.published)}]

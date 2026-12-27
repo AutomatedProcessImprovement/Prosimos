@@ -403,11 +403,12 @@ def test_object_and_event_types_are_listed_with_their_attributes(management_run)
     }
     tasks = {"confirm order", "payment reminder", "pay order", "item out of stock", "reorder item", "pick item",
              "create package", "send package", "failed delivery", "package delivered"}
-    # Message events have no attributes.
+    messages = {"place order", "item ordered", "item picked", "items received"}
     assert {t["name"]: t["attributes"] for t in ocel["eventTypes"]} == {
         **{task: [{"name": "lifecycle", "type": "string"}, {"name": "instance_id", "type": "string"},
                   {"name": "resource", "type": "string"}] for task in tasks},
-        "place order": [], "item ordered": [], "item picked": [], "items received": []}
+        **{end: [{"name": "message", "type": "string"}, {"name": "message_type", "type": "string"},
+                 {"name": "message_id", "type": "string"}] for end in messages}}
 
 
 def test_pm4py_reads_the_file(management_run):

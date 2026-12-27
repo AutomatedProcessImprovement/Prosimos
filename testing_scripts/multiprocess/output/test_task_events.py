@@ -37,7 +37,7 @@ def _shop():
             ("Shop", _row(0, "Stamp", NINE + 60 * MINUTE, NINE + 60 * MINUTE))]
     process = OcelProcess(joins=joins, row_orders=(9, 5, 7, 4, 11), row_start_orders=(1, 2, 3, 4, 10))
     elements = {"Shop": ["Pack", "Pack", "Check", "Note", "Stamp"]}
-    packed = MessageEvent("Shop", 0, "Packed", "Packed", NINE + 60 * MINUTE, 12)
+    packed = MessageEvent("Shop", 0, "Packed", "Packed", NINE + 60 * MINUTE, 12, "sent", ["Packed"], ["m2"])
     return {"Shop": process}, rows, elements, [packed]
 
 
@@ -77,7 +77,7 @@ def test_each_task_writes_a_start_and_a_complete_event_each_linking_what_the_cas
         ("Packed", 60, None, None, [order, item, package, receipt])]
 
 
-def test_a_task_s_events_have_its_lifecycle_instance_id_and_resource_and_a_message_event_has_none(tmp_path):
+def test_a_task_s_events_have_its_lifecycle_instance_id_and_resource_and_a_message_event_its_message(tmp_path):
     events = _events(tmp_path, *_shop())
 
     assert events[0]["attributes"] == [{"name": "lifecycle", "value": "start"},
@@ -86,17 +86,20 @@ def test_a_task_s_events_have_its_lifecycle_instance_id_and_resource_and_a_messa
     assert events[7]["attributes"] == [{"name": "lifecycle", "value": "complete"},
                                        {"name": "instance_id", "value": "Shop-0-1"},
                                        {"name": "resource", "value": "Pack clerk"}]
-    assert events[-1]["attributes"] == []
+    assert events[-1]["attributes"] == [{"name": "message", "value": "sent"},
+                                        {"name": "message_type", "value": "Packed"},
+                                        {"name": "message_id", "value": "m2"}]
 
 
-def test_the_event_types_list_a_task_s_attributes_and_none_for_a_message_end(tmp_path):
+def test_the_event_types_list_a_task_s_attributes_and_a_message_end_s(tmp_path):
     path = tmp_path / "ocel.json"
     write_ocel(path, *_shop())
 
     task = [{"name": name, "type": "string"} for name in ("lifecycle", "instance_id", "resource")]
+    message = [{"name": name, "type": "string"} for name in ("message", "message_type", "message_id")]
     assert json.loads(path.read_text())["eventTypes"] == [
         {"name": "Check", "attributes": task}, {"name": "Note", "attributes": task},
-        {"name": "Pack", "attributes": task}, {"name": "Packed", "attributes": []},
+        {"name": "Pack", "attributes": task}, {"name": "Packed", "attributes": message},
         {"name": "Stamp", "attributes": task}]
 
 
@@ -125,10 +128,10 @@ def test_instance_ids_count_each_process_s_cases_on_their_own(tmp_path):
 
 def test_each_message_end_writes_one_event_whatever_the_tasks(tmp_path):
     processes, rows, elements, packed = _shop()
-    later = [MessageEvent("Shop", 1, "Packed", "Packed", NINE + 15 * MINUTE, 3)]
+    later = [MessageEvent("Shop", 1, "Packed", "Packed", NINE + 15 * MINUTE, 3, "sent", ["Packed"], ["m1"])]
 
     events = _events(tmp_path, processes, rows, elements, packed + later)
 
     assert len(events) == 2 * len(rows) + 2
-    assert [_summary(event)[:3] for event in events if event["attributes"] == []] == [
+    assert [_summary(event)[:3] for event in events if _summary(event)[2] is None] == [
         ("Packed", 15, None), ("Packed", 60, None)]

@@ -51,11 +51,15 @@ def message_events(records: List[MessageRecord], processes: Dict[str, OcelProces
     """The OCEL events of the configured processes' message ends: one per case, element and moment, e.g. one for all
     the messages of a fan-out, or for those a collect took at once."""
     events = {}  # (process, case, element id, moment) -> its event, in the order of their first message
-    for record in records:
-        for end in [*record.publishers, *record.claimers]:
-            if end.at is not None and end.process in processes:
-                events.setdefault((end.process, end.case_id, end.element_id, end.at), MessageEvent(
-                    end.process, end.case_id, end.element_id, end.activity, end.at, end.order))
+    for record in records:  # in the order the messages were published
+        # an element either sends (a throw or end event) or receives (a catch or start event), never both
+        for message, ends in (("sent", record.publishers), ("received", record.claimers)):
+            for end in ends:
+                if end.at is not None and end.process in processes:
+                    event = events.setdefault((end.process, end.case_id, end.element_id, end.at), MessageEvent(
+                        end.process, end.case_id, end.element_id, end.activity, end.at, end.order, message))
+                    event.message_types.append(record.type)
+                    event.message_ids.append(record.message_id)
     return list(events.values())
 
 
